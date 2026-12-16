@@ -2,14 +2,18 @@
  * The MCP servers of tiny.yaml, one connection each, shared by every chat of both engines. Servers connect in the
  * background: a slow or broken one delays nothing and affects no other.
  */
-import type { McpServerInfo } from "@tiny/core/protocol";
+import type { Registry } from "@earendil-works/pi-durable";
+import type { McpServerInfo, ToolInfo } from "@tiny/core/protocol";
 import type { Config } from "../config.ts";
 import type { AppDb } from "../db.ts";
 import { MCP_TIMING, McpConnection, type McpTiming, serverFingerprint } from "./connection.ts";
+import { mcpToolName } from "./naming.ts";
+import { createMcpExtension } from "./tools.ts";
 
 export class McpLayer {
 	readonly #connections = new Map<string, McpConnection>();
 	readonly #db: AppDb;
+	readonly #registry: Registry;
 	readonly #onChange: () => void;
 	/** The last line logged per server, so a server that keeps failing the same way is logged once. */
 	readonly #logged = new Map<string, string>();
@@ -17,9 +21,16 @@ export class McpLayer {
 
 	constructor(
 		config: Pick<Config, "mcpServers">,
-		options: { db: AppDb; version: string; onChange: () => void; timing?: Partial<McpTiming> | undefined },
+		options: {
+			db: AppDb;
+			registry: Registry;
+			version: string;
+			onChange: () => void;
+			timing?: Partial<McpTiming> | undefined;
+		},
 	) {
 		this.#db = options.db;
+		this.#registry = options.registry;
 		this.#onChange = options.onChange;
 		this.#db.forgetMcpServers(Object.keys(config.mcpServers));
 		for (const [name, server] of Object.entries(config.mcpServers)) {
@@ -30,11 +41,16 @@ export class McpLayer {
 				remembered: this.#db.mcpCatalog(name, fingerprint),
 				onChange: (change) => {
 					this.#log(connection);
-					if (change === "catalog") this.#remember(connection, fingerprint);
+					if (change === "catalog") {
+						this.#registry.install(createMcpExtension(connection));
+						this.#remember(connection, fingerprint);
+					}
 					this.#onChange();
 				},
 			});
 			this.#connections.set(name, connection);
+			// From the last connection, so a chat that continues after a restart has its tools at once.
+			this.#registry.install(createMcpExtension(connection));
 		}
 	}
 
@@ -57,6 +73,16 @@ export class McpLayer {
 
 	list(): McpServerInfo[] {
 		return this.connections().map((connection) => connection.info());
+	}
+
+	tools(): ToolInfo[] {
+		return this.connections().flatMap((connection) =>
+			connection.modelTools().map((tool) => ({
+				name: mcpToolName(connection.name, tool.name),
+				description: tool.description ?? tool.title ?? "",
+				source: `mcp:${connection.name}`,
+			})),
+		);
 	}
 
 	#log(connection: McpConnection): void {

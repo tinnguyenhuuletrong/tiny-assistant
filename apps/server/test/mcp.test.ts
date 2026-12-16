@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { AssistantClient } from "@tiny/core";
 import type { McpServer } from "../src/config.ts";
 import { claudeCodeEnv, hiddenFromCommands } from "../src/mcp/env.ts";
@@ -41,7 +42,7 @@ describe("MCP servers", () => {
 	test("connects in the background, calls tools, and keeps the whole result", async () => {
 		await open();
 		await reaches("ready");
-		expect(stateOf()).toEqual({ name: "fake", kind: "http", address: fake.url, state: "ready", tools: 3 });
+		expect(stateOf()).toEqual({ name: "fake", kind: "http", address: fake.url, state: "ready", tools: 2 });
 		const result = await service!.mcp.get("fake")!.callTool("echo", { text: "hi" });
 		expect(textOf(result)).toBe("echo: hi");
 		expect(result._meta).toEqual({ "fake/data": { points: [1, 2, 3] } });
@@ -54,7 +55,7 @@ describe("MCP servers", () => {
 		await fake.stop();
 		await reaches("failed");
 		expect(stateOf().reason).toBeTruthy();
-		expect(stateOf().tools).toBe(3);
+		expect(stateOf().tools).toBe(2);
 		fake = startFakeMcp(port);
 		await reaches("ready");
 	});
@@ -73,7 +74,7 @@ describe("MCP servers", () => {
 		await until("the catalog to be saved", () => service!.db.mcpCatalog("fake", savedFingerprint()));
 		await service!.close();
 		await open();
-		expect(stateOf()).toMatchObject({ state: "connecting", tools: 3 });
+		expect(stateOf()).toMatchObject({ state: "connecting", tools: 2 });
 		expect(textOf(await service!.mcp.get("fake")!.callTool("echo", { text: "early" }))).toBe("echo: early");
 		await service!.close();
 
@@ -139,6 +140,60 @@ describe("MCP servers", () => {
 		await expect(client.reconnectMcpServer("nope")).rejects.toThrow('No MCP server "nope"');
 		client.close();
 		await server.stop(true);
+	});
+});
+
+describe("MCP tools in Tiny chats", () => {
+	const callEcho = (text: string) => [
+		fauxAssistantMessage(fauxToolCall("mcp__fake__echo", { text }), { stopReason: "toolUse" }),
+		fauxAssistantMessage("Done."),
+	];
+	const toolResult = (sessionId: number) =>
+		until("the tool result", async () => {
+			const { items } = await service!.entries(sessionId, undefined, 50);
+			return items.find((entry) => entry.kind === "pi.tool-result")?.model?.[0] as
+				| { isError: boolean; content: { text: string }[] }
+				| undefined;
+		});
+
+	test("the model calls them; tools kept for views are not offered", async () => {
+		fx.faux.setResponses(callEcho("mango"));
+		await open();
+		await reaches("ready");
+		expect(service!.tools().map((tool) => tool.name)).toContain("mcp__fake__echo");
+		expect(service!.tools().map((tool) => tool.name)).not.toContain("mcp__fake__refresh");
+		const session = await service!.createSession({ text: "Echo mango" });
+		expect(textOf(await toolResult(session.id))).toBe("echo: mango");
+		expect(fake.calls).toEqual(["echo"]);
+	});
+
+	test("a chat cut off in a call finishes it after a restart, before the server was connected again", async () => {
+		fake.hold = Promise.withResolvers<void>();
+		fx.faux.setResponses(callEcho("kiwi"));
+		await open();
+		await reaches("ready");
+		await until("the catalog to be saved", () => service!.db.mcpCatalog("fake", savedFingerprint()));
+		const session = await service!.createSession({ text: "Echo kiwi" });
+		await until("the call", () => fake.calls.length === 1);
+		await service!.close();
+		fake.hold = undefined;
+
+		fx.faux.setResponses([fauxAssistantMessage("Done.")]);
+		await open();
+		const result = await toolResult(session.id);
+		expect(result.isError).toBe(false);
+		expect(textOf(result)).toBe("echo: kiwi");
+	});
+
+	test("a call to a server that is down fails with the reason and the chat goes on", async () => {
+		fx.faux.setResponses(callEcho("plum"));
+		await open();
+		await reaches("ready");
+		await fake.stop();
+		const session = await service!.createSession({ text: "Echo plum" });
+		const result = await toolResult(session.id);
+		expect(result.isError).toBe(true);
+		await until("the answer", () => service!.session(session.id)?.preview?.includes("Done."));
 	});
 });
 

@@ -56,6 +56,8 @@ export type FakeMcp = {
 	calls: string[];
 	/** Requests must carry this bearer token. */
 	token: string | undefined;
+	/** Tool calls wait for this before they are answered. */
+	hold: PromiseWithResolvers<void> | undefined;
 	/** Tell connected clients that the tools changed. */
 	announce(): void;
 	/** Forget every session, as a restarted server does. */
@@ -90,7 +92,10 @@ export function startFakeMcp(port = 0): FakeMcp {
 			if (request.method !== "POST") return new Response(null, { status: 204 });
 			const message = (await request.json()) as Message;
 			if (message.id === undefined) return new Response(null, { status: 202 });
-			if (message.method === "tools/call") fake.calls.push(String(message.params?.name));
+			if (message.method === "tools/call") {
+				fake.calls.push(String(message.params?.name));
+				await fake.hold?.promise;
+			}
 			const headers: Record<string, string> = {};
 			if (message.method === "initialize") {
 				const id = crypto.randomUUID();
@@ -105,6 +110,7 @@ export function startFakeMcp(port = 0): FakeMcp {
 		tools: TOOLS,
 		calls: [],
 		token: undefined,
+		hold: undefined,
 		announce() {
 			const event = `data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" })}\n\n`;
 			for (const stream of streams) stream.enqueue(new TextEncoder().encode(event));
