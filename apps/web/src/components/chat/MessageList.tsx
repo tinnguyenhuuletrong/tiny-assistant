@@ -30,6 +30,7 @@ export function MessageList({ sessionId, items, models, hasEarlier, onLoadEarlie
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const atBottomRef = useRef(true);
+	const topRef = useRef(0);
 	const [atBottom, setAtBottom] = useState(true);
 	const [loadingEarlier, setLoadingEarlier] = useState(false);
 	/** Scroll height before prepending earlier entries, to keep the reader's place. */
@@ -46,7 +47,10 @@ export function MessageList({ sessionId, items, models, hasEarlier, onLoadEarlie
 	const onScroll = useCallback(() => {
 		const el = scrollRef.current;
 		if (!el) return;
-		const near = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
+		// Content that grew a lot at once (an app) moves the end away, too; only the reader scrolls up.
+		const up = el.scrollTop < topRef.current;
+		topRef.current = el.scrollTop;
+		const near = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM || (atBottomRef.current && !up);
 		atBottomRef.current = near;
 		setAtBottom(near);
 	}, []);
