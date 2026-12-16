@@ -33,7 +33,7 @@ export function createMcpBridge(
 		tools: [...tools].map(([part, tool]) => ({
 			name: part,
 			...(tool.title ? { title: tool.title } : {}),
-			description: toolDescription(tool),
+			description: toolDescription(name, tool),
 			inputSchema: { ...tool.inputSchema, type: "object" as const },
 			...(tool.annotations ? { annotations: tool.annotations } : {}),
 		})),

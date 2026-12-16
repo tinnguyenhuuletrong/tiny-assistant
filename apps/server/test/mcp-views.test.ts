@@ -88,8 +88,10 @@ describe("results with a view", () => {
 		expect(JSON.stringify((await echo("pear")).output)).toContain(shown);
 		expect(JSON.stringify((await echo("x".repeat(MAX_VIEW_BYTES))).output)).not.toContain(shown);
 		const [echoTool, envTool] = fake.tools;
-		expect(toolDescription(echoTool as never)).toMatch(/^The web app draws this tool's result.*\n\nSay it back$/s);
-		expect(toolDescription(envTool as never)).toBe("Environment variable names");
+		expect(toolDescription("fake", echoTool as never)).toMatch(
+			/^The web app draws this tool's result.*\n\nSay it back$/s,
+		);
+		expect(toolDescription("fake", envTool as never)).toBe("Environment variable names");
 	});
 
 	test("a result that is too big stays text", async () => {
