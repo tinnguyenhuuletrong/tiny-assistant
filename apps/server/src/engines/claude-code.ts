@@ -19,7 +19,7 @@ import {
 	type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { isImage } from "@tiny/core/media";
-import type { ThinkingLevel } from "@tiny/core/protocol";
+import type { McpToolDetails, ThinkingLevel } from "@tiny/core/protocol";
 import { INLINE_IMAGE_TYPES, promptWithAttachments } from "../attachments.ts";
 import type { ClaudeTelemetry } from "../config.ts";
 import { createMcpBridge, type DuplicateServer, duplicateServers, duplicateWarning } from "../mcp/bridge.ts";
@@ -124,6 +124,8 @@ async function* runTurn(
 	if (options.chrome === true) extraArgs.chrome = null;
 	if (options.chrome === false) extraArgs["no-chrome"] = null;
 	const stderr: string[] = [];
+	const details = new Map<string, McpToolDetails>();
+	const onResult = (toolCallId: string, value: McpToolDetails) => void details.set(toolCallId, value);
 
 	const turn = query({
 		prompt: input.attachments.length > 0 ? userMessage(input) : input.prompt,
@@ -139,7 +141,9 @@ async function* runTurn(
 			extraArgs,
 			settingSources: ["user", "project", "local"],
 			...(input.mcp.length > 0
-				? { mcpServers: Object.fromEntries(input.mcp.map((server) => [server.name, createMcpBridge(server)])) }
+				? {
+						mcpServers: Object.fromEntries(input.mcp.map((server) => [server.name, createMcpBridge(server, onResult)])),
+					}
 				: {}),
 			systemPrompt: { type: "preset", preset: "claude_code" },
 			tools: { type: "preset", preset: "claude_code" },
@@ -189,6 +193,10 @@ async function* runTurn(
 			}
 			for (const event of translator.push(message)) {
 				if (event.type === "done") finished = true;
+				if (event.type === "toolResult") {
+					const known = details.get(event.message.toolCallId);
+					if (known) event.message.details = known;
+				}
 				yield event;
 			}
 			if (finished) break;

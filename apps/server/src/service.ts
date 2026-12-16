@@ -56,7 +56,7 @@ import {
 	userContent,
 } from "./attachments.ts";
 import type { Config } from "./config.ts";
-import { AppDb, type IndexedMessage, type ToolCallRecord } from "./db.ts";
+import { AppDb, type IndexedMessage, outsideDurableCommit, type ToolCallRecord } from "./db.ts";
 import { createEngines, type Engine, EngineRegistry, PI_ENGINE } from "./engines/index.ts";
 import { UserCodeLoader } from "./loader.ts";
 import type { McpTiming } from "./mcp/connection.ts";
@@ -106,17 +106,6 @@ export class HttpError extends Error {
 	}
 }
 
-/**
- * Wait until no pi-durable SQL transaction can be open. pi-durable (through Chord) holds `BEGIN IMMEDIATE` across the
- * awaits of a commit, on this same thread, and the app tables are written with synchronous `bun:sqlite`: a write that
- * lands in that window busy-waits for a lock only this thread can release, stalls for the busy timeout, and fails with
- * SQLITE_BUSY. Those transactions span only microtasks, so after a macrotask boundary none is open. Call it before
- * writing app tables after awaiting pi-durable.
- */
-function outsideDurableCommit(): Promise<void> {
-	return new Promise((resolve) => setImmediate(resolve));
-}
-
 function titleFrom(text: string): string {
 	const line = text.trim().split("\n")[0] ?? "";
 	const clean = line
@@ -150,6 +139,8 @@ export class AssistantService {
 	readonly #agentTask: AgentTaskDef;
 	modelList: ModelInfo[] = [];
 	defaultModel: string | null = null;
+	/** Where the charts of MCP servers run, once the server has started it. */
+	sandboxPort: number | null = null;
 
 	/** Feeds being opened or open, by session. */
 	readonly #feeds = new Map<number, Promise<Feed>>();
@@ -165,6 +156,7 @@ export class AssistantService {
 	readonly #registryListeners = new Set<() => void>();
 	#sessionsTimer: ReturnType<typeof setTimeout> | undefined;
 	#closing = false;
+	readonly #closers: (() => void)[] = [];
 
 	private constructor(
 		readonly config: Config,
@@ -309,8 +301,14 @@ export class AssistantService {
 		return service;
 	}
 
+	/** Run `callback` when the service closes. */
+	onClose(callback: () => void): void {
+		this.#closers.push(callback);
+	}
+
 	async close(): Promise<void> {
 		this.#closing = true;
+		for (const callback of this.#closers.splice(0)) callback();
 		clearTimeout(this.#sessionsTimer);
 		this.loader.close();
 		for (const pending of this.#feeds.values()) {
@@ -402,6 +400,7 @@ export class AssistantService {
 			workflows: this.workflows.list(),
 			tools: this.tools(),
 			mcp: this.mcp.list(),
+			sandboxPort: this.sandboxPort,
 			defaults: {
 				model: this.defaultModel,
 				thinking: "medium",

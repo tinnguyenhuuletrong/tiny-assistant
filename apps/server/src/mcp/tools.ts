@@ -50,7 +50,11 @@ export function createMcpExtension(connection: McpConnection): Extension {
 					signal: context.abortSignal,
 					onProgress: ({ message }) => message && api.output(`${message}\n`),
 				});
-				return { output: await modelContent(name, result), isError: result.isError === true };
+				return {
+					output: await modelContent(name, result),
+					details: await connection.describeResult(tool, result),
+					isError: result.isError === true,
+				};
 			},
 		}),
 	);

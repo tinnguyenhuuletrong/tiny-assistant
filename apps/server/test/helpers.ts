@@ -25,6 +25,7 @@ export function fixture(): Fixture {
 	const config: Config = {
 		host: "127.0.0.1",
 		port: 0,
+		sandboxPort: 0,
 		dataDir: join(root, "data"),
 		assistantDir: join(root, "assistant"),
 		webDir: undefined,

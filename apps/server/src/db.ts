@@ -6,6 +6,7 @@
 import { Database } from "bun:sqlite";
 import type { AttachmentInfo, ProjectInfo, RunStat, SearchHit, SessionInfo, ThinkingLevel } from "@tiny/core/protocol";
 import type { McpCatalog } from "./mcp/connection.ts";
+import type { StoredView } from "./mcp/views.ts";
 
 /** An uploaded file and where its bytes are. */
 export type StoredUpload = AttachmentInfo & { path: string; createdAt: number };
@@ -83,6 +84,15 @@ const MIGRATIONS: string[] = [
 		catalog TEXT NOT NULL,
 		updated_at INTEGER NOT NULL
 	);`,
+	// Results of MCP tools that have a view (a chart); the transcript's entries refer to them by ID.
+	`CREATE TABLE app_mcp_views (
+		id TEXT PRIMARY KEY,
+		server TEXT NOT NULL,
+		tool TEXT NOT NULL,
+		uri TEXT NOT NULL,
+		result TEXT NOT NULL,
+		created_at INTEGER NOT NULL
+	);`,
 ];
 
 type SessionRow = {
@@ -101,6 +111,17 @@ type SessionRow = {
 	indexed_entry: number;
 	engine: string;
 };
+
+/**
+ * Wait until no pi-durable SQL transaction can be open. pi-durable (through Chord) holds `BEGIN IMMEDIATE` across the
+ * awaits of a commit, on this same thread, and the app tables are written with synchronous `bun:sqlite`: a write that
+ * lands in that window busy-waits for a lock only this thread can release, stalls for the busy timeout, and fails with
+ * SQLITE_BUSY. Those transactions span only microtasks, so after a macrotask boundary none is open. Call it before
+ * writing app tables after awaiting pi-durable.
+ */
+export function outsideDurableCommit(): Promise<void> {
+	return new Promise((resolve) => setImmediate(resolve));
+}
 
 export type IndexedMessage = { entryId: number; role: "user" | "assistant"; text: string; at: number };
 export type ToolCallRecord = { entryId: number; tool: string; isError: boolean; at: number };
@@ -191,6 +212,21 @@ export class AppDb {
 		this.#db
 			.query("DELETE FROM app_mcp_servers WHERE name NOT IN (SELECT value FROM json_each(?))")
 			.run(JSON.stringify(keep));
+	}
+
+	insertMcpView(view: StoredView): void {
+		this.#db
+			.query("INSERT INTO app_mcp_views (id, server, tool, uri, result, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+			.run(view.id, view.server, view.tool, view.uri, JSON.stringify(view.result), Date.now());
+	}
+
+	mcpView(id: string): StoredView | undefined {
+		const row = this.#db
+			.query<Record<"id" | "server" | "tool" | "uri" | "result", string>, [string]>(
+				"SELECT id, server, tool, uri, result FROM app_mcp_views WHERE id = ?",
+			)
+			.get(id);
+		return row ? { ...row, result: JSON.parse(row.result) } : undefined;
 	}
 
 	// ---- projects ----

@@ -2,7 +2,7 @@
  * One configured MCP server: its connection, its state, and its tools. pi-mcp speaks the protocol on one connection;
  * this keeps the server connected (retries, health checks) and knows its tools while it is not.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import {
 	type CallToolResult,
@@ -14,16 +14,16 @@ import {
 	McpSessionExpiredError,
 	McpTimeoutError,
 	type McpTransport,
-	type ReadResourceResult,
 	STATELESS_PROTOCOL_VERSION,
 	StdioTransport,
 	StreamableHttpTransport,
 	type Tool,
 } from "@earendil-works/pi-mcp";
-import type { McpServerInfo, McpServerState } from "@tiny/core/protocol";
+import type { McpServerInfo, McpServerState, McpToolDetails } from "@tiny/core/protocol";
 import type { McpServer } from "../config.ts";
 import { mcpServerEnv } from "./env.ts";
 import { isModelTool } from "./tools.ts";
+import { MAX_VIEW_BYTES, type StoredView, UI_CAPABILITY, type ViewPage, viewPage, viewUri } from "./views.ts";
 
 /** What is remembered of a server between starts, so its tools exist before it is connected. */
 export type McpCatalog = { tools: Tool[]; instructions: string | undefined };
@@ -44,6 +44,7 @@ export type McpConnectionOptions = {
 	version: string;
 	timing: McpTiming;
 	remembered: McpCatalog | undefined;
+	saveView: (view: StoredView) => Promise<void>;
 	/** The state or the catalog changed. */
 	onChange: (change: "state" | "catalog") => void;
 };
@@ -64,6 +65,7 @@ function addressOf(server: McpServer): string {
 export class McpConnection {
 	readonly #options: McpConnectionOptions;
 	#catalog: McpCatalog;
+	readonly #pages = new Map<string, ViewPage>();
 	#client: McpClient | undefined;
 	#state: McpServerState = "connecting";
 	#reason: string | undefined;
@@ -135,8 +137,23 @@ export class McpConnection {
 		return this.#request((client) => client.callTool(tool, args, options), options.signal);
 	}
 
-	async readResource(uri: string, options: McpRequestOptions = {}): Promise<ReadResourceResult> {
-		return this.#request((client) => client.readResource(uri, options), options.signal);
+	/** What the chat's entry says about a result. One that has a view is kept whole, for the view to draw. */
+	async describeResult(tool: Tool, result: CallToolResult): Promise<McpToolDetails> {
+		const mcp = { server: this.name, tool: tool.name };
+		const uri = viewUri(tool);
+		if (!uri || result.isError || JSON.stringify(result).length > MAX_VIEW_BYTES) return { mcp };
+		const id = randomUUID();
+		await this.#options.saveView({ id, server: this.name, tool: tool.name, uri, result });
+		return { mcp: { ...mcp, view: id } };
+	}
+
+	/** A view's page; read once per connection, as a server may change it when it restarts. */
+	async view(uri: string): Promise<ViewPage> {
+		const known = this.#pages.get(uri);
+		if (known) return known;
+		const page = viewPage(uri, await this.#request((client) => client.readResource(uri), undefined));
+		this.#pages.set(uri, page);
+		return page;
 	}
 
 	async #request<T>(send: (client: McpClient) => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
@@ -186,6 +203,7 @@ export class McpConnection {
 		const client = new McpClient({
 			name: "tiny-assistant",
 			version,
+			capabilities: { extensions: UI_CAPABILITY },
 			connectTimeoutMs: timing.connectMs,
 			...(this.server.timeout ? { requestTimeoutMs: this.server.timeout * 1000 } : {}),
 			...(this.server.protocol ? { protocol: this.server.protocol } : {}),
@@ -202,6 +220,7 @@ export class McpConnection {
 				client.listen({ toolsListChanged: true }).catch(() => {});
 			}
 			this.#failures = 0;
+			this.#pages.clear();
 			this.#learn({ tools, instructions: client.instructions });
 			if (this.server.kind === "http") {
 				clearInterval(this.#healthTimer);

@@ -111,7 +111,8 @@ Until the copy is removed, tools may show twice, or a result may have no chart. 
   calls, open link, close. Anything else gets a proper "not supported" answer. Keep it in one module, so the official
   package can replace it.
 
-Known limit: charts of different servers share the sandbox's browser storage.
+The chart's own frame has no origin. Browsers share cookies between the ports of a machine, so a chart could otherwise
+read those of other web apps there. Charts that use browser storage get one that lasts until the page is closed.
 
 ## 6. Sign-in (OAuth)
 

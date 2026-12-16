@@ -26,6 +26,8 @@ import {
 export type Config = {
 	host: string;
 	port: number;
+	/** Where the charts of MCP servers run: a port of their own keeps them out of the web app's origin. */
+	sandboxPort: number;
 	/** Where the SQLite database and other state live. */
 	dataDir: string;
 	/** The assistant folder: `<dir>/tiny.yaml`, `<dir>/.env`, `<dir>/tools/*.ts`, `<dir>/workflows/*.ts`, optional `<dir>/SYSTEM.md`. */
@@ -87,6 +89,7 @@ const ConfigFile = obj({
 		obj({
 			host: opt(str({ minLength: 1 })),
 			port: opt(int({ minimum: 0, maximum: 65535 })),
+			sandboxPort: opt(int({ minimum: 0, maximum: 65535 })),
 			webDir: opt(str({ minLength: 1 })),
 		}),
 	),
@@ -234,9 +237,11 @@ export function parseConfig(
 	const path = (value: string) => resolvePath(value, folder);
 	const chrome = file.claude?.chrome ?? "on";
 	const telemetry = file.claude?.telemetry;
+	const port = file.server?.port ?? 7777;
 	return {
 		host: file.server?.host ?? "127.0.0.1",
-		port: file.server?.port ?? 7777,
+		port,
+		sandboxPort: file.server?.sandboxPort ?? (port === 0 ? 0 : port + 1),
 		dataDir: path(file.dataDir ?? "~/.tiny-assistant"),
 		assistantDir: folder,
 		webDir: file.server?.webDir ? path(file.server.webDir) : join(repoRoot, "apps/web/dist"),

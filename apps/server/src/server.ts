@@ -4,9 +4,10 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { isViewable } from "@tiny/core/media";
-import type { ClientMessage, DirListing, ServerMessage } from "@tiny/core/protocol";
+import type { ClientMessage, DirListing, McpViewData, ServerMessage } from "@tiny/core/protocol";
 import type { Server, ServerWebSocket } from "bun";
 import { authorize } from "./auth.ts";
+import { startSandbox } from "./mcp/sandbox.ts";
 import { type AssistantService, HttpError } from "./service.ts";
 
 type Follow = { stop: (() => void) | undefined };
@@ -199,6 +200,19 @@ export function startServer(service: AssistantService): Server<SocketData> {
 				return json(server.info());
 			},
 		},
+		"/api/mcp/views/:id": {
+			GET: async (_request, _url, [id]) => {
+				const view = service.db.mcpView(id ?? "");
+				if (!view) throw new HttpError(404, "No such chart");
+				const server = service.mcp.get(view.server);
+				if (!server) throw new HttpError(404, `The MCP server "${view.server}" is no longer in tiny.yaml`);
+				const page = await server.view(view.uri).catch((error) => {
+					throw new HttpError(502, error instanceof Error ? error.message : String(error));
+				});
+				const tool = server.catalog.tools.find((candidate) => candidate.name === view.tool);
+				return json({ tool: { ...tool, name: view.tool }, result: view.result, page } satisfies McpViewData);
+			},
+		},
 		"/api/search": {
 			GET: async (_request, url) => json(service.db.search((url.searchParams.get("q") ?? "").slice(0, 200))),
 		},
@@ -232,6 +246,13 @@ export function startServer(service: AssistantService): Server<SocketData> {
 		return json({ error: "Not found" }, 404);
 	}
 
+	/** The web app frames the MCP sandbox and nothing else, so a chart cannot turn its frame into another page. */
+	function appPolicy({ hostname }: URL): string {
+		const port = service.sandboxPort;
+		const frames = port ? `http://${hostname}:${port} https://${hostname}:${port}` : "'none'";
+		return `frame-src ${frames}; frame-ancestors 'self'; object-src 'none'; base-uri 'self'`;
+	}
+
 	async function serveStatic(url: URL): Promise<Response> {
 		if (!webDir) {
 			return new Response(
@@ -252,7 +273,9 @@ export function startServer(service: AssistantService): Server<SocketData> {
 				headers: { "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache" },
 			});
 		}
-		return new Response(Bun.file(join(webDir, "index.html")), { headers: { "cache-control": "no-cache" } });
+		return new Response(Bun.file(join(webDir, "index.html")), {
+			headers: { "cache-control": "no-cache", "content-security-policy": appPolicy(url) },
+		});
 	}
 
 	/** The TUI as one file, so any machine with Bun can run it: `curl -o tiny.js <daemon>/tui.js && bun tiny.js <daemon>`. */
@@ -396,6 +419,16 @@ export function startServer(service: AssistantService): Server<SocketData> {
 			},
 		},
 	});
+
+	if (Object.keys(config.mcpServers).length > 0) {
+		try {
+			const sandbox = startSandbox(config);
+			service.sandboxPort = sandbox.port ?? null;
+			service.onClose(() => void sandbox.stop(true));
+		} catch (error) {
+			console.warn(`[mcp] no charts: cannot listen on server.sandboxPort ${config.sandboxPort}: ${error}`);
+		}
+	}
 
 	service.onSessionsChanged(() => {
 		const message: ServerMessage = { t: "sessions", sessions: service.sessions(), projects: service.db.projects() };

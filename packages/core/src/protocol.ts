@@ -158,6 +158,19 @@ export type McpServerInfo = {
 	tools: number;
 };
 
+/** `details` of an MCP tool's result. `view` names the stored result when the tool has a view (a chart) for it. */
+export type McpToolDetails = { mcp: { server: string; tool: string; view?: string } };
+
+/** A result to draw: the view's page, and what MCP Apps gives it. */
+export type McpViewData = {
+	/** The tool as its server describes it. */
+	tool: { name: string; [key: string]: unknown };
+	/** The server's whole answer (`CallToolResult`). */
+	result: object;
+	/** `csp` lists the hosts the page may use; the sandbox turns it into a content security policy. */
+	page: { html: string; csp: object };
+};
+
 export type ServerState = {
 	projects: ProjectInfo[];
 	sessions: SessionInfo[];
@@ -166,6 +179,8 @@ export type ServerState = {
 	workflows: WorkflowInfo[];
 	tools: ToolInfo[];
 	mcp: McpServerInfo[];
+	/** The port, on the daemon's host, of the page that MCP views run in; null: none, results are text. */
+	sandboxPort: number | null;
 	/**
 	 * `engine` is the one new chats preselect: the last engine a chat was started with, when still available.
 	 * `engineModels` holds the model last used with each engine.

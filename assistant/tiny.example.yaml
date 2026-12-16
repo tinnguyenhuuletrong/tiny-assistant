@@ -12,6 +12,7 @@ server:
   # clients directly (other addresses are still refused).
   host: 127.0.0.1
   port: 7777
+  sandboxPort: 7778 # charts of MCP servers run on a port of their own; default: port + 1
 
 # Who may connect. For a shared secret, set TINY_TOKEN in .env.
 access:

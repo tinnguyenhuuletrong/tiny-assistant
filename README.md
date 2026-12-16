@@ -233,6 +233,10 @@ web app's sidebar and `/mcp` in the TUI show how each is doing. Tools are named 
 - **The same server in Claude Code.** Claude Code chats also load the servers Claude Code is set up with: `.mcp.json`,
   your user settings, plugins, connectors. When one of them is also in `tiny.yaml`, the chat warns you and says how to
   remove the copy.
+- **Charts.** When a server brings a page that draws a tool's results (MCP Apps), the web app shows it in the chat; the TUI
+  shows the text. The page is the server's code, so it runs in a sandbox on a port of its own (`server.sandboxPort`,
+  default: port + 1) and cannot reach tiny, your cookies, or the network, except hosts the server declares.
+  `make tailscale-serve` serves that port too.
 - **After a restart**, a Tiny chat that was cut off in a tool call goes on: the tools are remembered, and calls wait for the
   connection. Only tools the server marks as read-only run again.
 

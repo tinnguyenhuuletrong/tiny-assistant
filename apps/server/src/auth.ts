@@ -40,7 +40,7 @@ export function isTrustedAddress(address: string | undefined): boolean {
 }
 
 /** The hostname of a `Host` header or URL authority, lowercased, without port or IPv6 brackets. */
-function hostnameOf(authority: string): string {
+export function hostnameOf(authority: string): string {
 	const value = authority.trim().toLowerCase();
 	if (value.startsWith("[")) return value.slice(1, value.indexOf("]"));
 	const colons = value.split(":").length - 1;
@@ -62,7 +62,10 @@ export function isAllowedHost(config: Config, host: string | null): boolean {
 	return name.endsWith(".ts.net") || name.endsWith(".local");
 }
 
-/** Whether a browser `Origin` may make state-changing requests: the daemon's own origin, a tailnet name, or listed. */
+/**
+ * Whether a browser `Origin` may make state-changing requests: the daemon's own origin, a tailnet name, or listed. A
+ * tailnet name with a port is none of these unless it is ours: the MCP sandbox, which runs other people's pages, has one.
+ */
 export function isAllowedOrigin(config: Config, origin: string, host: string | null): boolean {
 	if (config.allowedOrigins.includes(origin)) return true;
 	let url: URL;
@@ -72,7 +75,7 @@ export function isAllowedOrigin(config: Config, origin: string, host: string | n
 		return false; // includes "null" (sandboxed iframes, file://)
 	}
 	if (host && url.host.toLowerCase() === host.trim().toLowerCase()) return true;
-	return url.protocol === "https:" && url.hostname.toLowerCase().endsWith(".ts.net");
+	return url.protocol === "https:" && url.port === "" && url.hostname.toLowerCase().endsWith(".ts.net");
 }
 
 function tokenOf(request: Request): string | undefined {
