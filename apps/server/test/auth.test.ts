@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { authorize, isTrustedAddress } from "../src/auth.ts";
-import { loadConfig } from "../src/config.ts";
+import { parseConfig } from "../src/config.ts";
 
 describe("auth", () => {
 	test("trusts loopback and the tailnet only", () => {
@@ -14,7 +14,7 @@ describe("auth", () => {
 	});
 
 	test("token and Tailscale identity", () => {
-		const config = { ...loadConfig({}), token: "secret", allowedLogins: ["me@example.com"] };
+		const config = { ...parseConfig(""), token: "secret", allowedLogins: ["me@example.com"] };
 		const request = (headers: Record<string, string> = {}, url = "http://x/api/state") => new Request(url, { headers });
 		expect(authorize(config, request(), "127.0.0.1")).toMatchObject({ ok: false, status: 401 });
 		expect(authorize(config, request({ authorization: "Bearer secret" }), "127.0.0.1").ok).toBe(true);
@@ -33,7 +33,7 @@ describe("auth", () => {
 	});
 
 	test("browser requests from other sites cannot drive the daemon", () => {
-		const config = loadConfig({});
+		const config = parseConfig("");
 		const post = (headers: Record<string, string>) =>
 			new Request("http://127.0.0.1:7777/api/sessions", {
 				method: "POST",

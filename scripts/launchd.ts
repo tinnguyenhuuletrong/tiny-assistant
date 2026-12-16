@@ -6,7 +6,7 @@
  *   bun scripts/launchd.ts uninstall   stop it and remove the plist
  *   bun scripts/launchd.ts status
  *
- * Settings come from the repo's `.env` (Bun loads it from the working directory).
+ * Settings and secrets come from the assistant folder (`assistant/tiny.yaml`, `assistant/.env`).
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";

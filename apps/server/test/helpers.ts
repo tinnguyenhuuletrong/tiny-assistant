@@ -39,6 +39,7 @@ export function fixture(): Fixture {
 			otel: undefined,
 		},
 		fsRoots: [root],
+		mcpServers: {},
 		token: undefined,
 		allowedLogins: [],
 		allowedHosts: [],

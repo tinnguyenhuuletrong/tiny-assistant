@@ -14,6 +14,7 @@
 		"@earendil-works/pi-ai": "1.10.0",
 		"@earendil-works/pi-claude-code": "github:earendil-works/pi-claude-code",
 		"@earendil-works/pi-durable": "1.10.0",
+		"@earendil-works/pi-mcp": "1.10.0",
 		"@earendil-works/pi-schema": "1.10.0",
 		"@tiny/core": "workspace:*",
 		"unpdf": "3.1.0"

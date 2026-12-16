@@ -6,7 +6,7 @@ import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { AssistantClient, buildDisplay, USER_ENTRY_KIND } from "@tiny/core";
 import { AgentDoc } from "../src/agent.ts";
 import { pdfText } from "../src/attachments.ts";
-import { loadConfig } from "../src/config.ts";
+import { parseConfig } from "../src/config.ts";
 import type { Engine, TurnInput } from "../src/engines/types.ts";
 import { startServer } from "../src/server.ts";
 import type { AssistantService } from "../src/service.ts";
@@ -316,7 +316,7 @@ describe("attachments", () => {
 	});
 
 	test("a bad upload limit is a startup error", () => {
-		expect(() => loadConfig({ TINY_MAX_UPLOAD_MB: "lots" })).toThrow("TINY_MAX_UPLOAD_MB");
-		expect(loadConfig({ TINY_MAX_UPLOAD_MB: "2" }).maxUploadBytes).toBe(2 * 1024 * 1024);
+		expect(() => parseConfig("uploads: { maxMb: lots }")).toThrow("uploads.maxMb");
+		expect(parseConfig("uploads: { maxMb: 2 }").maxUploadBytes).toBe(2 * 1024 * 1024);
 	});
 });

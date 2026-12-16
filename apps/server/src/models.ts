@@ -1,7 +1,7 @@
 /**
  * Model providers. Claude Code (your Claude Pro/Max subscription, through the `claude` CLI) is on by default; any
  * pi-ai built-in provider (anthropic, openai, google, openrouter, ollama-compatible, ...) can be added with
- * `TINY_PROVIDERS=claude-code,openai,...` and that provider's usual API key variable.
+ * `models.providers` in tiny.yaml, with that provider's usual API key variable in `.env`.
  */
 
 import { createModels, type MutableModels } from "@earendil-works/pi-ai/models";
@@ -54,6 +54,6 @@ const PREFERRED = ["claude-code/claude-sonnet-5-5", "claude-code/claude-opus-5-5
 export function pickDefaultModel(models: ModelInfo[], configured: string | undefined): string | null {
 	const keys = models.map(modelKey);
 	if (configured && keys.includes(configured)) return configured;
-	if (configured) console.warn(`[models] TINY_DEFAULT_MODEL ${configured} is not available`);
+	if (configured) console.warn(`[models] models.default ${configured} is not available`);
 	return PREFERRED.find((key) => keys.includes(key)) ?? keys[0] ?? null;
 }

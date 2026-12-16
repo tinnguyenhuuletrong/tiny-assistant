@@ -1,13 +1,34 @@
+/**
+ * The assistant folder is the user's whole project: `tiny.yaml` (settings), `.env` (secrets), `SYSTEM.md`, `tools/`,
+ * and `workflows/`. Everything else in this repo is the library that runs it. Any text in the YAML may take a secret
+ * with `${NAME}`. Both files are read once, at start.
+ */
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { parseEnv } from "node:util";
+import { type McpHttpServerConfig, type McpStdioServerConfig, validateMcpServerConfig } from "@earendil-works/pi-mcp";
+import {
+	arr,
+	bool,
+	compile,
+	int,
+	map,
+	num,
+	obj,
+	oneOf,
+	opt,
+	type Static,
+	str,
+	unknown,
+} from "@earendil-works/pi-schema";
 
-/** Everything configurable, from the environment (Bun loads `.env` automatically). */
 export type Config = {
 	host: string;
 	port: number;
 	/** Where the SQLite database and other state live. */
 	dataDir: string;
-	/** Code-driven tools and workflows: `<dir>/tools/*.ts`, `<dir>/workflows/*.ts`, optional `<dir>/SYSTEM.md`. */
+	/** The assistant folder: `<dir>/tiny.yaml`, `<dir>/.env`, `<dir>/tools/*.ts`, `<dir>/workflows/*.ts`, optional `<dir>/SYSTEM.md`. */
 	assistantDir: string;
 	/** Built web app to serve; absent: API only. */
 	webDir: string | undefined;
@@ -15,7 +36,7 @@ export type Config = {
 	providers: string[];
 	/** `provider/modelId` for new sessions; absent: the first available model. */
 	defaultModel: string | undefined;
-	/** Largest file a message may carry (`TINY_MAX_UPLOAD_MB`, default 30 MB). */
+	/** Largest file a message may carry (`uploads.maxMb`, default 30 MB). */
 	maxUploadBytes: number;
 	/** Engines offered for new sessions besides `pi` (always on): `claude-code` by default. */
 	engines: string[];
@@ -28,12 +49,14 @@ export type Config = {
 		chrome: boolean | undefined;
 		/** Let the CLI use `ANTHROPIC_API_KEY` (API billing) instead of your Claude login. */
 		useApiKey: boolean;
-		/** Export Claude Code's OpenTelemetry metrics, events, and traces (`TINY_CLAUDE_OTEL_ENDPOINT`); absent: off. */
+		/** Export Claude Code's OpenTelemetry metrics, events, and traces (`claude.telemetry`); absent: off. */
 		otel: ClaudeTelemetry | undefined;
 	};
 	/** Folders the project picker may browse. */
 	fsRoots: string[];
-	/** Optional shared secret. When set, clients must send it (Bearer header or `?token=`). */
+	/** MCP servers by name (`mcp.servers`), without the disabled ones. */
+	mcpServers: Record<string, McpServer>;
+	/** Optional shared secret (`TINY_TOKEN`). When set, clients must send it (Bearer header or `?token=`). */
 	token: string | undefined;
 	/** Tailscale logins allowed through `tailscale serve` (the `Tailscale-User-Login` header); empty: any tailnet user. */
 	allowedLogins: string[];
@@ -45,6 +68,8 @@ export type Config = {
 	allowAnyNetwork: boolean;
 };
 
+export type McpServer = ({ kind: "stdio" } & McpStdioServerConfig) | ({ kind: "http" } & McpHttpServerConfig);
+
 export type ClaudeTelemetry = {
 	/** OTLP/HTTP base URL (`/v1/metrics`, `/v1/logs`, `/v1/traces` are added), e.g. `http://127.0.0.1:7070`. */
 	endpoint: string;
@@ -54,76 +79,198 @@ export type ClaudeTelemetry = {
 
 const repoRoot = resolve(import.meta.dir, "../../..");
 
-function expand(path: string): string {
-	return path.startsWith("~") ? join(homedir(), path.slice(1)) : resolve(path);
-}
+const ConfigFile = obj({
+	dataDir: opt(str({ minLength: 1 })),
+	server: opt(
+		obj({
+			host: opt(str({ minLength: 1 })),
+			port: opt(int({ minimum: 0, maximum: 65535 })),
+			webDir: opt(str({ minLength: 1 })),
+		}),
+	),
+	access: opt(
+		obj({
+			allowedLogins: opt(arr(str())),
+			allowedHosts: opt(arr(str())),
+			allowedOrigins: opt(arr(str())),
+			allowAnyNetwork: opt(bool()),
+		}),
+	),
+	models: opt(obj({ providers: opt(arr(str())), default: opt(str()) })),
+	engines: opt(arr(str())),
+	claude: opt(
+		obj({
+			command: opt(str({ minLength: 1 })),
+			permissionMode: opt(oneOf(["default", "acceptEdits", "bypassPermissions", "plan", "dontAsk", "auto"])),
+			chrome: opt(oneOf(["on", "off", "settings", true, false])),
+			useApiKey: opt(bool()),
+			telemetry: opt(obj({ endpoint: str({ pattern: "^https?://[^/]" }), content: opt(bool()) })),
+		}),
+	),
+	uploads: opt(obj({ maxMb: opt(num({ exclusiveMinimum: 0 })) })),
+	projects: opt(obj({ roots: opt(arr(str({ minLength: 1 }))) })),
+	mcp: opt(obj({ servers: opt(map(unknown())) })),
+});
+type ConfigFile = Static<typeof ConfigFile>;
+const configFile = compile(ConfigFile);
 
-function list(value: string | undefined): string[] {
-	return (value ?? "")
-		.split(",")
-		.map((item) => item.trim())
-		.filter(Boolean);
-}
+/** Settings that were environment variables before `tiny.yaml`, and where each one lives now. */
+const MOVED: Record<string, string> = {
+	TINY_HOST: "server.host",
+	TINY_PORT: "server.port",
+	TINY_WEB_DIR: "server.webDir",
+	TINY_DATA_DIR: "dataDir",
+	TINY_PROVIDERS: "models.providers",
+	TINY_DEFAULT_MODEL: "models.default",
+	TINY_ENGINES: "engines",
+	TINY_CLAUDE_COMMAND: "claude.command",
+	TINY_CLAUDE_PERMISSION_MODE: "claude.permissionMode",
+	TINY_CLAUDE_CHROME: "claude.chrome",
+	TINY_CLAUDE_USE_API_KEY: "claude.useApiKey",
+	TINY_CLAUDE_OTEL_ENDPOINT: "claude.telemetry.endpoint",
+	TINY_CLAUDE_OTEL_CONTENT: "claude.telemetry.content",
+	TINY_MAX_UPLOAD_MB: "uploads.maxMb",
+	TINY_FS_ROOTS: "projects.roots",
+	TINY_ALLOWED_LOGINS: "access.allowedLogins",
+	TINY_ALLOWED_HOSTS: "access.allowedHosts",
+	TINY_ALLOWED_ORIGINS: "access.allowedOrigins",
+	TINY_ALLOW_ANY_NETWORK: "access.allowAnyNetwork",
+};
 
-const PERMISSION_MODES = ["default", "acceptEdits", "bypassPermissions", "plan", "dontAsk", "auto"] as const;
+type Env = Record<string, string | undefined>;
 
-function permissionMode(value: string | undefined): Config["claude"]["permissionMode"] {
-	if (!value) return "bypassPermissions";
-	const mode = PERMISSION_MODES.find((candidate) => candidate === value);
-	if (!mode) throw new Error(`TINY_CLAUDE_PERMISSION_MODE must be one of ${PERMISSION_MODES.join(", ")}`);
-	return mode;
-}
-
-function uploadLimit(value: string | undefined): number {
-	const megabytes = Number(value?.trim() || 30);
-	if (!Number.isFinite(megabytes) || megabytes <= 0) throw new Error("TINY_MAX_UPLOAD_MB must be a positive number");
-	return Math.round(megabytes * 1024 * 1024);
-}
-
-function chromeSetting(value: string | undefined): boolean | undefined {
-	switch (value?.trim().toLowerCase() || "on") {
-		case "on":
-			return true;
-		case "off":
-			return false;
-		case "settings":
-			return undefined;
-		default:
-			throw new Error("TINY_CLAUDE_CHROME must be on, off, or settings");
+export class ConfigError extends Error {
+	constructor(source: string, problems: string[]) {
+		super(
+			`${source} has ${problems.length === 1 ? "a problem" : "problems"}:\n${problems.map((p) => `  - ${p}`).join("\n")}`,
+		);
+		this.name = "ConfigError";
 	}
 }
 
-function claudeTelemetry(endpoint: string | undefined, content: string | undefined): ClaudeTelemetry | undefined {
-	const url = endpoint?.trim();
-	if (!url) return undefined;
-	if (!/^https?:\/\/[^/]/.test(url)) throw new Error("TINY_CLAUDE_OTEL_ENDPOINT must be an http:// or https:// URL");
-	return { endpoint: url.replace(/\/+$/, ""), content: content === "1" };
+/** `/mcp/servers/eye/args/0` as `mcp.servers.eye.args[0]`. */
+function dotted(pointer: string): string {
+	return pointer
+		.split("/")
+		.slice(1)
+		.map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"))
+		.reduce((path, part) => (/^\d+$/.test(part) ? `${path}[${part}]` : path ? `${path}.${part}` : part), "");
 }
 
-export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
-	const webDir = env.TINY_WEB_DIR ? expand(env.TINY_WEB_DIR) : join(repoRoot, "apps/web/dist");
+/**
+ * Fill in `${NAME}` from the environment, and drop keys without a value: a section whose lines are all commented out
+ * is null in YAML, and means "the defaults". An MCP server without a value is a mistake, so it stays to be reported.
+ */
+function resolveValues(value: unknown, env: Env, path: string, problems: string[]): unknown {
+	if (typeof value === "string") {
+		return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => {
+			if (!env[name]) problems.push(`${dotted(path)}: \${${name}} is not set in .env or the environment`);
+			return env[name] ?? "";
+		});
+	}
+	if (Array.isArray(value)) return value.map((item, index) => resolveValues(item, env, `${path}/${index}`, problems));
+	if (value === null || typeof value !== "object") return value;
+	return Object.fromEntries(
+		Object.entries(value)
+			.filter(([, item]) => item !== null || path === "/mcp/servers")
+			.map(([key, item]) => [
+				key,
+				resolveValues(item, env, `${path}/${key.replace(/~/g, "~0").replace(/\//g, "~1")}`, problems),
+			]),
+	);
+}
+
+function mcpServers(entries: Record<string, unknown>, problems: string[]): Record<string, McpServer> {
+	const servers: Record<string, McpServer> = {};
+	for (const [name, entry] of Object.entries(entries)) {
+		const result = validateMcpServerConfig(name, entry);
+		if (result.kind === "invalid") problems.push(`mcp.servers.${name}: ${result.error}`);
+		else if (result.config.enabled !== false) servers[name] = { ...result.config, kind: result.kind } as McpServer;
+	}
+	return servers;
+}
+
+/** `~` and `~/...` in the home folder; anything else relative to `baseDir`. */
+function resolvePath(value: string, baseDir: string): string {
+	return value === "~" || value.startsWith("~/") ? join(homedir(), value.slice(1)) : resolve(baseDir, value);
+}
+
+/** The settings in `text`, defaults for the rest. Relative paths start at `folder`; `source` names the file in errors. */
+export function parseConfig(
+	text: string,
+	env: Env = {},
+	folder = join(repoRoot, "assistant"),
+	source = "tiny.yaml",
+): Config {
+	const problems = Object.entries(MOVED)
+		.filter(([name]) => env[name] !== undefined)
+		.map(([name, key]) => `the environment variable ${name} is no longer read; set ${key} here instead`);
+
+	let parsed: unknown;
+	try {
+		parsed = Bun.YAML.parse(text) ?? {};
+	} catch (error) {
+		throw new ConfigError(source, [error instanceof Error ? error.message : String(error)]);
+	}
+	const file = resolveValues(parsed, env, "", problems) as ConfigFile;
+	for (const error of configFile.errors(file)) {
+		const path = dotted(error.path);
+		const hint = path.startsWith("projects.roots[") ? ' (write the home folder as "~", in quotes)' : "";
+		problems.push(`${path || "the file"}: ${error.message}${hint}`);
+	}
+	if (problems.length > 0) throw new ConfigError(source, problems);
+	const servers = mcpServers(file.mcp?.servers ?? {}, problems);
+	if (problems.length > 0) throw new ConfigError(source, problems);
+
+	const path = (value: string) => resolvePath(value, folder);
+	const chrome = file.claude?.chrome ?? "on";
+	const telemetry = file.claude?.telemetry;
 	return {
-		host: env.TINY_HOST ?? "127.0.0.1",
-		port: Number(env.TINY_PORT ?? env.PORT ?? 7777),
-		dataDir: expand(env.TINY_DATA_DIR ?? "~/.tiny-assistant"),
-		assistantDir: expand(env.TINY_ASSISTANT_DIR ?? join(repoRoot, "assistant")),
-		webDir,
-		providers: list(env.TINY_PROVIDERS ?? "claude-code"),
-		defaultModel: env.TINY_DEFAULT_MODEL || undefined,
-		maxUploadBytes: uploadLimit(env.TINY_MAX_UPLOAD_MB),
-		engines: list(env.TINY_ENGINES ?? "claude-code"),
+		host: file.server?.host ?? "127.0.0.1",
+		port: file.server?.port ?? 7777,
+		dataDir: path(file.dataDir ?? "~/.tiny-assistant"),
+		assistantDir: folder,
+		webDir: file.server?.webDir ? path(file.server.webDir) : join(repoRoot, "apps/web/dist"),
+		providers: file.models?.providers ?? ["claude-code"],
+		defaultModel: file.models?.default || undefined,
+		maxUploadBytes: Math.round((file.uploads?.maxMb ?? 30) * 1024 * 1024),
+		engines: file.engines ?? ["claude-code"],
 		claude: {
-			command: env.TINY_CLAUDE_COMMAND || env.PI_CLAUDE_CODE_COMMAND || "claude",
-			permissionMode: permissionMode(env.TINY_CLAUDE_PERMISSION_MODE),
-			chrome: chromeSetting(env.TINY_CLAUDE_CHROME),
-			useApiKey: env.TINY_CLAUDE_USE_API_KEY === "1",
-			otel: claudeTelemetry(env.TINY_CLAUDE_OTEL_ENDPOINT, env.TINY_CLAUDE_OTEL_CONTENT),
+			command: file.claude?.command ?? (env.PI_CLAUDE_CODE_COMMAND || "claude"),
+			permissionMode: file.claude?.permissionMode ?? "bypassPermissions",
+			chrome: chrome === "settings" ? undefined : chrome === "on" || chrome === true,
+			useApiKey: file.claude?.useApiKey ?? false,
+			otel: telemetry && {
+				endpoint: telemetry.endpoint.replace(/\/+$/, ""),
+				content: telemetry.content ?? false,
+			},
 		},
-		fsRoots: (list(env.TINY_FS_ROOTS).length > 0 ? list(env.TINY_FS_ROOTS) : ["~"]).map(expand),
+		fsRoots: (file.projects?.roots?.length ? file.projects.roots : ["~"]).map(path),
+		mcpServers: servers,
 		token: env.TINY_TOKEN || undefined,
-		allowedLogins: list(env.TINY_ALLOWED_LOGINS),
-		allowedHosts: list(env.TINY_ALLOWED_HOSTS).map((host) => host.toLowerCase()),
-		allowedOrigins: [...list(env.TINY_ALLOWED_ORIGINS), "http://localhost:5173", "http://127.0.0.1:5173"],
-		allowAnyNetwork: env.TINY_ALLOW_ANY_NETWORK === "1",
+		allowedLogins: file.access?.allowedLogins ?? [],
+		allowedHosts: (file.access?.allowedHosts ?? []).map((host) => host.toLowerCase()),
+		allowedOrigins: [...(file.access?.allowedOrigins ?? []), "http://localhost:5173", "http://127.0.0.1:5173"],
+		allowAnyNetwork: file.access?.allowAnyNetwork ?? false,
 	};
+}
+
+/** The assistant folder: `TINY_ASSISTANT_DIR`, or `assistant/` in this repo. */
+export function assistantFolder(env: Env = process.env): string {
+	return env.TINY_ASSISTANT_DIR ? resolvePath(env.TINY_ASSISTANT_DIR, process.cwd()) : join(repoRoot, "assistant");
+}
+
+/**
+ * Read the assistant folder's settings. Its `.env` is added to `env` (variables already set win), so model providers
+ * find their keys there too. Without a `tiny.yaml` everything has its default.
+ */
+export function loadConfig(env: Env = process.env): Config {
+	const folder = assistantFolder(env);
+	if (!existsSync(folder)) throw new ConfigError(folder, ["the assistant folder does not exist"]);
+	const secrets = join(folder, ".env");
+	if (existsSync(secrets)) {
+		for (const [name, value] of Object.entries(parseEnv(readFileSync(secrets, "utf8")))) env[name] ??= value;
+	}
+	const path = join(folder, "tiny.yaml");
+	return parseConfig(existsSync(path) ? readFileSync(path, "utf8") : "", env, folder, path);
 }

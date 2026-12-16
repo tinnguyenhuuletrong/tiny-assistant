@@ -1,0 +1,57 @@
+# tiny-assistant settings. Copy to tiny.yaml (kept out of git) and change what you need; restart the daemon after.
+# Everything is optional: the values below are the defaults, commented lines are examples.
+#
+# Secrets go in .env next to this file, not here. Any text in this file can use one: ${NAME}
+# Relative paths start at this folder.
+
+# Database, uploaded files, and logs.
+dataDir: ~/.tiny-assistant
+
+server:
+  # Keep 127.0.0.1 and use `make tailscale-serve` for HTTPS on your tailnet, or set 0.0.0.0 to accept tailnet
+  # clients directly (other addresses are still refused).
+  host: 127.0.0.1
+  port: 7777
+
+# Who may connect. For a shared secret, set TINY_TOKEN in .env.
+access:
+  allowedLogins: [] # Tailscale identities let through `tailscale serve`; empty: anyone on your tailnet
+  allowedHosts: [] # extra Host names (IPs, localhost, *.local, *.ts.net always work)
+  allowedOrigins: [] # extra browser origins allowed to make changes
+  allowAnyNetwork: false # true also accepts addresses outside this machine and your tailnet
+
+models:
+  # claude-code uses your Claude login (`claude auth login`). Other pi-ai providers need their usual key in .env,
+  # e.g. [claude-code, openai] plus OPENAI_API_KEY.
+  providers: [claude-code]
+  # default: claude-code/claude-sonnet-5-5
+# Engines new chats can pick besides tiny's own. []: only Tiny.
+engines: [claude-code]
+
+# Claude Code chats.
+claude:
+  command: claude # a name on the PATH or a path
+  permissionMode: bypassPermissions # or default, acceptEdits, auto, plan, dontAsk
+  chrome: on # Claude in Chrome: on, off, or settings (follow your Claude Code settings)
+  useApiKey: false # true: use ANTHROPIC_API_KEY instead of your Claude login
+  # telemetry:                       # send Claude Code's OpenTelemetry to an OTLP/HTTP endpoint
+  #   endpoint: http://127.0.0.1:7070
+  #   content: false                 # true also sends prompts, responses, tool arguments, and tool output
+
+uploads:
+  maxMb: 30 # largest file a message may carry
+
+projects:
+  roots: ["~"] # folders the project picker may browse; keep the quotes, a bare ~ means "nothing" in YAML
+
+# MCP servers, in the usual `mcpServers` format. tiny checks these but does not connect to them yet.
+# mcp:
+#   servers:
+#     tiny-eye:
+#       url: http://127.0.0.1:7070/mcp
+#     with-a-token:
+#       url: https://example.com/mcp
+#       headers: { Authorization: "Bearer ${EXAMPLE_TOKEN}" }
+#     a-local-program:
+#       command: npx
+#       args: [-y, some-mcp-server]

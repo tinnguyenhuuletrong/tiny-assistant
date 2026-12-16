@@ -10,7 +10,7 @@ import {
 	summarizeLive,
 } from "@tiny/core";
 import { AgentDoc } from "../src/agent.ts";
-import { loadConfig } from "../src/config.ts";
+import { parseConfig } from "../src/config.ts";
 import { ClaudeTranslator } from "../src/engines/claude-code.ts";
 import {
 	type AssistantMessageData,
@@ -500,15 +500,17 @@ describe("Claude Code translation", () => {
 });
 
 describe("Claude Code telemetry", () => {
-	test("TINY_CLAUDE_OTEL_ENDPOINT turns it on; content is opt-in", () => {
-		expect(loadConfig({}).claude.otel).toBeUndefined();
-		expect(loadConfig({ TINY_CLAUDE_OTEL_ENDPOINT: "http://127.0.0.1:7070/" }).claude.otel).toEqual({
+	test("claude.telemetry turns it on; content is opt-in", () => {
+		expect(parseConfig("").claude.otel).toBeUndefined();
+		expect(parseConfig("claude: { telemetry: { endpoint: http://127.0.0.1:7070/ } }").claude.otel).toEqual({
 			endpoint: "http://127.0.0.1:7070",
 			content: false,
 		});
-		const config = loadConfig({ TINY_CLAUDE_OTEL_ENDPOINT: "https://otel.example", TINY_CLAUDE_OTEL_CONTENT: "1" });
+		const config = parseConfig("claude: { telemetry: { endpoint: https://otel.example, content: true } }");
 		expect(config.claude.otel?.content).toBe(true);
-		expect(() => loadConfig({ TINY_CLAUDE_OTEL_ENDPOINT: "127.0.0.1:7070" })).toThrow("TINY_CLAUDE_OTEL_ENDPOINT");
+		expect(() => parseConfig("claude: { telemetry: { endpoint: 127.0.0.1:7070 } }")).toThrow(
+			"claude.telemetry.endpoint",
+		);
 	});
 
 	test("exports metrics, events, and traces as cumulative OTLP, tagged with the tiny session", () => {

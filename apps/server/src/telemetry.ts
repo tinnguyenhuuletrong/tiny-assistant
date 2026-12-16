@@ -11,7 +11,7 @@ import type { ClaudeTelemetry } from "./config.ts";
  * `otel.endpoint`. Metrics are cumulative, which Prometheus-style backends store (Claude Code defaults to delta).
  * Every signal is exported each second, as the Agent SDK docs advise for short-lived processes: a turn's process lives
  * only for the turn, and what is still batched when it is killed is lost. Every variable already set in `base` (the
- * daemon's `.env`) wins, except `OTEL_RESOURCE_ATTRIBUTES`, which gets `tags` (replacing base entries with the same
+ * daemon's environment or `.env`) wins, except `OTEL_RESOURCE_ATTRIBUTES`, which gets `tags` (replacing base entries with the same
  * key), so a backend can tie what Claude Code did to the tiny session that ran it.
  */
 export function telemetryEnv(
