@@ -30,11 +30,13 @@ import {
 	AGENT_ENTRY_KINDS,
 	type AgentLiveData,
 	type AgentNoticeData,
+	type AppContext,
 	type ThinkingLevel,
 } from "@tiny/core/protocol";
-import { type Attachment, attachmentInfo, type PreparedAttachment, userContent } from "./attachments.ts";
+import { type Attachment, type PreparedAttachment, userContent, userEntryData } from "./attachments.ts";
 import type { EngineRegistry } from "./engines/index.ts";
 import { type AssistantMessageData, emptyUsage, type ToolResultMessageData, type UsageData } from "./engines/types.ts";
+import { withAppContext } from "./mcp/app-context.ts";
 import type { McpConnection } from "./mcp/connection.ts";
 
 export const AgentDoc = defineDoc<AgentLiveData>({
@@ -70,7 +72,7 @@ export const AgentNotice = defineEntry<AgentNoticeData>(AGENT_ENTRY_KINDS.notice
 /** What a turn needs to know about its session, read when the turn starts (so model changes apply to the next turn). */
 export type AgentSession = { engine: string; model: string | null; thinking: ThinkingLevel | null; cwd: string | null };
 
-type TurnInput = { prompt: string; after: number | null; attachments?: Attachment[] };
+type TurnInput = { prompt: string; after: number | null; attachments?: Attachment[]; apps?: AppContext[] };
 
 /** Prepare a turn's attachments for its session's engine (what it takes natively, images resized). */
 export type PrepareAttachments = (
@@ -241,7 +243,7 @@ export function createAgentTask(
 		try {
 			const attachments = await prepare(sessionId, task.input.attachments ?? []);
 			for await (const event of engine.run({
-				prompt: task.input.prompt,
+				prompt: withAppContext(task.input.prompt, task.input.apps ?? []),
 				attachments,
 				sessionId,
 				cwd: session.cwd ?? undefined,
@@ -373,7 +375,7 @@ export function createAgentTask(
 			},
 			start: async (task, runtime, context) => {
 				const taskId = Number(task.id);
-				const attachments = task.input.attachments ?? [];
+				const { attachments = [], apps = [] } = task.input;
 				const prepared = await prepare(Number(runtime.conversationId), attachments);
 				await runtime.commit(async (tx) => {
 					const doc = await tx.doc(AgentDoc, runtime.conversationId);
@@ -386,11 +388,11 @@ export function createAgentTask(
 						kind: AgentUser.kind,
 						model: asModel({
 							role: "user",
-							content: userContent(task.input.prompt, prepared) as never,
+							content: userContent(withAppContext(task.input.prompt, apps), prepared) as never,
 							timestamp: runtime.now(),
 						}),
-						...(attachments.length > 0
-							? { data: { text: task.input.prompt, attachments: attachments.map(attachmentInfo) } }
+						...(attachments.length > 0 || apps.length > 0
+							? { data: userEntryData(task.input.prompt, attachments, apps) }
 							: {}),
 					});
 					return { status: "running", checkpoint: { phase: "run" } };

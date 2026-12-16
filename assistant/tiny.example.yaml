@@ -12,7 +12,7 @@ server:
   # clients directly (other addresses are still refused).
   host: 127.0.0.1
   port: 7777
-  sandboxPort: 7778 # charts of MCP servers run on a port of their own; default: port + 1
+  sandboxPort: 7778 # apps of MCP servers run on a port of their own; default: port + 1
   # publicUrl: https://my-mac.my-tailnet.ts.net # sign in to MCP servers from other devices too (make tailscale-serve)
 # Who may connect. For a shared secret, set TINY_TOKEN in .env.
 access:
@@ -47,12 +47,20 @@ projects:
 
 # MCP servers, in the usual `mcpServers` format. A local program gets only basic variables (PATH, HOME, ...) and its
 # own `env`, so give it the secrets it needs there. Its relative paths start at this folder.
+# How to sign in depends on what the server accepts; most need nothing here (README, "Signing in to a server").
 # mcp:
+#   clientMetadataUrl: https://example.com/tiny.json # your own copy of site/oauth/client.json, for another return address
 #   servers:
 #     tiny-eye:
 #       url: http://127.0.0.1:7070/mcp
-#       viewTools: [run_tqs] # its charts may call these without asking, besides its read-only tools
+#       viewTools: [run_tqs] # its apps may call these without asking, besides its read-only tools
 #       oauth: { scope: query } # what a sign-in may do, for a server that wants one; default: all it offers
+#     with-a-client-id: # registered there with the return address http://127.0.0.1:7777/api/mcp/oauth/callback
+#       url: https://example.com/mcp
+#       oauth: { clientId: my-tiny, clientSecret: "${EXAMPLE_SECRET}" }
+#     with-a-metadata-document:
+#       url: https://example.com/mcp
+#       oauth: { clientRegistration: cimd } # or dcr; default: auto, what the server takes
 #     with-a-token:
 #       url: https://example.com/mcp
 #       headers: { Authorization: "Bearer ${EXAMPLE_TOKEN}" }

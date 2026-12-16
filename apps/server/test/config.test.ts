@@ -13,8 +13,8 @@ describe("settings", () => {
 
 	test("tiny.example.yaml is still valid with its examples turned on", () => {
 		const on = example.slice(example.indexOf("# mcp:")).replace(/^# ?/gm, "");
-		const { mcpServers } = parseConfig(on, { EXAMPLE_TOKEN: "t" });
-		expect(Object.values(mcpServers).map((server) => server.kind)).toEqual(["http", "http", "stdio"]);
+		const { mcpServers } = parseConfig(on, { EXAMPLE_TOKEN: "t", EXAMPLE_SECRET: "s" });
+		expect(Object.values(mcpServers).map((server) => server.kind)).toEqual(["http", "http", "http", "http", "stdio"]);
 		expect(mcpServers["with-a-token"]).toMatchObject({ headers: { Authorization: "Bearer t" } });
 	});
 

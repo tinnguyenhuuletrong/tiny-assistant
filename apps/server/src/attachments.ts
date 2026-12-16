@@ -14,7 +14,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DEFAULT_IMAGE_LIMITS, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { formatBytes, isImage, isInline } from "@tiny/core/media";
-import type { AttachmentInfo, MediaSupport } from "@tiny/core/protocol";
+import type { AppContext, AttachmentInfo, MediaSupport, UserEntryData } from "@tiny/core/protocol";
 import { getDocumentProxy } from "unpdf";
 import type { AppDb, StoredUpload } from "./db.ts";
 
@@ -329,6 +329,15 @@ export function userContent(
 
 export function attachmentInfo(attachment: Attachment): AttachmentInfo {
 	return { id: attachment.id, name: attachment.name, mimeType: attachment.mimeType, size: attachment.size };
+}
+
+/** Kept with a user message the model got more with than the text: what the user typed, and what came along. */
+export function userEntryData(
+	text: string,
+	attachments: readonly Attachment[],
+	apps: readonly AppContext[],
+): UserEntryData {
+	return { text, attachments: attachments.map(attachmentInfo), ...(apps.length > 0 ? { apps: [...apps] } : {}) };
 }
 
 export { INLINE_IMAGE_TYPES };

@@ -75,6 +75,16 @@ function UserMessage({ item }: { item: Extract<DisplayItem, { type: "user" }> })
 					)}
 				</div>
 			)}
+			{item.apps.length > 0 && (
+				<details className="mt-1 max-w-[85%] text-right text-faint text-xs">
+					<summary className="cursor-pointer hover:text-muted">
+						With what {item.apps.map(({ server }) => server).join(", ")} shows
+					</summary>
+					<pre className="scrollbar-thin mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-code/60 px-3 py-2 text-left font-mono text-[11px]">
+						{item.apps.map(({ text }) => text).join("\n\n")}
+					</pre>
+				</details>
+			)}
 			<div className="mt-1 flex h-6 items-center opacity-0 transition group-hover:opacity-100 hover-none:opacity-100">
 				<CopyButton getText={() => item.text} />
 			</div>
@@ -113,11 +123,13 @@ function partsText(parts: AssistantPart[]): string {
 
 function AssistantMessage({
 	item,
+	sessionId,
 	models,
 	isLast,
 	endOfTurn,
 }: {
 	item: Extract<DisplayItem, { type: "assistant" }>;
+	sessionId: number;
 	models: Props["models"];
 	isLast: boolean;
 	endOfTurn: boolean;
@@ -143,7 +155,7 @@ function AssistantMessage({
 					return (
 						<Thinking key={key} text={part.text} redacted={part.redacted} active={item.streaming && index === last} />
 					);
-				return <ToolCard key={key} tool={part.tool} />;
+				return <ToolCard key={key} tool={part.tool} sessionId={sessionId} />;
 			})}
 			{item.streaming && lastPart?.type !== "text" && <TypingDots />}
 			{item.error && (
@@ -346,7 +358,9 @@ function ItemView({ item, sessionId, models, isLast, endOfTurn }: Props) {
 		case "user":
 			return <UserMessage item={item} />;
 		case "assistant":
-			return <AssistantMessage item={item} models={models} isLast={isLast} endOfTurn={endOfTurn} />;
+			return (
+				<AssistantMessage item={item} sessionId={sessionId} models={models} isLast={isLast} endOfTurn={endOfTurn} />
+			);
 		case "compaction":
 			return <Divider icon={<Layers className="size-3" />} label="Context compacted" detail={item.summary || null} />;
 		case "reset":

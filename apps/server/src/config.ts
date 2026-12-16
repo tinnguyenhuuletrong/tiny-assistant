@@ -32,7 +32,7 @@ import { parseMasterKey } from "./mcp/logins.ts";
 export type Config = {
 	host: string;
 	port: number;
-	/** Where the charts of MCP servers run: a port of their own keeps them out of the web app's origin. */
+	/** Where the apps of MCP servers run: a port of their own keeps them out of the web app's origin. */
 	sandboxPort: number;
 	/** Where browsers reach the daemon (`server.publicUrl`), without a path: logins of MCP servers return there. */
 	publicUrl: string | undefined;
@@ -64,6 +64,8 @@ export type Config = {
 	};
 	/** Folders the project picker may browse. */
 	fsRoots: string[];
+	/** The public file that says who tiny is to login servers (`mcp.clientMetadataUrl`). */
+	clientMetadataUrl: string;
 	/** MCP servers by name (`mcp.servers`), without the disabled ones. */
 	mcpServers: Record<string, McpServer>;
 	/** Variables that hold secrets: those in `.env`, and tiny's own. Programs tiny starts do not get them by default. */
@@ -83,7 +85,7 @@ export type Config = {
 };
 
 export type McpServer = (({ kind: "stdio" } & McpStdioServerConfig) | ({ kind: "http" } & McpHttpServerConfig)) & {
-	/** Tools the server's charts may call without asking, besides those it marks as read-only. */
+	/** Tools the server's apps may call without asking, besides those it marks as read-only. */
 	viewTools?: string[];
 };
 
@@ -128,7 +130,7 @@ const ConfigFile = obj({
 	),
 	uploads: opt(obj({ maxMb: opt(num({ exclusiveMinimum: 0 })) })),
 	projects: opt(obj({ roots: opt(arr(str({ minLength: 1 }))) })),
-	mcp: opt(obj({ servers: opt(map(unknown())) })),
+	mcp: opt(obj({ clientMetadataUrl: opt(str({ pattern: "^https://[^/]+/." })), servers: opt(map(unknown())) })),
 });
 type ConfigFile = Static<typeof ConfigFile>;
 const configFile = compile(ConfigFile);
@@ -202,13 +204,19 @@ function resolveValues(value: unknown, env: Env, path: string, problems: string[
 /** Fields tiny adds to the usual server entry. */
 const serverExtras = compile(obj({ viewTools: opt(arr(str({ minLength: 1 }))) }));
 
+/** Published from `site/` by the project. Anyone's tiny may use it: it says only where logins return on this machine. */
+const CLIENT_METADATA_URL = "https://tinnguyenhuuletrong.github.io/tiny-assistant/oauth/client.json";
+
 /** Tool names carry the server's name and have 64 characters in all. */
 const MAX_SERVER_NAME = 32;
 
 function mcpServers(entries: Record<string, unknown>, folder: string, problems: string[]): Record<string, McpServer> {
 	const servers: Record<string, McpServer> = {};
 	for (const [name, entry] of Object.entries(entries)) {
-		const result = validateMcpServerConfig(name, entry);
+		const result = validateMcpServerConfig(name, entry, {
+			// Checked at the sign-in, which reads the document.
+			checkMetadataDocumentCallback: () => undefined,
+		});
 		if (result.kind !== "invalid") {
 			const known = { ...mcpServerBaseProperties, ...mcpHttpServerProperties, ...mcpStdioServerProperties };
 			const extras = Object.fromEntries(Object.entries(result.config).filter(([key]) => !Object.hasOwn(known, key)));
@@ -303,6 +311,7 @@ export function parseConfig(
 			},
 		},
 		fsRoots: (file.projects?.roots?.length ? file.projects.roots : ["~"]).map(path),
+		clientMetadataUrl: file.mcp?.clientMetadataUrl ?? CLIENT_METADATA_URL,
 		mcpServers: servers,
 		secretNames: ["TINY_TOKEN", "TINY_MASTER_KEY"],
 		masterKey,

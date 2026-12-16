@@ -201,6 +201,32 @@ describe("engine sessions", () => {
 		expect(texts).toEqual(["one", "answer to one", "two", "answer to two", "three", "answer to three"]);
 	});
 
+	test("what apps in the chat report goes along with the next message, but not with a slash command", async () => {
+		fx = fixture();
+		const { engine, calls } = scripted(toolTurn);
+		service = await fx.open({ engines: [engine] });
+		const session = await service.createSession({ engine: "fake", text: "one" });
+		const turns = (count: number) =>
+			until(`${count} turns`, async () => calls.length === count && (await agentDoc(session.id))?.run === null);
+		await turns(1);
+		const app = { server: "maps", tool: "show", text: "zoom 3" };
+		await service.setAppContext(session.id, "c1", app);
+		await service.send(session.id, "/compact", "steer", "r2");
+		await turns(2);
+		await service.send(session.id, "where is it?", "steer", "r3");
+		await turns(3);
+		expect(calls[1]!.prompt).toBe("/compact");
+		expect(calls[2]!.prompt).toStartWith("where is it?\n\n<app_context>");
+		expect(calls[2]!.prompt).toContain("zoom 3");
+		const { items } = await service.entries(session.id, undefined, 50);
+		const asked = buildDisplay(items, {} as never).flatMap((item) => (item.type === "user" ? [item] : []));
+		expect(asked.map(({ text, apps }) => [text, apps.length])).toEqual([
+			["one", 0],
+			["/compact", 0],
+			["where is it?", 1],
+		]);
+	});
+
 	test("Stop kills the turn and keeps what it was writing, marked aborted", async () => {
 		fx = fixture();
 		const { engine } = scripted(hangingTurn);

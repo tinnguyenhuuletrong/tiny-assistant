@@ -25,6 +25,7 @@ import { CodingTools, type ImageProcessor } from "@earendil-works/pi-durable/too
 import {
 	AGENT_DOC,
 	type AgentLiveData,
+	type AppContext,
 	type AttachmentInfo,
 	type ConversationViewValue,
 	type DeltaOp,
@@ -54,14 +55,17 @@ import {
 	prepareAttachments,
 	UploadStore,
 	userContent,
+	userEntryData,
 } from "./attachments.ts";
 import type { Config } from "./config.ts";
 import { AppDb, type IndexedMessage, outsideDurableCommit, type ToolCallRecord } from "./db.ts";
 import { createEngines, type Engine, EngineRegistry, PI_ENGINE } from "./engines/index.ts";
 import { UserCodeLoader } from "./loader.ts";
+import { MAX_APP_CONTEXT, withAppContext } from "./mcp/app-context.ts";
 import type { McpTiming } from "./mcp/connection.ts";
 import { hiddenFromCommands } from "./mcp/env.ts";
 import { McpLayer } from "./mcp/layer.ts";
+import type { Sandbox } from "./mcp/sandbox.ts";
 import { availableModels, createModelRegistry, parseModelKey, pickDefaultModel } from "./models.ts";
 import { createPromptExtension } from "./prompt.ts";
 import {
@@ -139,8 +143,8 @@ export class AssistantService {
 	readonly #agentTask: AgentTaskDef;
 	modelList: ModelInfo[] = [];
 	defaultModel: string | null = null;
-	/** Where the charts of MCP servers run, once the server has started it. */
-	sandboxPort: number | null = null;
+	/** Where the apps of MCP servers run, once the server has started it. */
+	sandbox: Sandbox | undefined;
 
 	/** Feeds being opened or open, by session. */
 	readonly #feeds = new Map<number, Promise<Feed>>();
@@ -400,7 +404,7 @@ export class AssistantService {
 			workflows: this.workflows.list(),
 			tools: this.tools(),
 			mcp: this.mcp.list(),
-			sandboxPort: this.sandboxPort,
+			sandboxPort: this.sandbox?.port ?? null,
 			defaults: {
 				model: this.defaultModel,
 				thinking: "medium",
@@ -688,25 +692,27 @@ export class AssistantService {
 		if (!content && attachments.length === 0) throw new HttpError(400, "Empty message");
 		const conversation = await this.#conversation(id);
 		await this.#feed(id); // follow it, so busy state and indexing track the run
-		if (this.#engineOf(id) !== PI_ENGINE) await this.#sendToEngine(conversation, content, requestId, attachments);
+		const engine = this.#engineOf(id);
+		// A slash command is for the engine, and would take the note for its arguments.
+		const apps = engine !== PI_ENGINE && content.startsWith("/") ? [] : this.db.appContexts(id);
+		if (engine !== PI_ENGINE) await this.#sendToEngine(conversation, content, requestId, attachments, apps);
 		else {
 			const prepared = await this.prepareFor(id, attachments);
 			await conversation.submit(
 				{
 					type: "input",
-					content: userContent(content, prepared) as never,
+					content: userContent(withAppContext(content, apps), prepared) as never,
 					requestId,
 					...(mode === "steer" ? { whenBusy: "steer" as const } : {}),
-					...(attachments.length > 0
-						? {
-								entry: { kind: USER_ENTRY_KIND, data: { text: content, attachments: attachments.map(attachmentInfo) } },
-							}
+					...(attachments.length > 0 || apps.length > 0
+						? { entry: { kind: USER_ENTRY_KIND, data: userEntryData(content, attachments, apps) } }
 						: {}),
 				},
 				context,
 			);
 		}
 		await outsideDurableCommit();
+		if (apps.length > 0) this.db.forgetAppContexts(id, apps);
 		const session = this.db.session(id);
 		const summary = content || `📎 ${attachments.map((attachment) => attachment.name).join(", ")}`;
 		this.db.updateSession(id, {
@@ -715,6 +721,15 @@ export class AssistantService {
 			...(session?.title === "New chat" ? { title: titleFrom(summary) } : {}),
 		});
 		this.#sessionsChanged();
+	}
+
+	/** What an app in a chat wants the model to know with the next message (see mcp/app-context.ts). */
+	async setAppContext(id: number, callId: string, app: AppContext): Promise<void> {
+		if (!this.db.session(id)) throw new HttpError(404, "No such session");
+		if (app.text.length > MAX_APP_CONTEXT)
+			throw new HttpError(413, `An app may tell the model at most ${MAX_APP_CONTEXT} characters`);
+		await outsideDurableCommit();
+		this.db.setAppContext(id, callId, app);
 	}
 
 	#engineOf(id: number): string {
@@ -730,6 +745,7 @@ export class AssistantService {
 		prompt: string,
 		requestId: string,
 		attachments: readonly Attachment[] = [],
+		apps: readonly AppContext[] = [],
 	): Promise<void> {
 		await conversation.commit(async (tx) => {
 			const doc = await tx.doc(AgentDoc, conversation.id);
@@ -738,7 +754,12 @@ export class AssistantService {
 			const after = doc.queue.at(-1) ?? doc.run?.taskId ?? null;
 			const taskId = await tx.createTask(
 				this.#agentTask,
-				{ prompt, after, ...(attachments.length > 0 ? { attachments: [...attachments] } : {}) },
+				{
+					prompt,
+					after,
+					...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
+					...(apps.length > 0 ? { apps: [...apps] } : {}),
+				},
 				{ ownership: { kind: "conversation" } },
 			);
 			// Queued until its `start` phase takes it off, so a message sent right after this one waits for it.

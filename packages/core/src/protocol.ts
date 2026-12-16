@@ -97,8 +97,11 @@ export type MediaSupport = {
 	maxFileBytes: number;
 };
 
-/** Data of a user message entry that carries attachments: what the user typed, and the files. */
-export type UserEntryData = { text: string; attachments: AttachmentInfo[] };
+/** What an app in the chat (MCP Apps) wants the model to know, sent along with the user's next message. */
+export type AppContext = { server: string; tool: string; text: string };
+
+/** Data of a user message entry the model got more with than what the user typed: files, and the state of apps. */
+export type UserEntryData = { text: string; attachments: AttachmentInfo[]; apps?: AppContext[] };
 
 export type WorkflowInfo = {
 	name: string;
@@ -114,6 +117,8 @@ export type ToolInfo = {
 	name: string;
 	description: string;
 	source: string;
+	/** An MCP tool whose calls an app draws (MCP Apps). */
+	app?: true;
 };
 
 /**
@@ -156,6 +161,8 @@ export type McpServerInfo = {
 	/** Why it failed. */
 	reason?: string;
 	tools: number;
+	/** It is connected, but a tool asked for a login, or for more rights than the login has. */
+	wantsSignIn?: true;
 	/** There is a login for it: kept (encrypted), or forgotten when the daemon stops (no `TINY_MASTER_KEY`). */
 	signedIn?: "kept" | "until-restart";
 };
@@ -163,21 +170,54 @@ export type McpServerInfo = {
 /** The login page to open in the browser; null: the stored login still works. */
 export type McpSignInStart = { url: string | null };
 
-/** `details` of an MCP tool's result. `view` names the stored result when the tool has a view (a chart) for it. */
-export type McpToolDetails = { mcp: { server: string; tool: string; view?: string } };
+/**
+ * `details` of an MCP tool's result. `view` names the stored result when the tool has an app for it; `signIn`: the call
+ * failed because the user must sign in to the server first.
+ */
+export type McpToolDetails = { mcp: { server: string; tool: string; view?: string; signIn?: true } };
 
-/** A result to draw: the view's page, and what MCP Apps gives it. */
-export type McpViewData = {
+/** What an app may use of the user's device, beyond the page itself (`_meta.ui.permissions`). */
+export type McpAppPermission = "camera" | "microphone" | "geolocation" | "clipboardWrite";
+
+/** An app (MCP Apps): the page that its server brings to draw a tool's calls. */
+export type McpApp = {
+	server: string;
 	/** The tool as its server describes it. */
 	tool: { name: string; [key: string]: unknown };
-	/** The server's whole answer (`CallToolResult`). */
-	result: object;
-	/** `csp` lists the hosts the page may use; the sandbox turns it into a content security policy. */
-	page: { html: string; csp: object };
+	page: {
+		/** Where the page is: `/<key>` on the sandbox's port. */
+		key: string;
+		/** On the daemon's own machine, the page is to be opened under this name in `.localhost`. */
+		site: string;
+		/** The hosts the page may use. */
+		csp: object;
+		permissions: McpAppPermission[];
+		/** Whether it wants a border and a background around it; absent: no wish. */
+		border?: boolean;
+	};
 };
 
-/** The answer to a view's tool call: the tool's result, or that the user must allow it first. */
-export type McpViewCall = { result: object } | { ask: true };
+/** An app with the whole answer of its server (`CallToolResult`). */
+export type McpViewData = McpApp & { result: object };
+
+/** What an app may ask of its own server. */
+export const MCP_APP_METHODS = [
+	"tools/list",
+	"tools/call",
+	"resources/list",
+	"resources/templates/list",
+	"resources/read",
+] as const;
+
+export type McpAppRequest = {
+	method: (typeof MCP_APP_METHODS)[number];
+	params: Record<string, unknown>;
+	/** The user allowed this call. */
+	approved?: boolean;
+};
+
+/** The server's answer to an app, or that the user must allow it, or sign in, first. */
+export type McpAppAnswer = { result: object } | { ask: true } | { signIn: true };
 
 export type ServerState = {
 	projects: ProjectInfo[];

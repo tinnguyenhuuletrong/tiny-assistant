@@ -3,7 +3,7 @@
  * background: a slow or broken one delays nothing and affects no other.
  */
 import type { Registry } from "@earendil-works/pi-durable";
-import type { McpServerInfo, ToolInfo } from "@tiny/core/protocol";
+import type { McpApp, McpServerInfo, ToolInfo } from "@tiny/core/protocol";
 import type { Config } from "../config.ts";
 import { type AppDb, outsideDurableCommit } from "../db.ts";
 import { MCP_TIMING, McpConnection, type McpTiming, serverFingerprint } from "./connection.ts";
@@ -11,6 +11,7 @@ import { McpLogins } from "./logins.ts";
 import { mcpToolName } from "./naming.ts";
 import { McpSignIns } from "./sign-in.ts";
 import { createMcpExtension } from "./tools.ts";
+import { type ViewPage, viewUri } from "./views.ts";
 
 export class McpLayer {
 	readonly signIns = new McpSignIns();
@@ -23,7 +24,7 @@ export class McpLayer {
 	#closed = false;
 
 	constructor(
-		config: Pick<Config, "mcpServers" | "masterKey">,
+		config: Pick<Config, "mcpServers" | "masterKey" | "clientMetadataUrl">,
 		options: {
 			db: AppDb;
 			registry: Registry;
@@ -44,6 +45,7 @@ export class McpLayer {
 				timing: { ...MCP_TIMING, ...options.timing },
 				remembered: this.#db.mcpCatalog(name, fingerprint),
 				logins,
+				clientMetadataUrl: config.clientMetadataUrl,
 				saveView: async (view) => {
 					await outsideDurableCommit();
 					this.#db.insertMcpView(view);
@@ -90,8 +92,21 @@ export class McpLayer {
 				name: mcpToolName(connection.name, tool.name),
 				description: tool.description ?? tool.title ?? "",
 				source: `mcp:${connection.name}`,
+				...(viewUri(tool) ? { app: true as const } : {}),
 			})),
 		);
+	}
+
+	/** The app of a tool, by the tool's name in chats. */
+	async app(toolName: string): Promise<(Omit<McpApp, "page"> & { page: ViewPage }) | undefined> {
+		for (const connection of this.connections()) {
+			const tool = connection
+				.modelTools()
+				.find((candidate) => mcpToolName(connection.name, candidate.name) === toolName);
+			const uri = tool && viewUri(tool);
+			if (uri) return { server: connection.name, tool: { ...tool }, page: await connection.view(uri) };
+		}
+		return undefined;
 	}
 
 	#log(connection: McpConnection): void {

@@ -43,7 +43,7 @@ typecheck: ## tsc in every package
 test: ## bun test
 	bun test
 
-tailscale-serve: ## HTTPS on your tailnet -> local daemon, and its MCP charts
+tailscale-serve: ## HTTPS on your tailnet -> local daemon, and its MCP apps
 	@bun -e 'import { loadConfig } from "./apps/server/src/config.ts"; const c = loadConfig(); console.log(`$${c.port} $${c.sandboxPort}`)' | { \
 		read port sandbox; tailscale serve --bg $$port && tailscale serve --bg --https=$$sandbox http://127.0.0.1:$$sandbox; }
 

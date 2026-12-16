@@ -39,6 +39,14 @@ function answer(message: Message, tools: Tool[]): unknown {
 			return { tools };
 		case "resources/read":
 			return { contents: [{ uri: VIEW_URI, mimeType: "text/html;profile=mcp-app", text: "<p>view</p>" }] };
+		case "resources/list": {
+			const ui = {
+				csp: { connectDomains: ["https://api.example"] },
+				permissions: { camera: {} },
+				prefersBorder: false,
+			};
+			return { resources: [{ uri: VIEW_URI, name: "view", _meta: { ui } }] };
+		}
 		case "tools/call": {
 			const { name, arguments: args } = message.params as { name: string; arguments?: { text?: string } };
 			const text = name === "env" ? Object.keys(process.env).sort().join(",") : `echo: ${args?.text ?? ""}`;
@@ -59,6 +67,12 @@ export class FakeLogin {
 	expiresIn = 3600;
 	/** The user's answer on the login page. */
 	denies = false;
+	/** Whether apps may register themselves (DCR). `refuses` offers it and then says no. */
+	registration: "open" | "refuses" | "none" = "open";
+	/** Takes the address of a metadata document as the client's ID (CIMD). */
+	takesDocuments = false;
+	/** How clients showed who they are when they got tokens: `id`, or `id:secret`. */
+	readonly clients: string[] = [];
 	readonly #codes = new Map<string, string>();
 	#refreshToken: string | undefined;
 
@@ -82,12 +96,14 @@ export class FakeLogin {
 					issuer: origin,
 					authorization_endpoint: `${origin}/authorize`,
 					token_endpoint: `${origin}/token`,
-					registration_endpoint: `${origin}/register`,
+					...(this.registration === "none" ? {} : { registration_endpoint: `${origin}/register` }),
+					...(this.takesDocuments ? { client_id_metadata_document_supported: true } : {}),
 					response_types_supported: ["code"],
 					code_challenge_methods_supported: ["S256"],
-					token_endpoint_auth_methods_supported: ["none"],
+					token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
 				});
 			case "/register":
+				if (this.registration === "refuses") return Response.json({ error: "access_denied" }, { status: 403 });
 				return Response.json({ ...((await request.json()) as object), client_id: "client" }, { status: 201 });
 			case "/authorize": {
 				this.requests.push(url.searchParams);
@@ -103,6 +119,9 @@ export class FakeLogin {
 			}
 			case "/token": {
 				const form = new URLSearchParams(await request.text());
+				const basic = request.headers.get("authorization")?.replace("Basic ", "");
+				const posted = [form.get("client_id"), form.get("client_secret")].filter(Boolean).join(":");
+				this.clients.push(basic ? atob(basic) : posted);
 				if (form.get("grant_type") === "refresh_token") {
 					this.refreshes++;
 					if (form.get("refresh_token") !== this.#refreshToken) {
@@ -140,6 +159,8 @@ export type FakeMcp = {
 	token: string | undefined;
 	/** Requests must carry a token of this login server, which runs at the same address. */
 	login: FakeLogin | undefined;
+	/** When set, only these tools need the login; the rest works without. */
+	loginFor: string[] | undefined;
 	/** Tools the login has too few rights for. */
 	forbidden: string[];
 	/** Tool calls wait for this before they are answered. */
@@ -165,7 +186,9 @@ export function startFakeMcp(port = 0): FakeMcp {
 				const url = new URL(request.url);
 				const reply = await fake.login.handle(request, url);
 				if (reply) return reply;
-				if (!fake.login.tokens.has(request.headers.get("authorization")?.replace("Bearer ", "") ?? "")) {
+				const asked = request.method === "POST" ? ((await request.clone().json()) as Message) : undefined;
+				const open = fake.loginFor && !fake.loginFor.includes(String(asked?.params?.name));
+				if (!open && !fake.login.tokens.has(request.headers.get("authorization")?.replace("Bearer ", "") ?? "")) {
 					const metadata = `${url.origin}/.well-known/oauth-protected-resource/mcp`;
 					return new Response("no", {
 						status: 401,
@@ -213,6 +236,7 @@ export function startFakeMcp(port = 0): FakeMcp {
 		calls: [],
 		token: undefined,
 		login: undefined,
+		loginFor: undefined,
 		forbidden: [],
 		hold: undefined,
 		announce() {

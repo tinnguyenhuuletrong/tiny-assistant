@@ -4,19 +4,24 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { isViewable } from "@tiny/core/media";
-import type {
-	ClientMessage,
-	DirListing,
-	McpSignInStart,
-	McpViewCall,
-	McpViewData,
-	ServerMessage,
+import {
+	type AppContext,
+	type ClientMessage,
+	type DirListing,
+	MCP_APP_METHODS,
+	type McpApp,
+	type McpAppAnswer,
+	type McpAppRequest,
+	type McpSignInStart,
+	type McpViewData,
+	type ServerMessage,
 } from "@tiny/core/protocol";
 import type { Server, ServerWebSocket } from "bun";
 import { authorize } from "./auth.ts";
-import { startSandbox } from "./mcp/sandbox.ts";
+import { McpSignInNeeded, serverFingerprint } from "./mcp/connection.ts";
+import { Sandbox, siteOf } from "./mcp/sandbox.ts";
 import { callbackPage, MCP_CALLBACK_PATH } from "./mcp/sign-in.ts";
-import { viewMayCall } from "./mcp/views.ts";
+import { type ViewPage, viewMayCall } from "./mcp/views.ts";
 import { type AssistantService, HttpError } from "./service.ts";
 
 type Follow = { stop: (() => void) | undefined };
@@ -87,9 +92,16 @@ export function startServer(service: AssistantService): Server<SocketData> {
 	}
 
 	/** A stored MCP result and the server it came from. */
+	/** A page as the web app gets it: it only learns where the sandbox has it. */
+	function published(server: string, { html, ...page }: ViewPage): McpApp["page"] {
+		if (!service.sandbox) throw new HttpError(503, "The sandbox for apps is not running");
+		const site = siteOf(server, serverFingerprint(mcpServer(server).server));
+		return { ...page, key: service.sandbox.publish(html, page.csp), site };
+	}
+
 	function storedView(id: string | undefined) {
 		const view = service.db.mcpView(id ?? "");
-		if (!view) throw new HttpError(404, "No such chart");
+		if (!view) throw new HttpError(404, "No such app");
 		const server = service.mcp.get(view.server);
 		if (!server) throw new HttpError(404, `The MCP server "${view.server}" is no longer in tiny.yaml`);
 		return { view, server };
@@ -145,6 +157,15 @@ export function startServer(service: AssistantService): Server<SocketData> {
 					input.attachments ?? [],
 				);
 				return json({ ok: true }, 202);
+			},
+		},
+		"/api/sessions/:id/app-context": {
+			POST: async (request, _url, [id]) => {
+				const { callId, server, tool, text } = await body<AppContext & { callId: string }>(request);
+				for (const value of [callId, server, tool, text])
+					if (typeof value !== "string") throw new HttpError(400, "Expected callId, server, tool, and text");
+				await service.setAppContext(intParam(id, "id"), callId, { server, tool, text });
+				return json({ ok: true });
 			},
 		},
 		"/api/sessions/:id/abort": {
@@ -261,18 +282,36 @@ export function startServer(service: AssistantService): Server<SocketData> {
 				}
 			},
 		},
-		"/api/mcp/views/:id/call": {
-			POST: async (request, _url, [id]) => {
-				const { server } = storedView(id);
-				const input = await body<{ tool: string; arguments?: Record<string, unknown>; approved?: boolean }>(request);
-				const tool = server.catalog.tools.find((candidate) => candidate.name === input.tool);
-				const allowed = viewMayCall(tool, server.server.viewTools);
-				if (allowed === "no") throw new HttpError(403, `Charts of "${server.name}" may not call "${input.tool}"`);
-				if (allowed === "ask" && input.approved !== true) return json({ ask: true } satisfies McpViewCall);
-				const result = await server.callTool(input.tool, input.arguments ?? {}).catch((error) => {
+		// What an app asks of its own server. The web app sends it on for the app, after asking the user where needed.
+		"/api/mcp/:name/app": {
+			POST: async (request, _url, [name]) => {
+				const server = mcpServer(name);
+				const { method, params = {}, approved } = await body<McpAppRequest>(request);
+				if (!MCP_APP_METHODS.includes(method)) throw new HttpError(400, `Apps may not ask for "${method}"`);
+				let answer: Promise<object>;
+				if (method === "tools/call") {
+					const tool = server.catalog.tools.find((candidate) => candidate.name === params.name);
+					const allowed = viewMayCall(tool, server.server.viewTools);
+					if (!tool || allowed === "no")
+						throw new HttpError(403, `Apps of "${server.name}" may not call "${String(params.name)}"`);
+					if (allowed === "ask" && approved !== true) return json({ ask: true } satisfies McpAppAnswer);
+					answer = server.callTool(tool.name, (params.arguments ?? {}) as Record<string, unknown>);
+				} else answer = server.answerView(method, params);
+				try {
+					return json({ result: await answer } satisfies McpAppAnswer);
+				} catch (error) {
+					if (error instanceof McpSignInNeeded) return json({ signIn: true } satisfies McpAppAnswer);
+					throw new HttpError(502, error instanceof Error ? error.message : String(error));
+				}
+			},
+		},
+		"/api/mcp/apps/:tool": {
+			GET: async (_request, _url, [tool]) => {
+				const app = await service.mcp.app(tool ?? "").catch((error) => {
 					throw new HttpError(502, error instanceof Error ? error.message : String(error));
 				});
-				return json({ result } satisfies McpViewCall);
+				if (!app) throw new HttpError(404, `"${tool}" has no app`);
+				return json({ ...app, page: published(app.server, app.page) } satisfies McpApp);
 			},
 		},
 		"/api/mcp/views/:id": {
@@ -282,7 +321,8 @@ export function startServer(service: AssistantService): Server<SocketData> {
 					throw new HttpError(502, error instanceof Error ? error.message : String(error));
 				});
 				const tool = server.catalog.tools.find((candidate) => candidate.name === view.tool);
-				return json({ tool: { ...tool, name: view.tool }, result: view.result, page } satisfies McpViewData);
+				const app = { server: server.name, tool: { ...tool, name: view.tool }, page: published(server.name, page) };
+				return json({ ...app, result: view.result } satisfies McpViewData);
 			},
 		},
 		"/api/search": {
@@ -318,10 +358,11 @@ export function startServer(service: AssistantService): Server<SocketData> {
 		return json({ error: "Not found" }, 404);
 	}
 
-	/** The web app frames the MCP sandbox and nothing else, so a chart cannot turn its frame into another page. */
-	function appPolicy({ hostname }: URL): string {
-		const port = service.sandboxPort;
-		const frames = port ? `http://${hostname}:${port} https://${hostname}:${port}` : "'none'";
+	/** The web app frames the MCP sandbox and nothing else, so an app cannot turn its frame into another page. */
+	function webPolicy({ hostname }: URL): string {
+		const port = service.sandbox?.port;
+		const names = [hostname, "*.localhost"];
+		const frames = port ? names.map((name) => `http://${name}:${port} https://${name}:${port}`).join(" ") : "'none'";
 		return `frame-src ${frames}; frame-ancestors 'self'; object-src 'none'; base-uri 'self'`;
 	}
 
@@ -346,7 +387,7 @@ export function startServer(service: AssistantService): Server<SocketData> {
 			});
 		}
 		return new Response(Bun.file(join(webDir, "index.html")), {
-			headers: { "cache-control": "no-cache", "content-security-policy": appPolicy(url) },
+			headers: { "cache-control": "no-cache", "content-security-policy": webPolicy(url) },
 		});
 	}
 
@@ -494,11 +535,11 @@ export function startServer(service: AssistantService): Server<SocketData> {
 
 	if (Object.keys(config.mcpServers).length > 0) {
 		try {
-			const sandbox = startSandbox(config);
-			service.sandboxPort = sandbox.port ?? null;
-			service.onClose(() => void sandbox.stop(true));
+			const sandbox = new Sandbox(config);
+			service.sandbox = sandbox;
+			service.onClose(() => void sandbox.stop());
 		} catch (error) {
-			console.warn(`[mcp] no charts: cannot listen on server.sandboxPort ${config.sandboxPort}: ${error}`);
+			console.warn(`[mcp] no apps in the chat: cannot listen on server.sandboxPort ${config.sandboxPort}: ${error}`);
 		}
 	}
 
