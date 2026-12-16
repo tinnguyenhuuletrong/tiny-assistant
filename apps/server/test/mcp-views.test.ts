@@ -7,6 +7,7 @@ import type { McpToolDetails } from "@tiny/core/protocol";
 import { McpViewHost } from "../../web/src/lib/mcpHost.ts";
 import { isAllowedOrigin } from "../src/auth.ts";
 import { sandboxPolicy } from "../src/mcp/sandbox.ts";
+import { toolDescription } from "../src/mcp/tools.ts";
 import { viewMayCall } from "../src/mcp/views.ts";
 import { startServer } from "../src/server.ts";
 import type { AssistantService } from "../src/service.ts";
@@ -63,6 +64,12 @@ describe("results with a view", () => {
 		expect(data.tool).toMatchObject({ name: "echo", description: "Say it back" });
 		expect(data.result).toMatchObject({ _meta: { "fake/data": { points: [1, 2, 3] } } });
 		expect(data.page).toEqual({ html: "<p>view</p>", csp: {} });
+	});
+
+	test("the model knows that the user sees the result", () => {
+		const [echoTool, envTool] = fake.tools;
+		expect(toolDescription(echoTool as never)).toMatch(/^The web app draws this tool's result.*\n\nSay it back$/s);
+		expect(toolDescription(envTool as never)).toBe("Environment variable names");
 	});
 
 	test("a result that is too big stays text", async () => {

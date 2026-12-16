@@ -11,6 +11,7 @@ import type { McpToolDetails } from "@tiny/core/protocol";
 import type { McpServer } from "../config.ts";
 import type { McpConnection } from "./connection.ts";
 import { mcpToolPart } from "./naming.ts";
+import { toolDescription } from "./tools.ts";
 
 /** Called before Claude Code gets a tool's result, with the ID of its tool call and what the chat's entry should say. */
 export type OnBridgedResult = (toolCallId: string, details: McpToolDetails) => void;
@@ -32,7 +33,7 @@ export function createMcpBridge(
 		tools: [...tools].map(([part, tool]) => ({
 			name: part,
 			...(tool.title ? { title: tool.title } : {}),
-			...(tool.description ? { description: tool.description } : {}),
+			description: toolDescription(tool),
 			inputSchema: { ...tool.inputSchema, type: "object" as const },
 			...(tool.annotations ? { annotations: tool.annotations } : {}),
 		})),
