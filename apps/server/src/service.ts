@@ -58,6 +58,9 @@ import type { Config } from "./config.ts";
 import { AppDb, type IndexedMessage, type ToolCallRecord } from "./db.ts";
 import { createEngines, type Engine, EngineRegistry, PI_ENGINE } from "./engines/index.ts";
 import { UserCodeLoader } from "./loader.ts";
+import type { McpTiming } from "./mcp/connection.ts";
+import { hiddenFromCommands } from "./mcp/env.ts";
+import { McpLayer } from "./mcp/layer.ts";
 import { availableModels, createModelRegistry, parseModelKey, pickDefaultModel } from "./models.ts";
 import { createPromptExtension } from "./prompt.ts";
 import {
@@ -139,6 +142,7 @@ export class AssistantService {
 	readonly workflows: WorkflowCatalog;
 	readonly loader: UserCodeLoader;
 	readonly engines: EngineRegistry;
+	readonly mcp: McpLayer;
 	readonly uploads: UploadStore;
 	readonly images: ImageProcessor | undefined;
 	readonly #workflowTask: WorkflowTaskDef;
@@ -172,6 +176,7 @@ export class AssistantService {
 			loader: UserCodeLoader;
 			workflowTask: WorkflowTaskDef;
 			engines: EngineRegistry;
+			mcp: McpLayer;
 			agentTask: AgentTaskDef;
 			uploads: UploadStore;
 			images: ImageProcessor | undefined;
@@ -186,6 +191,7 @@ export class AssistantService {
 		this.workflows = parts.workflows;
 		this.loader = parts.loader;
 		this.engines = parts.engines;
+		this.mcp = parts.mcp;
 		this.#workflowTask = parts.workflowTask;
 		this.#agentTask = parts.agentTask;
 	}
@@ -193,11 +199,16 @@ export class AssistantService {
 	/**
 	 * `options.models` replaces the configured providers (tests pass pi-ai's faux provider); `options.engines` replaces
 	 * the configured engines (tests pass scripted ones); `options.images` replaces the Photon image processor (`null`:
-	 * none, images within the limits pass as they are).
+	 * none, images within the limits pass as they are); `options.mcpTiming` shortens the waits of the MCP layer.
 	 */
 	static async open(
 		config: Config,
-		options: { models?: MutableModels; engines?: Engine[]; images?: ImageProcessor | null } = {},
+		options: {
+			models?: MutableModels;
+			engines?: Engine[];
+			images?: ImageProcessor | null;
+			mcpTiming?: Partial<McpTiming>;
+		} = {},
 	): Promise<AssistantService> {
 		mkdirSync(config.dataDir, { recursive: true });
 		const dbPath = join(config.dataDir, "assistant.sqlite");
@@ -239,6 +250,13 @@ export class AssistantService {
 		const loader = new UserCodeLoader(config.assistantDir, registry, workflows, () => service?.notifyRegistryChanged());
 		await loader.loadAll();
 
+		const mcp = new McpLayer(config, {
+			db,
+			version: VERSION,
+			onChange: () => service?.notifyRegistryChanged(),
+			timing: options.mcpTiming,
+		});
+
 		const storage = await openNodeSqliteStorage(dbPath, { prefix: "pi_" });
 		const harness = await Harness.open(
 			storage,
@@ -248,7 +266,8 @@ export class AssistantService {
 				identity: {
 					attribution: { name: "tiny-assistant", url: "https://github.com/tinnguyenhuuletrong/tiny-assistant" },
 				},
-				env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? homedir() }),
+				env: ({ cwd }) =>
+					new NodeExecutionEnv({ cwd: cwd ?? homedir(), shellEnv: hiddenFromCommands(config.secretNames) }),
 				settings: {
 					retry: { maxRetries: 3 },
 					toolExecution: "parallel",
@@ -272,12 +291,14 @@ export class AssistantService {
 			loader,
 			workflowTask,
 			engines,
+			mcp,
 			agentTask,
 			uploads,
 			images,
 		});
 		await service.refreshModels();
 		loader.watch();
+		mcp.start();
 		harness.resume();
 		await service.#reattachBusySessions();
 		return service;
@@ -293,6 +314,7 @@ export class AssistantService {
 			await feed?.watch.stop();
 		}
 		await this.harness.close(context);
+		await this.mcp.close();
 		this.db.close();
 	}
 
@@ -374,6 +396,7 @@ export class AssistantService {
 			engines: this.engineList(),
 			workflows: this.workflows.list(),
 			tools: this.tools(),
+			mcp: this.mcp.list(),
 			defaults: {
 				model: this.defaultModel,
 				thinking: "medium",

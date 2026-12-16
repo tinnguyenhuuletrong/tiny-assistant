@@ -5,6 +5,7 @@
  */
 import { Database } from "bun:sqlite";
 import type { AttachmentInfo, ProjectInfo, RunStat, SearchHit, SessionInfo, ThinkingLevel } from "@tiny/core/protocol";
+import type { McpCatalog } from "./mcp/connection.ts";
 
 /** An uploaded file and where its bytes are. */
 export type StoredUpload = AttachmentInfo & { path: string; createdAt: number };
@@ -74,6 +75,13 @@ const MIGRATIONS: string[] = [
 		size INTEGER NOT NULL,
 		path TEXT NOT NULL,
 		created_at INTEGER NOT NULL
+	);`,
+	// What each MCP server offered when it was last connected, so its tools exist before it is connected again.
+	`CREATE TABLE app_mcp_servers (
+		name TEXT PRIMARY KEY,
+		fingerprint TEXT NOT NULL,
+		catalog TEXT NOT NULL,
+		updated_at INTEGER NOT NULL
 	);`,
 ];
 
@@ -158,6 +166,31 @@ export class AppDb {
 	rememberEngine(engine: string, model: string | null, options: { asDefault: boolean }): void {
 		if (options.asDefault) this.setMeta("default_engine", engine);
 		if (model) this.setMeta("engine_models", JSON.stringify({ ...this.engineModels(), [engine]: model }));
+	}
+
+	// ---- MCP servers ----
+
+	/** What the server last offered; nothing when its entry in tiny.yaml now points somewhere else. */
+	mcpCatalog(name: string, fingerprint: string): McpCatalog | undefined {
+		const row = this.#db
+			.query<{ catalog: string }, [string, string]>(
+				"SELECT catalog FROM app_mcp_servers WHERE name = ? AND fingerprint = ?",
+			)
+			.get(name, fingerprint);
+		return row ? (JSON.parse(row.catalog) as McpCatalog) : undefined;
+	}
+
+	rememberMcpServer(name: string, fingerprint: string, catalog: McpCatalog): void {
+		this.#db
+			.query("INSERT OR REPLACE INTO app_mcp_servers (name, fingerprint, catalog, updated_at) VALUES (?, ?, ?, ?)")
+			.run(name, fingerprint, JSON.stringify(catalog), Date.now());
+	}
+
+	/** Forget the servers that are no longer configured. */
+	forgetMcpServers(keep: string[]): void {
+		this.#db
+			.query("DELETE FROM app_mcp_servers WHERE name NOT IN (SELECT value FROM json_each(?))")
+			.run(JSON.stringify(keep));
 	}
 
 	// ---- projects ----

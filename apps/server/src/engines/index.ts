@@ -20,7 +20,8 @@ export const PI_MEDIA = { inline: INLINE_IMAGE_TYPES };
 
 export function createEngines(config: Config): Engine[] {
 	const engines: Engine[] = [];
-	if (config.engines.includes("claude-code")) engines.push(createClaudeCodeEngine(config.claude));
+	if (config.engines.includes("claude-code"))
+		engines.push(createClaudeCodeEngine({ ...config.claude, secretNames: config.secretNames }));
 	return engines;
 }
 
