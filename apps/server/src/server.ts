@@ -4,10 +4,11 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { isViewable } from "@tiny/core/media";
-import type { ClientMessage, DirListing, McpViewData, ServerMessage } from "@tiny/core/protocol";
+import type { ClientMessage, DirListing, McpViewCall, McpViewData, ServerMessage } from "@tiny/core/protocol";
 import type { Server, ServerWebSocket } from "bun";
 import { authorize } from "./auth.ts";
 import { startSandbox } from "./mcp/sandbox.ts";
+import { viewMayCall } from "./mcp/views.ts";
 import { type AssistantService, HttpError } from "./service.ts";
 
 type Follow = { stop: (() => void) | undefined };
@@ -67,6 +68,15 @@ function listDir(service: AssistantService, requested: string | null): DirListin
 export function startServer(service: AssistantService): Server<SocketData> {
 	const config = service.config;
 	const webDir = config.webDir && existsSync(join(config.webDir, "index.html")) ? config.webDir : undefined;
+
+	/** A stored MCP result and the server it came from. */
+	function storedView(id: string | undefined) {
+		const view = service.db.mcpView(id ?? "");
+		if (!view) throw new HttpError(404, "No such chart");
+		const server = service.mcp.get(view.server);
+		if (!server) throw new HttpError(404, `The MCP server "${view.server}" is no longer in tiny.yaml`);
+		return { view, server };
+	}
 
 	const handlers: Record<
 		string,
@@ -200,12 +210,23 @@ export function startServer(service: AssistantService): Server<SocketData> {
 				return json(server.info());
 			},
 		},
+		"/api/mcp/views/:id/call": {
+			POST: async (request, _url, [id]) => {
+				const { server } = storedView(id);
+				const input = await body<{ tool: string; arguments?: Record<string, unknown>; approved?: boolean }>(request);
+				const tool = server.catalog.tools.find((candidate) => candidate.name === input.tool);
+				const allowed = viewMayCall(tool, server.server.viewTools);
+				if (allowed === "no") throw new HttpError(403, `Charts of "${server.name}" may not call "${input.tool}"`);
+				if (allowed === "ask" && input.approved !== true) return json({ ask: true } satisfies McpViewCall);
+				const result = await server.callTool(input.tool, input.arguments ?? {}).catch((error) => {
+					throw new HttpError(502, error instanceof Error ? error.message : String(error));
+				});
+				return json({ result } satisfies McpViewCall);
+			},
+		},
 		"/api/mcp/views/:id": {
 			GET: async (_request, _url, [id]) => {
-				const view = service.db.mcpView(id ?? "");
-				if (!view) throw new HttpError(404, "No such chart");
-				const server = service.mcp.get(view.server);
-				if (!server) throw new HttpError(404, `The MCP server "${view.server}" is no longer in tiny.yaml`);
+				const { view, server } = storedView(id);
 				const page = await server.view(view.uri).catch((error) => {
 					throw new HttpError(502, error instanceof Error ? error.message : String(error));
 				});

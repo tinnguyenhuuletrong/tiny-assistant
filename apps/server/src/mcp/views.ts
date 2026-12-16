@@ -25,6 +25,17 @@ export function viewUri(tool: Tool): string | undefined {
 	return typeof uri === "string" && uri.startsWith("ui://") ? uri : undefined;
 }
 
+/**
+ * Whether a view may call a tool of its server: only tools the server offers to views, and without asking the user only
+ * those that change nothing (the server says so) or that tiny.yaml lists.
+ */
+export function viewMayCall(tool: Tool | undefined, listed: readonly string[] = []): "yes" | "ask" | "no" {
+	if (!tool) return "no";
+	const ui = tool._meta?.ui as { visibility?: unknown } | undefined;
+	if (Array.isArray(ui?.visibility) && !ui.visibility.includes("app")) return "no";
+	return tool.annotations?.readOnlyHint === true || listed.includes(tool.name) ? "yes" : "ask";
+}
+
 export type ViewPage = { html: string; csp: ViewCsp };
 
 export function viewPage(uri: string, { contents }: ReadResourceResult): ViewPage {

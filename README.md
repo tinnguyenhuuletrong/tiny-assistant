@@ -236,7 +236,8 @@ web app's sidebar and `/mcp` in the TUI show how each is doing. Tools are named 
 - **Charts.** When a server brings a page that draws a tool's results (MCP Apps), the web app shows it in the chat; the TUI
   shows the text. The page is the server's code, so it runs in a sandbox on a port of its own (`server.sandboxPort`,
   default: port + 1) and cannot reach tiny, your cookies, or the network, except hosts the server declares.
-  `make tailscale-serve` serves that port too.
+  `make tailscale-serve` serves that port too. A chart may call its own server's tools, for another time range, say:
+  tools marked read-only and those in the server's `viewTools` run directly, any other asks you first.
 - **After a restart**, a Tiny chat that was cut off in a tool call goes on: the tools are remembered, and calls wait for the
   connection. Only tools the server marks as read-only run again.
 
