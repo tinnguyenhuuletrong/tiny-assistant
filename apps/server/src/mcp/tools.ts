@@ -14,6 +14,7 @@ import {
 	type Tool,
 	toMcpModelContent,
 } from "@earendil-works/pi-mcp";
+import type { McpToolDetails } from "@tiny/core/protocol";
 import type { McpConnection } from "./connection.ts";
 import { mcpToolName } from "./naming.ts";
 import { viewUri } from "./views.ts";
@@ -30,6 +31,15 @@ export function toolDescription(tool: Tool): string {
 	const text = tool.description ?? tool.title ?? tool.name;
 	if (!viewUri(tool)) return text;
 	return `The web app draws this tool's result in the chat for the user (a chart, a table, a page). Point to it; do not draw it again as text or repeat its data.\n\n${text}`;
+}
+
+/**
+ * Added to a result that has a view. Models tend to see only the data in it, and tell the user that they cannot show it.
+ */
+export function shownNote(details: McpToolDetails) {
+	if (!details.mcp.view) return [];
+	const text = "[The web app shows this result to the user, drawn in the chat above your answer.]";
+	return [{ type: "text" as const, text }];
 }
 
 /** What the model gets of a result: text and images. Text that is cut is kept whole in a file it can read. */
@@ -58,9 +68,10 @@ export function createMcpExtension(connection: McpConnection): Extension {
 					signal: context.abortSignal,
 					onProgress: ({ message }) => message && api.output(`${message}\n`),
 				});
+				const details = await connection.describeResult(tool, result);
 				return {
-					output: await modelContent(name, result),
-					details: await connection.describeResult(tool, result),
+					output: [...(await modelContent(name, result)), ...shownNote(details)],
+					details,
 					isError: result.isError === true,
 				};
 			},

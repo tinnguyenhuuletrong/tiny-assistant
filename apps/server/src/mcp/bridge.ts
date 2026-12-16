@@ -11,7 +11,7 @@ import type { McpToolDetails } from "@tiny/core/protocol";
 import type { McpServer } from "../config.ts";
 import type { McpConnection } from "./connection.ts";
 import { mcpToolPart } from "./naming.ts";
-import { toolDescription } from "./tools.ts";
+import { shownNote, toolDescription } from "./tools.ts";
 
 /** Called before Claude Code gets a tool's result, with the ID of its tool call and what the chat's entry should say. */
 export type OnBridgedResult = (toolCallId: string, details: McpToolDetails) => void;
@@ -44,9 +44,11 @@ export function createMcpBridge(
 		try {
 			const result = await connection.callTool(tool.name, params.arguments ?? {}, { signal });
 			const toolCallId = params._meta?.["claudecode/toolUseId"];
-			if (typeof toolCallId === "string") onResult(toolCallId, await connection.describeResult(tool, result));
 			const { content, structuredContent, isError } = result;
-			return { content, structuredContent, isError } as never;
+			if (typeof toolCallId !== "string") return { content, structuredContent, isError } as never;
+			const details = await connection.describeResult(tool, result);
+			onResult(toolCallId, details);
+			return { content: [...content, ...shownNote(details)], structuredContent, isError } as never;
 		} catch (error) {
 			const text = error instanceof Error ? error.message : String(error);
 			return { content: [{ type: "text", text }], isError: true } satisfies CallToolResult as never;
