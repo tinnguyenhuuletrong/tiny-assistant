@@ -66,7 +66,10 @@ describe("results with a view", () => {
 		expect(data.page).toEqual({ html: "<p>view</p>", csp: {} });
 	});
 
-	test("the model knows that the user sees the result", () => {
+	test("the model knows that the user sees the result", async () => {
+		const shown = "shows this result to the user";
+		expect(JSON.stringify((await echo("pear")).output)).toContain(shown);
+		expect(JSON.stringify((await echo("x".repeat(1024 * 1024))).output)).not.toContain(shown);
 		const [echoTool, envTool] = fake.tools;
 		expect(toolDescription(echoTool as never)).toMatch(/^The web app draws this tool's result.*\n\nSay it back$/s);
 		expect(toolDescription(envTool as never)).toBe("Environment variable names");
