@@ -171,6 +171,9 @@ export type McpViewData = {
 	page: { html: string; csp: object };
 };
 
+/** The answer to a view's tool call: the tool's result, or that the user must allow it first. */
+export type McpViewCall = { result: object } | { ask: true };
+
 export type ServerState = {
 	projects: ProjectInfo[];
 	sessions: SessionInfo[];

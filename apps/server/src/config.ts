@@ -9,6 +9,11 @@ import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { type McpHttpServerConfig, type McpStdioServerConfig, validateMcpServerConfig } from "@earendil-works/pi-mcp";
 import {
+	mcpHttpServerProperties,
+	mcpServerBaseProperties,
+	mcpStdioServerProperties,
+} from "@earendil-works/pi-mcp/config-schema";
+import {
 	arr,
 	bool,
 	compile,
@@ -72,7 +77,10 @@ export type Config = {
 	allowAnyNetwork: boolean;
 };
 
-export type McpServer = ({ kind: "stdio" } & McpStdioServerConfig) | ({ kind: "http" } & McpHttpServerConfig);
+export type McpServer = (({ kind: "stdio" } & McpStdioServerConfig) | ({ kind: "http" } & McpHttpServerConfig)) & {
+	/** Tools the server's charts may call without asking, besides those it marks as read-only. */
+	viewTools?: string[];
+};
 
 export type ClaudeTelemetry = {
 	/** OTLP/HTTP base URL (`/v1/metrics`, `/v1/logs`, `/v1/traces` are added), e.g. `http://127.0.0.1:7070`. */
@@ -185,6 +193,9 @@ function resolveValues(value: unknown, env: Env, path: string, problems: string[
 	);
 }
 
+/** Fields tiny adds to the usual server entry. */
+const serverExtras = compile(obj({ viewTools: opt(arr(str({ minLength: 1 }))) }));
+
 /** Tool names carry the server's name and have 64 characters in all. */
 const MAX_SERVER_NAME = 32;
 
@@ -192,6 +203,12 @@ function mcpServers(entries: Record<string, unknown>, folder: string, problems: 
 	const servers: Record<string, McpServer> = {};
 	for (const [name, entry] of Object.entries(entries)) {
 		const result = validateMcpServerConfig(name, entry);
+		if (result.kind !== "invalid") {
+			const known = { ...mcpServerBaseProperties, ...mcpHttpServerProperties, ...mcpStdioServerProperties };
+			const extras = Object.fromEntries(Object.entries(result.config).filter(([key]) => !Object.hasOwn(known, key)));
+			for (const error of serverExtras.errors(extras))
+				problems.push(`mcp.servers.${name}${error.path ? `.${dotted(error.path)}` : ""}: ${error.message}`);
+		}
 		if (result.kind === "invalid") problems.push(`mcp.servers.${name}: ${result.error}`);
 		else if (name.length > MAX_SERVER_NAME)
 			problems.push(`mcp.servers.${name}: a name can have at most ${MAX_SERVER_NAME} characters`);

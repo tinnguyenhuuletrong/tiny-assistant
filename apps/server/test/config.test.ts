@@ -65,6 +65,9 @@ describe("settings", () => {
 		expect(() => parseConfig(server)).toThrow("mcp.servers.eye.headers.A: ${NOPE} is not set");
 		expect(() => parseConfig("mcp: { servers: { eye: { url: 'not a url' } } }")).toThrow("mcp.servers.eye");
 		expect(() => parseConfig("mcp:\n  servers:\n    eye:\n")).toThrow("mcp.servers.eye");
+		const eye = (extra: string) => () => parseConfig(`mcp: { servers: { eye: { command: x, ${extra} } } }`);
+		expect(eye("comand: y")).toThrow("mcp.servers.eye.comand");
+		expect(eye("viewTools: run")).toThrow("mcp.servers.eye.viewTools");
 		expect(parseConfig("mcp: { servers: { eye: { command: x, enabled: false } } }").mcpServers).toEqual({});
 	});
 

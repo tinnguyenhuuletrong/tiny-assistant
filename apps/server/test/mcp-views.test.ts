@@ -7,6 +7,7 @@ import type { McpToolDetails } from "@tiny/core/protocol";
 import { McpViewHost } from "../../web/src/lib/mcpHost.ts";
 import { isAllowedOrigin } from "../src/auth.ts";
 import { sandboxPolicy } from "../src/mcp/sandbox.ts";
+import { viewMayCall } from "../src/mcp/views.ts";
 import { startServer } from "../src/server.ts";
 import type { AssistantService } from "../src/service.ts";
 import { type FakeMcp, startFakeMcp } from "./fake-mcp.ts";
@@ -69,6 +70,22 @@ describe("results with a view", () => {
 		expect(tool.details).toEqual({ mcp: { server: "fake", tool: "echo" } });
 	});
 
+	test("a view may call its server's tools: read-only and listed ones directly, others when allowed", async () => {
+		const { mcp } = (await echo("pear")).details as McpToolDetails;
+		const call = (tool: string, approved?: boolean) =>
+			client.callFromMcpView(mcp.view!, { tool, arguments: { text: "again" }, ...(approved ? { approved } : {}) });
+		expect(await call("echo")).toMatchObject({ result: { content: [{ text: "echo: again" }] } });
+		fake.calls.length = 0;
+		expect(await call("env")).toEqual({ ask: true });
+		expect(fake.calls).toEqual([]);
+		expect(await call("env", true)).toHaveProperty("result");
+		service.mcp.get("fake")!.server.viewTools = ["refresh"];
+		expect(await call("refresh")).toHaveProperty("result");
+		await expect(call("unknown", true)).rejects.toThrow('may not call "unknown"');
+		const tool = { name: "model-only", inputSchema: {}, annotations: { readOnlyHint: true } };
+		expect(viewMayCall({ ...tool, _meta: { ui: { visibility: ["model"] } } }, ["model-only"])).toBe("no");
+	});
+
 	test("without its server, the page is missing with a reason", async () => {
 		const { mcp } = (await echo("pear")).details as McpToolDetails;
 		await fake.stop();
@@ -129,13 +146,17 @@ describe("the view's host", () => {
 			post: (message) => sent.push(message),
 			onHeight: (height) => heights.push(height),
 			openLink,
+			callTool: async (name) => {
+				if (name !== "echo") throw new Error("no");
+				return { content: [] };
+			},
 		});
 		const say = (message: object) => {
 			sent.length = 0;
 			view.receive({ jsonrpc: "2.0", ...message });
 			return [...sent];
 		};
-		return { view, say, heights };
+		return { view, say, heights, sent };
 	};
 
 	test("loads the page, then gives input and result once the view is ready", () => {
@@ -161,6 +182,16 @@ describe("the view's host", () => {
 		expect(open("https://yes.example")).toMatchObject({ result: {} });
 		expect(open("https://no.example")).toMatchObject({ error: { message: "The user declined" } });
 		expect(open("javascript:alert(1)")).toMatchObject({ error: { code: -32000 } });
+	});
+
+	test("answers tool calls with the result, or with why not", async () => {
+		const { say, sent } = host();
+		say({ id: 5, method: "tools/call", params: { name: "echo", arguments: {} } });
+		await until("the answer", () => sent.length === 1);
+		expect(sent[0]).toMatchObject({ id: 5, result: { content: [] } });
+		say({ id: 6, method: "tools/call", params: { name: "other" } });
+		await until("the refusal", () => sent.length === 1);
+		expect(sent[0]).toMatchObject({ id: 6, error: { message: "no" } });
 	});
 
 	test("refuses what it does not support", () => {

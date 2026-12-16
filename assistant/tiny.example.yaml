@@ -51,6 +51,7 @@ projects:
 #   servers:
 #     tiny-eye:
 #       url: http://127.0.0.1:7070/mcp
+#       viewTools: [run_tqs] # its charts may call these without asking, besides its read-only tools
 #     with-a-token:
 #       url: https://example.com/mcp
 #       headers: { Authorization: "Bearer ${EXAMPLE_TOKEN}" }

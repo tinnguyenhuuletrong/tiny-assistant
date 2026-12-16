@@ -11,6 +11,7 @@ import type {
 	DirListing,
 	EngineInfo,
 	McpServerInfo,
+	McpViewCall,
 	McpViewData,
 	ModelInfo,
 	ProjectInfo,
@@ -418,6 +419,14 @@ export class AssistantClient {
 	/** A tool result with the page that draws it (`McpToolDetails.mcp.view`). */
 	mcpView(id: string): Promise<McpViewData> {
 		return this.#get(`/api/mcp/views/${encodeURIComponent(id)}`);
+	}
+
+	/** Call a tool of the view's server for the view. `approved`: the user allowed this call. */
+	callFromMcpView(
+		id: string,
+		call: { tool: string; arguments: Record<string, unknown>; approved?: boolean },
+	): Promise<McpViewCall> {
+		return this.#post(`/api/mcp/views/${encodeURIComponent(id)}/call`, call);
 	}
 
 	/** Connect an MCP server now instead of at its next retry; returns how that went. */

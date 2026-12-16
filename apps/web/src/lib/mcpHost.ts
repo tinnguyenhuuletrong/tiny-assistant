@@ -23,6 +23,8 @@ export type HostOptions = {
 	onHeight: (height: number) => void;
 	/** Open a web page for the user; false: they declined. */
 	openLink: (url: string) => boolean;
+	/** Call a tool of the view's server; rejects when it is not allowed or fails. */
+	callTool: (name: string, args: Json) => Promise<object>;
 };
 
 export class McpViewHost {
@@ -79,7 +81,7 @@ export class McpViewHost {
 				this.#answer(id, {
 					protocolVersion: PROTOCOL,
 					hostInfo: { name: "tiny-assistant", version: "1" },
-					hostCapabilities: { openLinks: {} },
+					hostCapabilities: { openLinks: {}, serverTools: {} },
 					hostContext: {
 						toolInfo: { tool: this.#options.data.tool },
 						theme: this.#theme,
@@ -91,6 +93,14 @@ export class McpViewHost {
 					},
 				});
 				return;
+			case "tools/call": {
+				const args = typeof params.arguments === "object" && params.arguments ? (params.arguments as Json) : {};
+				this.#options.callTool(String(params.name), args).then(
+					(result) => this.#answer(id, result as Json),
+					(error) => this.#refuse(id, -32000, error instanceof Error ? error.message : String(error)),
+				);
+				return;
+			}
 			case "ping":
 				this.#answer(id, {});
 				return;
