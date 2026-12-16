@@ -56,6 +56,30 @@ describe("buildDisplay", () => {
 		expect(call.usage?.cost).toBe(0.01);
 	});
 
+	test("a message with a tool call keeps its key from its first words to its entry", () => {
+		const call = (args: object) => ({ type: "toolCall", id: "c1", name: "draw", arguments: args });
+		const live = (content: object[], stopReason?: string) => {
+			const message = { role: "assistant", content, ...(stopReason ? { stopReason } : {}) };
+			return buildDisplay([user(1, "draw")], { "pi.live": { generation: { message } } } as never).at(-1)!;
+		};
+		const states = [
+			live([call({ a: 1 })]),
+			live([call({ a: 1 })], "pending"),
+			live([call({ a: 1 })], "stop"),
+			live([call({ a: 1 }), { type: "text", text: "and" }], "pending"),
+			live([call({ a: 1, b: 2 })], "toolUse"),
+		];
+		const model = [{ role: "assistant", content: [call({ a: 1, b: 2 })], stopReason: "toolUse" }];
+		const entry = { id: 2, conversationId: 1, kind: "pi.assistant", model };
+		const finished = buildDisplay([user(1, "draw"), entry], {}).at(-1)!;
+		states.push(finished);
+		expect(new Set(states.map((item) => item.key))).toEqual(new Set(["call:c1"]));
+		const isWriting = states.map((item) =>
+			item.type === "assistant" && item.parts[0]?.type === "tool" ? item.parts[0].tool.writing : undefined,
+		);
+		expect(isWriting).toEqual([true, true, true, false, false, false]);
+	});
+
 	test("shows the streamed partial answer and running tool output from pi.live", () => {
 		const entries: ViewEntry[] = [
 			user(1, "go"),

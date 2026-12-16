@@ -16,7 +16,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/format.ts";
 import { CopyButton } from "../ui/CopyButton.tsx";
 import { Spinner } from "../ui/Spinner.tsx";
-import { McpView, viewOf } from "./McpView.tsx";
+import { McpView, SignInHint, useHasApp } from "./McpView.tsx";
 
 const str = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
@@ -191,16 +191,20 @@ function lastLine(text: string): string {
 }
 
 /** A tool call: one compact line that expands to its input and output. */
-export function ToolCard({ tool }: { tool: ToolState }) {
+export function ToolCard({ tool, sessionId }: { tool: ToolState; sessionId: number }) {
 	const [open, setOpen] = useState(false);
 	const summary = toolSummary(tool);
-	const view = viewOf(tool);
+	const hasApp = useHasApp(tool);
+	// Once there, the app stays until its call ended without a result.
+	const [app, setApp] = useState(hasApp);
+	const ended = tool.status === "error" || tool.status === "done";
+	if (app !== hasApp && (hasApp || ended)) setApp(hasApp);
 	const running = tool.status === "running" || tool.status === "pending";
 	const tail = running && !open && tool.output ? lastLine(tool.output) : "";
 	return (
 		<div
 			className={cn(
-				"my-2 overflow-hidden rounded-xl border bg-surface/60 text-sm",
+				"my-2 overflow-clip rounded-xl border bg-surface/60 text-sm",
 				tool.status === "error" ? "border-danger/30" : "border-border",
 			)}
 		>
@@ -220,7 +224,8 @@ export function ToolCard({ tool }: { tool: ToolState }) {
 				<ChevronRight className={cn("size-4 shrink-0 text-faint transition-transform", open && "rotate-90")} />
 			</button>
 			{tail && <div className="truncate border-border border-t px-3 py-1 font-mono text-[11px] text-faint">{tail}</div>}
-			{view && <McpView id={view} tool={tool} />}
+			{app && <McpView tool={tool} sessionId={sessionId} />}
+			<SignInHint tool={tool} />
 			{open && (
 				<div className="border-border border-t bg-code/60">
 					<ToolBody tool={tool} />

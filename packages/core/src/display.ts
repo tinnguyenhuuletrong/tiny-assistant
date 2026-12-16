@@ -7,6 +7,7 @@ import {
 	AGENT_ENTRY_KINDS,
 	type AgentLiveData,
 	type AgentNoticeData,
+	type AppContext,
 	type AttachmentInfo,
 	type ConversationViewValue,
 	ENTRY_KINDS,
@@ -24,6 +25,8 @@ export type ToolState = {
 	callId: string;
 	name: string;
 	args: Record<string, unknown>;
+	/** The model is still writing `args`. */
+	writing?: boolean;
 	status: "pending" | "running" | "parked" | "done" | "error";
 	/** Result text (done) or live output (running). */
 	output: string;
@@ -75,6 +78,8 @@ export type DisplayItem =
 			images: { mimeType: string; data: string }[];
 			/** Files the user attached; show them from `AssistantClient.uploadUrl(id)`. */
 			attachments: AttachmentInfo[];
+			/** What apps in the chat told the model with this message. */
+			apps: AppContext[];
 	  }
 	| {
 			type: "assistant";
@@ -144,7 +149,10 @@ function usageOf(message: Msg): UsageInfo | null {
 	};
 }
 
-function assistantParts(message: Msg, results: Map<string, ToolState>): AssistantPart[] {
+/** Until a message with a tool call is finished, its stop reason is missing, "pending" (pi-ai), or "stop" (Claude Code). */
+const isFinished = (message: Msg) => ![undefined, "pending", "stop"].includes(message.stopReason as string | undefined);
+
+function assistantParts(message: Msg, results: Map<string, ToolState>, streaming = false): AssistantPart[] {
 	const parts: AssistantPart[] = [];
 	const content = Array.isArray(message.content) ? (message.content as Msg[]) : [];
 	for (const block of content) {
@@ -164,11 +172,23 @@ function assistantParts(message: Msg, results: Map<string, ToolState>): Assistan
 				output: "",
 			};
 			tool.args = (block.arguments as Record<string, unknown>) ?? tool.args;
+			// Blocks are written one after the other.
+			tool.writing = streaming && !isFinished(message) && block === content[content.length - 1];
 			results.set(callId, tool);
 			parts.push({ type: "tool", tool });
 		}
 	}
 	return parts;
+}
+
+/**
+ * A message with a tool call keeps its key when it is finished and gets its entry, so clients keep what they show of it:
+ * an app would otherwise start over.
+ */
+function messageKey(message: Msg, otherwise: string): string {
+	const content = Array.isArray(message.content) ? (message.content as Msg[]) : [];
+	const call = content.find((block) => block.type === "toolCall");
+	return call ? `call:${String(call.id)}` : otherwise;
 }
 
 /** Entry kinds that are bookkeeping only. */
@@ -238,7 +258,7 @@ export function buildDisplay(entries: readonly ViewEntry[], docs: ConversationVi
 				if (!message) break;
 				items.push({
 					type: "assistant",
-					key,
+					key: messageKey(message, key),
 					entryId: entry.id,
 					parts: assistantParts(message, tools),
 					model: message.model ? String(message.model) : null,
@@ -353,6 +373,7 @@ export function buildDisplay(entries: readonly ViewEntry[], docs: ConversationVi
 						text: typeof data?.text === "string" ? data.text : textOf(message.content),
 						images: attachments.length > 0 ? [] : imagesOf(message.content),
 						attachments,
+						apps: Array.isArray(data?.apps) ? data.apps : [],
 					});
 				}
 			}
@@ -375,9 +396,9 @@ export function buildDisplay(entries: readonly ViewEntry[], docs: ConversationVi
 	if (generation?.message) {
 		items.push({
 			type: "assistant",
-			key: "live",
+			key: messageKey(generation.message, "live"),
 			entryId: null,
-			parts: assistantParts(generation.message, tools),
+			parts: assistantParts(generation.message, tools, true),
 			model: generation.message.model ? String(generation.message.model) : null,
 			streaming: true,
 			error: null,
@@ -425,9 +446,9 @@ export function buildDisplay(entries: readonly ViewEntry[], docs: ConversationVi
 			const message = agent.message as Msg;
 			items.push({
 				type: "assistant",
-				key: "live",
+				key: messageKey(message, "live"),
 				entryId: null,
-				parts: assistantParts(message, tools),
+				parts: assistantParts(message, tools, true),
 				model: message.model ? String(message.model) : null,
 				streaming: true,
 				error: null,

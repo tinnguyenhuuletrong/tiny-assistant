@@ -101,7 +101,7 @@ describe("MCP servers", () => {
 		fake.token = "secret";
 		await open();
 		await reaches("sign-in");
-		await expect(service!.mcp.get("fake")!.callTool("echo", {})).rejects.toThrow("needs a sign-in");
+		await expect(service!.mcp.get("fake")!.callTool("echo", {})).rejects.toThrow("needs the user to sign in");
 		fake.token = undefined;
 		await Bun.sleep(150);
 		expect(stateOf().state).toBe("sign-in");

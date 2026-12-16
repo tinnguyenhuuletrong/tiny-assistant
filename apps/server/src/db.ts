@@ -4,7 +4,15 @@
  * for later analysis ("which model, how many tokens, how long, which tools").
  */
 import { Database } from "bun:sqlite";
-import type { AttachmentInfo, ProjectInfo, RunStat, SearchHit, SessionInfo, ThinkingLevel } from "@tiny/core/protocol";
+import type {
+	AppContext,
+	AttachmentInfo,
+	ProjectInfo,
+	RunStat,
+	SearchHit,
+	SessionInfo,
+	ThinkingLevel,
+} from "@tiny/core/protocol";
 import type { McpCatalog } from "./mcp/connection.ts";
 import type { StoredView } from "./mcp/views.ts";
 
@@ -98,6 +106,15 @@ const MIGRATIONS: string[] = [
 		id TEXT PRIMARY KEY,
 		data BLOB NOT NULL,
 		updated_at INTEGER NOT NULL
+	);`,
+	// What apps in a chat want the model to know with the user's next message, one per tool call.
+	`CREATE TABLE app_mcp_contexts (
+		session_id INTEGER NOT NULL,
+		call_id TEXT NOT NULL,
+		server TEXT NOT NULL,
+		tool TEXT NOT NULL,
+		text TEXT NOT NULL,
+		PRIMARY KEY (session_id, call_id)
 	);`,
 ];
 
@@ -233,6 +250,34 @@ export class AppDb {
 			)
 			.get(id);
 		return row ? { ...row, result: JSON.parse(row.result) } : undefined;
+	}
+
+	/** An empty text takes back what the app said before. */
+	setAppContext(sessionId: number, callId: string, { server, tool, text }: AppContext): void {
+		if (text === "")
+			this.#db.query("DELETE FROM app_mcp_contexts WHERE session_id = ? AND call_id = ?").run(sessionId, callId);
+		else
+			this.#db
+				.query(
+					"INSERT OR REPLACE INTO app_mcp_contexts (session_id, call_id, server, tool, text) VALUES (?, ?, ?, ?, ?)",
+				)
+				.run(sessionId, callId, server, tool, text);
+	}
+
+	appContexts(sessionId: number): AppContext[] {
+		return this.#db
+			.query<AppContext, [number]>(
+				"SELECT server, tool, text FROM app_mcp_contexts WHERE session_id = ? ORDER BY rowid",
+			)
+			.all(sessionId);
+	}
+
+	/** These went to the model. One the app replaced meanwhile stays for the next message. */
+	forgetAppContexts(sessionId: number, sent: readonly AppContext[]): void {
+		const query = this.#db.query(
+			"DELETE FROM app_mcp_contexts WHERE session_id = ? AND server = ? AND tool = ? AND text = ?",
+		);
+		for (const { server, tool, text } of sent) query.run(sessionId, server, tool, text);
 	}
 
 	mcpLogin(id: string): Uint8Array | undefined {

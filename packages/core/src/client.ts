@@ -5,14 +5,17 @@
  */
 import { applyImmutable, type Op } from "@earendil-works/chord/delta";
 import type {
+	AppContext,
 	AttachmentInfo,
 	ClientMessage,
 	ConversationViewValue,
 	DirListing,
 	EngineInfo,
+	McpApp,
+	McpAppAnswer,
+	McpAppRequest,
 	McpServerInfo,
 	McpSignInStart,
-	McpViewCall,
 	McpViewData,
 	ModelInfo,
 	ProjectInfo,
@@ -417,17 +420,27 @@ export class AssistantClient {
 		return this.#post(`/api/workflows/${input.runId}/answer`, input);
 	}
 
-	/** A tool result with the page that draws it (`McpToolDetails.mcp.view`). */
+	/** The app of an MCP tool, by the tool's name in chats (`mcp__server__tool`), to show a call that still runs. */
+	mcpApp(tool: string): Promise<McpApp> {
+		return this.#get(`/api/mcp/apps/${encodeURIComponent(tool)}`);
+	}
+
+	/** A tool result with the app that draws it (`McpToolDetails.mcp.view`). */
 	mcpView(id: string): Promise<McpViewData> {
 		return this.#get(`/api/mcp/views/${encodeURIComponent(id)}`);
 	}
 
-	/** Call a tool of the view's server for the view. `approved`: the user allowed this call. */
-	callFromMcpView(
-		id: string,
-		call: { tool: string; arguments: Record<string, unknown>; approved?: boolean },
-	): Promise<McpViewCall> {
-		return this.#post(`/api/mcp/views/${encodeURIComponent(id)}/call`, call);
+	/** Ask an app's server for the app. */
+	askMcpServer(server: string, request: McpAppRequest): Promise<McpAppAnswer> {
+		return this.#post(`/api/mcp/${encodeURIComponent(server)}/app`, request);
+	}
+
+	/**
+	 * What an app in a chat wants the model to know with the user's next message; replaces what the same call's app said
+	 * before. An empty text: nothing.
+	 */
+	setAppContext(sessionId: number, callId: string, context: AppContext): Promise<void> {
+		return this.#post(`/api/sessions/${sessionId}/app-context`, { callId, ...context });
 	}
 
 	/** Connect an MCP server now instead of at its next retry; returns how that went. */

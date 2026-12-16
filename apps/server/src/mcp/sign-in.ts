@@ -10,6 +10,7 @@ import {
 	responseFromRedirectUrl,
 	startMcpSignIn,
 } from "@earendil-works/pi-mcp/oauth";
+import { chooseClient, explainSignInError } from "./client-id.ts";
 import type { McpConnection } from "./connection.ts";
 
 export const MCP_CALLBACK_PATH = "/api/mcp/oauth/callback";
@@ -32,9 +33,13 @@ export class McpSignIns {
 		if (!client)
 			throw new Error(`"${connection.name}" has no sign-in: it is a local program or has its own login header`);
 		const options = { ...client, redirectUrl, ...(connection.challenge ? { challenge: connection.challenge } : {}) };
-		const authorization = await startMcpSignIn(options);
+		const authorization = await chooseClient(client, connection.clientChoice, redirectUrl, connection.challenge)
+			.then(() => startMcpSignIn(options))
+			.catch((error) => {
+				throw explainSignInError(error, redirectUrl);
+			});
 		if (authorization.kind === "authorized") {
-			await connection.connect();
+			await connection.signedIn();
 			return undefined;
 		}
 		const now = Date.now();
@@ -57,7 +62,7 @@ export class McpSignIns {
 		const { connection, options, authorization } = pending;
 		const response = responseFromRedirectUrl(address, authorization);
 		await completeMcpSignIn({ ...options, authorization, response });
-		await connection.connect();
+		await connection.signedIn();
 		return connection;
 	}
 }

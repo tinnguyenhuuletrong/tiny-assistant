@@ -26,12 +26,22 @@ import {
 	type McpOAuthClientOptions,
 	type OAuthChallenge,
 } from "@earendil-works/pi-mcp/oauth";
-import type { McpServerInfo, McpServerState, McpToolDetails } from "@tiny/core/protocol";
+import type { McpAppRequest, McpServerInfo, McpServerState, McpToolDetails } from "@tiny/core/protocol";
 import type { McpServer } from "../config.ts";
+import type { ClientChoice } from "./client-id.ts";
 import { mcpServerEnv } from "./env.ts";
 import type { McpLogin, McpLogins } from "./logins.ts";
 import { isModelTool } from "./tools.ts";
-import { MAX_VIEW_BYTES, type StoredView, UI_CAPABILITY, type ViewPage, viewPage, viewUri } from "./views.ts";
+import {
+	isAppTool,
+	MAX_VIEW_BYTES,
+	pageMeta,
+	type StoredView,
+	UI_CAPABILITY,
+	type ViewPage,
+	viewPage,
+	viewUri,
+} from "./views.ts";
 
 /** What is remembered of a server between starts, so its tools exist before it is connected. */
 export type McpCatalog = { tools: Tool[]; instructions: string | undefined };
@@ -54,6 +64,8 @@ export type McpConnectionOptions = {
 	remembered: McpCatalog | undefined;
 	saveView: (view: StoredView) => Promise<void>;
 	logins: McpLogins;
+	/** Where the public file is that says who tiny is (`mcp.clientMetadataUrl`). */
+	clientMetadataUrl: string;
 	/** The state or the catalog changed. */
 	onChange: (change: "state" | "catalog") => void;
 };
@@ -75,9 +87,20 @@ function addressOf(server: McpServer): string {
 const needsSignIn = (error: unknown) =>
 	error instanceof McpAuthRequiredError || error instanceof McpOAuthAuthorizationRequiredError;
 
+/** The user must sign in, or sign in again with more rights, before the server does this. */
+export class McpSignInNeeded extends Error {
+	constructor(readonly server: string) {
+		super(
+			`The MCP server "${server}" needs the user to sign in for this. The app shows them how ("Sign in" in the web app, \`/mcp ${server}\` in the TUI). Call the tool again once they have.`,
+		);
+	}
+}
+
 export class McpConnection {
 	/** How to sign in; absent for local programs and servers whose login is a header in tiny.yaml. */
 	readonly oauth: McpOAuthClientOptions | undefined;
+	/** Who tiny is to the login server. */
+	readonly clientChoice: ClientChoice;
 	/** What the server last said about the login it wants. */
 	challenge: OAuthChallenge | undefined;
 	readonly #login: McpLogin | undefined;
@@ -93,6 +116,7 @@ export class McpConnection {
 	#retryTimer: ReturnType<typeof setTimeout> | undefined;
 	#healthTimer: ReturnType<typeof setInterval> | undefined;
 	#closed = false;
+	#wantsSignIn = false;
 
 	constructor(
 		readonly name: string,
@@ -101,8 +125,9 @@ export class McpConnection {
 	) {
 		this.#options = options;
 		this.#catalog = options.remembered ?? { tools: [], instructions: undefined };
+		const { authServerMetadataUrl, clientRegistration, ...settings } = (server.kind === "http" && server.oauth) || {};
+		this.clientChoice = { registration: clientRegistration ?? "auto", documentUrl: options.clientMetadataUrl };
 		if (server.kind !== "http" || new Headers(server.headers).has("authorization")) return;
-		const { authServerMetadataUrl, ...settings } = server.oauth ?? {};
 		const login = options.logins.of(server.url);
 		const oauth: McpOAuthClientOptions = {
 			serverUrl: server.url,
@@ -119,8 +144,7 @@ export class McpConnection {
 			...oauth,
 			settings: () => oauth.settings,
 			onChallenge: (challenge) => {
-				// A call that needs more rights than the login has is that call's problem, not the connection's.
-				if (challenge.error !== "insufficient_scope") this.challenge = challenge;
+				this.challenge = challenge;
 			},
 		});
 	}
@@ -143,6 +167,7 @@ export class McpConnection {
 			tools: this.modelTools().length,
 			...(this.server.description ? { description: this.server.description } : {}),
 			...(this.#reason ? { reason: this.#reason } : {}),
+			...(this.#wantsSignIn && this.#state === "ready" ? { wantsSignIn: true as const } : {}),
 			...(this.#login?.signedIn ? { signedIn: this.#login.signedIn } : {}),
 		};
 	}
@@ -153,9 +178,19 @@ export class McpConnection {
 		await this.connect();
 	}
 
+	/** There is a new login. A working connection uses it from the next call on; what the server offers may differ. */
+	async signedIn(): Promise<void> {
+		this.challenge = undefined;
+		if (this.#state !== "ready" || !this.#client) return this.connect();
+		this.#wantsSignIn = false;
+		this.#options.onChange("state");
+		await this.#relist(this.#client);
+	}
+
 	/** Connect now: at start, or when the user asks for it. */
 	connect(): Promise<void> {
 		if (this.#closed) return Promise.resolve();
+		this.#wantsSignIn = false;
 		if (!this.#attempt) {
 			const previous = this.#client;
 			this.#drop();
@@ -201,9 +236,21 @@ export class McpConnection {
 	async view(uri: string): Promise<ViewPage> {
 		const known = this.#pages.get(uri);
 		if (known) return known;
-		const page = viewPage(uri, await this.#request((client) => client.readResource(uri), undefined));
+		const page = await this.#request(async (client) => {
+			const read = await client.readResource(uri);
+			if (read.contents.some(pageMeta)) return viewPage(uri, read);
+			// Servers may say it in their list instead.
+			const listed = await client.listResources().catch(() => []);
+			return viewPage(uri, read, pageMeta(listed.find((resource) => resource.uri === uri)));
+		}, undefined);
 		this.#pages.set(uri, page);
 		return page;
+	}
+
+	/** Ask the server for one of its views: only what it offers to views, and nothing that changes something. */
+	async answerView(method: Exclude<McpAppRequest["method"], "tools/call">, params: Record<string, unknown>) {
+		if (method === "tools/list") return { tools: this.#catalog.tools.filter(isAppTool) };
+		return this.#request((client) => client.request<object>(method, params), undefined);
 	}
 
 	async #request<T>(send: (client: McpClient) => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
@@ -215,14 +262,13 @@ export class McpConnection {
 				this.#lost(client, error);
 				return send(await this.#ready(signal));
 			}
-			if (
-				error instanceof McpOAuthAuthorizationRequiredError &&
-				this.#login?.signedIn &&
-				(await this.#answers(client))
-			) {
-				throw new Error(
-					`The login for "${this.name}" does not allow this. Its rights are \`oauth.scope\` in tiny.yaml; sign out and in again after a change.`,
-				);
+			if (needsSignIn(error) && this.oauth) {
+				// Either the server lets nobody in without a login, or only this call needs one (or more rights).
+				if (await this.#answers(client)) {
+					this.#wantsSignIn = true;
+					this.#options.onChange("state");
+				}
+				throw new McpSignInNeeded(this.name);
 			}
 			// The server answered, or the caller gave up: the connection is fine. Otherwise find out.
 			if (!(error instanceof McpError || error instanceof McpAbortError || error instanceof McpTimeoutError)) {
@@ -242,8 +288,8 @@ export class McpConnection {
 		}
 		signal?.throwIfAborted();
 		if (this.#state === "ready" && this.#client) return this.#client;
-		const why = this.#state === "sign-in" ? "it needs a sign-in" : (this.#reason ?? "still connecting");
-		throw new Error(`The MCP server "${this.name}" is not connected: ${why}`);
+		if (this.#state === "sign-in") throw new McpSignInNeeded(this.name);
+		throw new Error(`The MCP server "${this.name}" is not connected: ${this.#reason ?? "still connecting"}`);
 	}
 
 	/** One connection attempt; callers share the one that is running. */

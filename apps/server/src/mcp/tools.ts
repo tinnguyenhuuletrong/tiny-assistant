@@ -15,7 +15,7 @@ import {
 	toMcpModelContent,
 } from "@earendil-works/pi-mcp";
 import type { McpToolDetails } from "@tiny/core/protocol";
-import type { McpConnection } from "./connection.ts";
+import { type McpConnection, McpSignInNeeded } from "./connection.ts";
 import { mcpToolName } from "./naming.ts";
 import { viewUri } from "./views.ts";
 
@@ -42,6 +42,13 @@ export function shownNote(details: McpToolDetails) {
 	return [{ type: "text" as const, text }];
 }
 
+/** A failed call that works once the user signed in; the chat shows them a button for it. Other errors stay errors. */
+export function signInResult(error: unknown, server: string, tool: string) {
+	if (!(error instanceof McpSignInNeeded)) return undefined;
+	const details: McpToolDetails = { mcp: { server, tool, signIn: true } };
+	return { output: [{ type: "text" as const, text: error.message }], details, isError: true };
+}
+
 /** What the model gets of a result: text and images. Text that is cut is kept whole in a file it can read. */
 export async function modelContent(server: string, result: CallToolResult) {
 	const saveOutput = async (data: string | Uint8Array, extension: string) => {
@@ -64,10 +71,17 @@ export function createMcpExtension(connection: McpConnection): Extension {
 			// After a crash only a tool that changes nothing may run again.
 			replay: tool.annotations?.readOnlyHint ? "safe" : "unsafe",
 			async execute(args, api, context) {
-				const result = await connection.callTool(tool.name, (args ?? {}) as Record<string, unknown>, {
-					signal: context.abortSignal,
-					onProgress: ({ message }) => message && api.output(`${message}\n`),
-				});
+				let result: CallToolResult;
+				try {
+					result = await connection.callTool(tool.name, (args ?? {}) as Record<string, unknown>, {
+						signal: context.abortSignal,
+						onProgress: ({ message }) => message && api.output(`${message}\n`),
+					});
+				} catch (error) {
+					const signIn = signInResult(error, name, tool.name);
+					if (signIn) return signIn;
+					throw error;
+				}
 				const details = await connection.describeResult(tool, result);
 				return {
 					output: [...(await modelContent(name, result)), ...shownNote(details)],

@@ -42,6 +42,7 @@ export function fixture(): Fixture {
 			otel: undefined,
 		},
 		fsRoots: [root],
+		clientMetadataUrl: "https://tiny.example/client.json",
 		mcpServers: {},
 		secretNames: [],
 		masterKey: undefined,
