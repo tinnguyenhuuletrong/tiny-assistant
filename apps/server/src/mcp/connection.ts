@@ -26,7 +26,13 @@ import {
 	type McpOAuthClientOptions,
 	type OAuthChallenge,
 } from "@earendil-works/pi-mcp/oauth";
-import type { McpAppRequest, McpServerInfo, McpServerState, McpToolDetails } from "@tiny/core/protocol";
+import type {
+	McpAppRequest,
+	McpServerExport,
+	McpServerInfo,
+	McpServerState,
+	McpToolDetails,
+} from "@tiny/core/protocol";
 import type { McpServer } from "../config.ts";
 import type { ClientChoice } from "./client-id.ts";
 import { mcpServerEnv } from "./env.ts";
@@ -253,6 +259,48 @@ export class McpConnection {
 		return this.#request((client) => client.request<object>(method, params), undefined);
 	}
 
+	/** Everything the server offers. Its resources and prompts are not used by chats, so they are only asked for here. */
+	async export(): Promise<McpServerExport> {
+		const client = this.#state === "ready" ? this.#client : undefined;
+		const { tools, instructions } = this.#catalog;
+		const known: McpServerExport = {
+			name: this.name,
+			address: addressOf(this.server),
+			exportedAt: new Date().toISOString(),
+			connected: client !== undefined,
+			...(instructions ? { instructions } : {}),
+			tools,
+		};
+		if (!client) return known;
+		const { protocolVersion, serverInfo, serverCapabilities: capabilities } = client;
+		const lists: Record<string, () => Promise<object[]>> = {
+			...(capabilities?.resources
+				? { resources: () => client.listResources(), resourceTemplates: () => client.listResourceTemplates() }
+				: {}),
+			...(capabilities?.prompts ? { prompts: () => listPrompts(client) } : {}),
+		};
+		const missing: Record<string, string> = {};
+		const given = await Promise.all(
+			Object.entries(lists).map(async ([key, list]) => {
+				try {
+					return [[key, await list()]];
+				} catch (error) {
+					// Many servers have resources but no templates, and say so with an error.
+					if (!(error instanceof McpError && error.code === METHOD_NOT_FOUND)) missing[key] = describe(error);
+					return [];
+				}
+			}),
+		);
+		return {
+			...known,
+			...(protocolVersion ? { protocolVersion } : {}),
+			...(serverInfo ? { serverInfo } : {}),
+			...(capabilities ? { capabilities } : {}),
+			...Object.fromEntries(given.flat()),
+			...(Object.keys(missing).length > 0 ? { missing } : {}),
+		};
+	}
+
 	async #request<T>(send: (client: McpClient) => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
 		const client = await this.#ready(signal);
 		try {
@@ -419,6 +467,25 @@ export class McpConnection {
 		clearInterval(this.#healthTimer);
 		this.#client = undefined;
 	}
+}
+
+const METHOD_NOT_FOUND = -32601;
+
+async function listPrompts(client: McpClient): Promise<object[]> {
+	const prompts: object[] = [];
+	let cursor: string | undefined;
+	const seen = new Set<string>();
+	do {
+		const page = await client.request<{ prompts?: object[]; nextCursor?: string }>(
+			"prompts/list",
+			cursor ? { cursor } : {},
+		);
+		prompts.push(...(page.prompts ?? []));
+		cursor = page.nextCursor;
+		if (cursor && seen.has(cursor)) throw new Error("the server repeats its list of prompts without end");
+		if (cursor) seen.add(cursor);
+	} while (cursor);
+	return prompts;
 }
 
 /** The last lines a local server printed: they explain a failed start better than the closed pipe does. */

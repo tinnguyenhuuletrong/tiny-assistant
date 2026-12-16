@@ -89,6 +89,38 @@ describe("MCP servers", () => {
 		await other.stop();
 	});
 
+	test("gives everything a server offers as JSON, without settings or secrets", async () => {
+		fake.token = "s3cret";
+		const headers = { Authorization: "Bearer s3cret" };
+		await open({ fake: { kind: "http", url: `${fake.url}?key=s3cret`, headers } });
+		await reaches("ready");
+		const server = startServer(service!);
+		const client = new AssistantClient({ baseUrl: `http://127.0.0.1:${server.port}`, client: "web" });
+		try {
+			const all = await client.exportMcpServer("fake");
+			expect(all).toMatchObject({
+				name: "fake",
+				connected: true,
+				serverInfo: { name: "fake" },
+				instructions: "Use echo.",
+				tools: TOOLS,
+				resources: [{ name: "view" }],
+				prompts: [{ name: "a" }, { name: "b" }],
+			});
+			expect(all).not.toHaveProperty("missing"); // it has no resource templates, which is fine
+			expect(JSON.stringify(all)).not.toContain("s3cret");
+			fake.broken = ["prompts/list"];
+			expect((await client.exportMcpServer("fake")).missing).toEqual({ prompts: expect.stringContaining("broken") });
+			await fake.stop();
+			await service!.mcp.get("fake")!.connect();
+			expect(await client.exportMcpServer("fake")).toMatchObject({ connected: false, tools: TOOLS });
+			await expect(client.exportMcpServer("nope")).rejects.toThrow('No MCP server "nope"');
+		} finally {
+			client.close();
+			await server.stop(true);
+		}
+	});
+
 	test("follows changes of the tool list", async () => {
 		await open();
 		await reaches("ready");

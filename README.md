@@ -226,6 +226,8 @@ mcp:
 
 The daemon keeps one connection per server, shared by all chats, and reconnects a lost one by itself. "MCP servers" in the
 web app's sidebar and `/mcp` in the TUI show how each is doing. Tools are named `mcp__<server>__<tool>`.
+To read or keep everything a server offers (tools with their inputs, resources, prompts, instructions), download it as
+JSON: the arrow next to the server in the web app, or `/mcp <server> json` in the TUI. It has no settings or logins.
 
 - **Secrets.** A local server gets basic variables (`PATH`, `HOME`, ...) and its own `env`, nothing else. The commands
   agents run do not get the variables of `.env` either; Claude Code keeps the ones it reads itself (`ANTHROPIC_*`,
@@ -234,7 +236,8 @@ web app's sidebar and `/mcp` in the TUI show how each is doing. Tools are named 
   your user settings, plugins, connectors. When one of them is also in `tiny.yaml`, the chat warns you and says how to
   remove the copy.
 - **Apps.** A server can bring pages for its tools: charts, maps, forms ([MCP Apps](https://modelcontextprotocol.io),
-  version 2026-01-26). The web app shows them in the chat, see [Apps](#apps-in-the-chat); the TUI shows the text.
+  version 2026-01-26). The web app shows them in the chat, see [Apps](#apps-in-the-chat); the TUI shows
+  the text, and a link that opens the app in the web app.
 - **Sign-in.** See [Signing in to a server](#signing-in-to-a-server).
 - **After a restart**, a Tiny chat that was cut off in a tool call goes on: the tools are remembered, and calls wait for the
   connection. Only tools the server marks as read-only run again.

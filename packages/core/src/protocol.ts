@@ -167,6 +167,25 @@ export type McpServerInfo = {
 	signedIn?: "kept" | "until-restart";
 };
 
+/** Everything an MCP server offers, as it says it itself, to read or keep as a file. No settings, login, or secrets. */
+export type McpServerExport = {
+	name: string;
+	address: string;
+	exportedAt: string;
+	/** False: only what is remembered from the last connection, tools and instructions. */
+	connected: boolean;
+	protocolVersion?: string;
+	serverInfo?: object;
+	capabilities?: object;
+	instructions?: string;
+	tools: object[];
+	resources?: object[];
+	resourceTemplates?: object[];
+	prompts?: object[];
+	/** Lists the server has but did not give, with why. */
+	missing?: Record<string, string>;
+};
+
 /** The login page to open in the browser; null: the stored login still works. */
 export type McpSignInStart = { url: string | null };
 

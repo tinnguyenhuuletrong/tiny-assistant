@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildDisplay, summarizeLive, toolSummary } from "./display.ts";
+import { buildDisplay, chatHash, parseChatHash, summarizeLive, toolSummary } from "./display.ts";
 import type { ViewEntry } from "./protocol.ts";
 
 const user = (id: number, text: string): ViewEntry => ({
@@ -221,4 +221,13 @@ describe("buildDisplay", () => {
 			["failed", "not answered"],
 		]);
 	});
+});
+
+test("addresses of chats and of tool calls in them", () => {
+	expect(chatHash(7)).toBe("#/s/7");
+	expect(parseChatHash("#/s/7")).toEqual({ id: 7 });
+	for (const callId of ["toolu_01", "tool:1:x", "a/b c%"])
+		expect(parseChatHash(chatHash(7, callId))).toEqual({ id: 7, callId });
+	expect(parseChatHash("#/s/7/c/%")).toEqual({ id: 7 });
+	expect(parseChatHash("#/")).toBeUndefined();
 });

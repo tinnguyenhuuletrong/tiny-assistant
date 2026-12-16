@@ -2,6 +2,7 @@ import type { DisplayItem, ModelInfo } from "@tiny/core";
 import { ArrowDown } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "../../lib/format.ts";
+import { useRoute } from "../../lib/router.ts";
 import { Spinner } from "../ui/Spinner.tsx";
 import { ChatItem } from "./ChatItem.tsx";
 
@@ -18,6 +19,8 @@ type Props = {
 };
 
 const NEAR_BOTTOM = 80;
+/** Space above the tool call that the page's address names. */
+const TARGET_GAP = 16;
 
 function spacing(item: DisplayItem, previous: DisplayItem | undefined): string {
 	if (!previous) return "";
@@ -31,6 +34,11 @@ export function MessageList({ sessionId, items, models, hasEarlier, onLoadEarlie
 	const contentRef = useRef<HTMLDivElement>(null);
 	const atBottomRef = useRef(true);
 	const topRef = useRef(0);
+	/** The tool call of the page's address: kept in place while what is above it loads, until the reader scrolls. */
+	const targetRef = useRef<Element | null>(null);
+	const foundRef = useRef<string | undefined>(undefined);
+	const route = useRoute();
+	const callId = route.name === "session" && route.id === sessionId ? route.callId : undefined;
 	const [atBottom, setAtBottom] = useState(true);
 	const [loadingEarlier, setLoadingEarlier] = useState(false);
 	/** Scroll height before prepending earlier entries, to keep the reader's place. */
@@ -39,9 +47,33 @@ export function MessageList({ sessionId, items, models, hasEarlier, onLoadEarlie
 	const scrollToBottom = useCallback(() => {
 		const el = scrollRef.current;
 		if (!el) return;
+		targetRef.current = null;
 		el.scrollTop = el.scrollHeight;
 		atBottomRef.current = true;
 		setAtBottom(true);
+	}, []);
+
+	/** Keep the place: at the call of the address, or at the end. */
+	const follow = useCallback(() => {
+		const el = scrollRef.current;
+		if (!el) return;
+		const target = targetRef.current;
+		if (target?.isConnected) {
+			el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - TARGET_GAP;
+		} else if (atBottomRef.current) el.scrollTop = el.scrollHeight;
+	}, []);
+
+	useEffect(() => {
+		const el = scrollRef.current;
+		if (!el) return;
+		const release = () => {
+			targetRef.current = null;
+		};
+		const events = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+		for (const event of events) el.addEventListener(event, release, { passive: true });
+		return () => {
+			for (const event of events) el.removeEventListener(event, release);
+		};
 	}, []);
 
 	const onScroll = useCallback(() => {
@@ -67,24 +99,31 @@ export function MessageList({ sessionId, items, models, hasEarlier, onLoadEarlie
 				el.scrollTop = anchor.top + (el.scrollHeight - anchor.height);
 				return;
 			}
-			if (atBottomRef.current) el.scrollTop = el.scrollHeight;
+			follow();
 		});
 		observer.observe(content);
 		return () => observer.disconnect();
-	}, []);
+	}, [follow]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: runs whenever the item list changes
 	useLayoutEffect(() => {
 		const el = scrollRef.current;
 		if (!el) return;
+		if (callId !== foundRef.current) {
+			const target = callId ? el.querySelector(`[data-call="${CSS.escape(callId)}"]`) : null;
+			targetRef.current = target;
+			if (target || !callId) foundRef.current = callId;
+		}
+		// The call may come with earlier messages: then go there instead of keeping the place.
+		if (targetRef.current) anchorRef.current = null;
 		const anchor = anchorRef.current;
 		if (anchor) {
 			el.scrollTop = anchor.top + (el.scrollHeight - anchor.height);
 			anchorRef.current = null;
-		} else if (atBottomRef.current) {
-			el.scrollTop = el.scrollHeight;
+			return;
 		}
-	}, [items]);
+		follow();
+	}, [items, callId]);
 
 	useLayoutEffect(() => {
 		if (stickSignal > 0) scrollToBottom();
@@ -149,6 +188,7 @@ export function MessageList({ sessionId, items, models, hasEarlier, onLoadEarlie
 				type="button"
 				aria-label="Jump to latest"
 				onClick={() => {
+					targetRef.current = null;
 					const el = scrollRef.current;
 					if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
 				}}

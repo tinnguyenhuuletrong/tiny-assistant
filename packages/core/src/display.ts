@@ -33,6 +33,22 @@ export type ToolState = {
 	details?: unknown;
 };
 
+/** The web app's address of a chat, after the daemon's own; with a call: at that tool call. */
+export function chatHash(sessionId: number, callId?: string): string {
+	return `#/s/${sessionId}${callId ? `/c/${encodeURIComponent(callId).replaceAll("%3A", ":")}` : ""}`;
+}
+
+/** The chat, and the tool call in it, that an address of `chatHash` names. */
+export function parseChatHash(hash: string): { id: number; callId?: string } | undefined {
+	const match = /^#\/s\/(\d+)(?:\/c\/([^/]+))?/.exec(hash);
+	if (!match) return undefined;
+	try {
+		return { id: Number(match[1]), ...(match[2] ? { callId: decodeURIComponent(match[2]) } : {}) };
+	} catch {
+		return { id: Number(match[1]) };
+	}
+}
+
 export type AssistantPart =
 	| { type: "text"; text: string }
 	| { type: "thinking"; text: string; redacted?: boolean }

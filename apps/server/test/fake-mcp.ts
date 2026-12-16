@@ -31,7 +31,7 @@ function answer(message: Message, tools: Tool[]): unknown {
 		case "initialize":
 			return {
 				protocolVersion: message.params?.protocolVersion,
-				capabilities: { tools: { listChanged: true }, resources: {} },
+				capabilities: { tools: { listChanged: true }, resources: {}, prompts: {} },
 				serverInfo: { name: "fake", version: "1" },
 				instructions: "Use echo.",
 			};
@@ -47,6 +47,10 @@ function answer(message: Message, tools: Tool[]): unknown {
 			};
 			return { resources: [{ uri: VIEW_URI, name: "view", _meta: { ui } }] };
 		}
+		case "resources/templates/list":
+			throw { code: -32601, message: "Method not found" };
+		case "prompts/list":
+			return message.params?.cursor ? { prompts: [{ name: "b" }] } : { prompts: [{ name: "a" }], nextCursor: "2" };
 		case "tools/call": {
 			const { name, arguments: args } = message.params as { name: string; arguments?: { text?: string } };
 			const text = name === "env" ? Object.keys(process.env).sort().join(",") : `echo: ${args?.text ?? ""}`;
@@ -163,6 +167,8 @@ export type FakeMcp = {
 	loginFor: string[] | undefined;
 	/** Tools the login has too few rights for. */
 	forbidden: string[];
+	/** Methods that fail. */
+	broken: string[];
 	/** Tool calls wait for this before they are answered. */
 	hold: PromiseWithResolvers<void> | undefined;
 	/** Tell connected clients that the tools changed. */
@@ -227,7 +233,13 @@ export function startFakeMcp(port = 0): FakeMcp {
 				sessions.add(id);
 				headers["mcp-session-id"] = id;
 			}
-			return Response.json({ jsonrpc: "2.0", id: message.id, result: answer(message, fake.tools) }, { headers });
+			if (fake.broken.includes(String(message.method)))
+				return Response.json({ jsonrpc: "2.0", id: message.id, error: { code: -32603, message: "broken" } });
+			try {
+				return Response.json({ jsonrpc: "2.0", id: message.id, result: answer(message, fake.tools) }, { headers });
+			} catch (error) {
+				return Response.json({ jsonrpc: "2.0", id: message.id, error });
+			}
 		},
 	});
 	const fake: FakeMcp = {
@@ -238,6 +250,7 @@ export function startFakeMcp(port = 0): FakeMcp {
 		login: undefined,
 		loginFor: undefined,
 		forbidden: [],
+		broken: [],
 		hold: undefined,
 		announce() {
 			const event = `data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" })}\n\n`;
