@@ -2,14 +2,14 @@
  * Who may talk to the daemon. It is meant to sit on a home machine reachable over Tailscale:
  *
  * - Network: loopback and tailnet addresses (100.64.0.0/10, fd7a:115c:a1e0::/48) only, unless
- *   `TINY_ALLOW_ANY_NETWORK=1`. `tailscale serve` proxies from loopback, so it passes.
+ *   `access.allowAnyNetwork: true`. `tailscale serve` proxies from loopback, so it passes.
  * - Host: the `Host` header must name this machine (an IP, localhost, a single-label or `.local` name, a `*.ts.net`
- *   name, or `TINY_ALLOWED_HOSTS`), which defeats DNS rebinding.
+ *   name, or `access.allowedHosts`), which defeats DNS rebinding.
  * - Origin: requests that change something, and WebSocket upgrades, must come from the daemon's own origin (or
- *   `TINY_ALLOWED_ORIGINS`) when a browser sends them. Without this, any web page could drive the agent through
+ *   `access.allowedOrigins`) when a browser sends them. Without this, any web page could drive the agent through
  *   127.0.0.1. Non-browser clients (the TUI, curl) send no Origin.
  * - Identity: behind `tailscale serve`, requests carry `Tailscale-User-Login`. It is trusted only on connections from
- *   loopback (where `tailscale serve` connects from); `TINY_ALLOWED_LOGINS` restricts it.
+ *   loopback (where `tailscale serve` connects from); `access.allowedLogins` restricts it.
  * - Token: with `TINY_TOKEN` set, every request must carry it (Bearer header, `?token=`, or the `tiny_token` cookie),
  *   except an allowed Tailscale login.
  */
@@ -50,7 +50,7 @@ function hostnameOf(authority: string): string {
 /**
  * Whether a `Host` header names this machine. DNS rebinding needs an attacker-controlled domain name, so IP literals,
  * single-label names (MagicDNS short names), `localhost`, `.local`, and `.ts.net` are safe; anything else must be
- * listed in `TINY_ALLOWED_HOSTS`.
+ * listed in `access.allowedHosts`.
  */
 export function isAllowedHost(config: Config, host: string | null): boolean {
 	if (!host) return true;
@@ -96,7 +96,7 @@ export function authorize(config: Config, request: Request, address: string | un
 		return {
 			ok: false,
 			status: 403,
-			reason: `Unexpected Host "${host}". Add it to TINY_ALLOWED_HOSTS if it is yours.`,
+			reason: `Unexpected Host "${host}". Add it to access.allowedHosts in tiny.yaml if it is yours.`,
 		};
 	}
 	const origin = request.headers.get("origin");

@@ -12,7 +12,11 @@
     via the Agent SDK); `agent.ts` runs their turns as durable tasks and records them as entries plus the `tiny.agent`
     live document, which the feed merges into the view.
   - `apps/web`: React + Vite + Tailwind client. `apps/tui`: pi-tui client.
-  - `assistant/`: user tools and workflows (examples).
+  - `assistant/`: the user's whole project (settings, secrets, tools, workflows; here with examples). Everything else is
+    the library that runs it, so nothing the user edits may live outside this folder.
+- Settings: `assistant/tiny.yaml` for everything, `assistant/.env` for secrets only; `apps/server/src/config.ts` is the one
+  place that reads them. A new setting goes into its schema, `Config`, and `assistant/tiny.example.yaml` (a test keeps the example
+  equal to the defaults).
 - Every client change to the API goes through `protocol.ts` + `client.ts` first, so the web app and the TUI stay in
   sync. Live state is the pi-durable conversation view, forwarded as Chord delta ops; don't invent parallel state.
 - Server tests use pi-ai's faux provider (`apps/server/test/helpers.ts`), so they cost nothing and need no login.

@@ -44,7 +44,7 @@ test: ## bun test
 	bun test
 
 tailscale-serve: ## HTTPS on your tailnet -> local daemon
-	tailscale serve --bg $${TINY_PORT:-7777}
+	tailscale serve --bg $$(bun -e 'import { loadConfig } from "./apps/server/src/config.ts"; console.log(loadConfig().port)')
 
 tailscale-off: ## stop tailscale serve
 	tailscale serve reset

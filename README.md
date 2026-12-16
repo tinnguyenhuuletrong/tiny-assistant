@@ -66,13 +66,13 @@ Open <http://127.0.0.1:7777>, or run the TUI.
 ### On your Mac mini, reachable from your phone
 
 ```sh
-cp .env.example .env  # adjust if you like
+cp assistant/tiny.example.yaml assistant/tiny.yaml  # optional: settings
 make service-install  # launchd: starts at login, restarts if it dies; logs: make logs
 make tailscale-serve  # https://<mac-mini>.<tailnet>.ts.net -> the daemon
 ```
 
 On the phone, open the tailnet URL and use "Add to Home Screen". Only loopback and tailnet addresses may connect; set
-`TINY_ALLOWED_LOGINS` to restrict it to your Tailscale identity, or `TINY_TOKEN` for a shared secret.
+`access.allowedLogins` to restrict it to your Tailscale identity, or `TINY_TOKEN` (in `.env`) for a shared secret.
 
 ### The TUI from any machine
 
@@ -86,6 +86,32 @@ bun tiny.js https://<mac-mini>.<tailnet>.ts.net
 In the TUI: type to chat, `/` for commands (`/new`, `/sessions`, `/project`, `/model`, `/run`, `/answer`, `/compact`,
 ...), `ctrl+p` switches sessions, `ctrl+o` expands tool output and thinking, `esc` stops a run. When a workflow in any
 session asks you something, the TUI rings, the footer shows `? N questions waiting for you`, and `ctrl+g` jumps there.
+
+## Your assistant folder
+
+`assistant/` is your project; everything else in this repo is the library that runs it.
+
+```text
+assistant/
+  tiny.yaml     settings (copy tiny.example.yaml, which lists every default)
+  .env          secrets: TINY_TOKEN, model provider keys, anything tiny.yaml uses as ${NAME}
+  SYSTEM.md     extra instructions for every chat
+  tools/        your tools
+  workflows/    your workflows
+```
+
+Everything in it is optional. Tools, workflows, and `SYSTEM.md` reload as you edit; `tiny.yaml` and `.env` (both kept
+out of git) are read at start, so restart the daemon after changing them. A mistake (an unknown key, a wrong type, a
+`${NAME}` that is not set) stops the start with the path of every problem. Settings that used to be `TINY_*` variables
+are refused with their new place.
+
+To keep the folder somewhere else, such as a git repo of its own, start the daemon with
+`TINY_ASSISTANT_DIR=~/my-assistant`. tiny is not on npm yet, so link `@tiny/core` there for your tools and workflows to
+import:
+
+```sh
+mkdir -p ~/my-assistant/node_modules/@tiny && ln -s "$PWD/packages/core" ~/my-assistant/node_modules/@tiny/core
+```
 
 ## Engines
 
@@ -111,22 +137,23 @@ What differs from a Tiny chat:
 - **Context.** `/compact` asks Claude Code to compact. `/reset` starts a new Claude Code session; the transcript stays.
 - **Workflows.** They run in Tiny chats only.
 
-Settings (`.env`): `TINY_ENGINES` (default `claude-code`; empty for Tiny only), `TINY_CLAUDE_PERMISSION_MODE`
-(default `bypassPermissions`), `TINY_CLAUDE_CHROME` (`on`, `off`, `settings`), `TINY_CLAUDE_COMMAND`. The CLI uses your
-Claude login: `ANTHROPIC_API_KEY` is dropped unless `TINY_CLAUDE_USE_API_KEY=1`.
+Settings (`tiny.yaml`): `engines` (default `[claude-code]`; `[]` for Tiny only), `claude.permissionMode` (default
+`bypassPermissions`), `claude.chrome` (`on`, `off`, `settings`), `claude.command`. The CLI uses your Claude login:
+`ANTHROPIC_API_KEY` is dropped unless `claude.useApiKey` is `true`.
 
 ### Monitoring Claude Code (OpenTelemetry)
 
-Set `TINY_CLAUDE_OTEL_ENDPOINT` to an OTLP/HTTP endpoint and Claude Code exports its own
+Set `claude.telemetry` to an OTLP/HTTP endpoint and Claude Code exports its own
 [telemetry](https://code.claude.com/docs/en/monitoring-usage) there, from both ways tiny runs it: Claude Code chats
 (the Agent SDK) and Tiny chats on a `claude-code/...` model (the `claude -p` calls of pi-claude-code). Metrics (tokens,
 cost, active time, lines of code), events (prompts, API requests and errors, tool decisions and results, hooks, MCP
 connections), and traces (model requests and tool calls, with their durations).
 
-```sh
-TINY_CLAUDE_OTEL_ENDPOINT=http://127.0.0.1:7070   # e.g. tiny-eye, an OpenTelemetry Collector, Grafana Alloy, ...
-# TINY_CLAUDE_OTEL_CONTENT=1                       # also export prompt and response text, tool arguments
-                                                   # (Bash commands, file paths), and tool output
+```yaml
+claude:
+  telemetry:
+    endpoint: http://127.0.0.1:7070 # e.g. tiny-eye, an OpenTelemetry Collector, Grafana Alloy, ...
+    content: false # true also exports prompt and response text, tool arguments (Bash commands, file paths), and tool output
 ```
 
 tiny sets the `OTEL_*` variables: OTLP over HTTP (protobuf), metrics as cumulative counters (what Prometheus-style
@@ -142,7 +169,7 @@ or `CLAUDE_CODE_*` variable you set in `.env` yourself wins; `OTEL_RESOURCE_ATTR
 Every turn (Claude Code) or model call (Tiny) is its own `claude` process whose counters start at zero, and a short
 one exports once, at exit: the last value of each process's series (`service.instance.id`, or Claude Code's
 `session.id` for Tiny chats) is what it used, so sum `max_over_time` per process rather than `rate`. Without
-`TINY_CLAUDE_OTEL_CONTENT=1`, prompts and tool details stay out, as in Claude Code. Claude Code still adds your
+`content: true`, prompts and tool details stay out, as in Claude Code. Claude Code still adds your
 account's identity attributes (user id, email, organization), so send it only somewhere you trust.
 
 Limits seen with Claude Code 2.1.330: Claude Code chats don't export the `claude_code.interaction` root span, so each
@@ -182,7 +209,7 @@ Tiny chat reads PDFs this way, with any model (page by page, up to 100,000 chara
 extract, and the model is told so. Every file is also listed with its path on the daemon's machine, so the engine's
 tools can open it. Images are resized
 to fit the model's limits (2000×2000, under 5 MB). Files are kept under `~/.tiny-assistant/uploads`; the limit per file
-is `TINY_MAX_UPLOAD_MB` (default 30). A new engine (Codex, Antigravity with video, ...) only declares its
+is `uploads.maxMb` (default 30). A new engine (Codex, Antigravity with video, ...) only declares its
 `media.inline` and builds content from the prepared attachments it is given.
 
 ## Tools
@@ -334,7 +361,7 @@ All clients use `@tiny/core`'s `AssistantClient`. Raw endpoints:
 | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `GET /api/state`                                                                          | projects, sessions, models, engines, workflows, tools, defaults                          |
 | `POST /api/projects` `{ path, name? }`                                                    | add a project folder                                                                     |
-| `GET /api/fs?path=`                                                                       | browse folders (within `TINY_FS_ROOTS`)                                                  |
+| `GET /api/fs?path=`                                                                       | browse folders (within `projects.roots`)                                                 |
 | `POST /api/sessions` `{ projectId?, engine?, model?, thinking?, text?, attachments? }`    | new session, optionally with its first message; remembers its engine and model           |
 | `PATCH /api/sessions/:id` `{ title?, model?, thinking?, projectId?, pinned?, archived? }` |                                                                                          |
 | `POST /api/sessions/:id/messages` `{ text, mode?, attachments? }`                         | `mode`: `followUp` (default) or `steer`; `attachments`: upload IDs                       |
