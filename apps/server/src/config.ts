@@ -27,12 +27,15 @@ import {
 	str,
 	unknown,
 } from "@earendil-works/pi-schema";
+import { parseMasterKey } from "./mcp/logins.ts";
 
 export type Config = {
 	host: string;
 	port: number;
 	/** Where the charts of MCP servers run: a port of their own keeps them out of the web app's origin. */
 	sandboxPort: number;
+	/** Where browsers reach the daemon (`server.publicUrl`), without a path: logins of MCP servers return there. */
+	publicUrl: string | undefined;
 	/** Where the SQLite database and other state live. */
 	dataDir: string;
 	/** The assistant folder: `<dir>/tiny.yaml`, `<dir>/.env`, `<dir>/tools/*.ts`, `<dir>/workflows/*.ts`, optional `<dir>/SYSTEM.md`. */
@@ -65,6 +68,8 @@ export type Config = {
 	mcpServers: Record<string, McpServer>;
 	/** Variables that hold secrets: those in `.env`, and tiny's own. Programs tiny starts do not get them by default. */
 	secretNames: string[];
+	/** Encrypts the logins of MCP servers (`TINY_MASTER_KEY`); absent: they are forgotten when the daemon stops. */
+	masterKey: Uint8Array | undefined;
 	/** Optional shared secret (`TINY_TOKEN`). When set, clients must send it (Bearer header or `?token=`). */
 	token: string | undefined;
 	/** Tailscale logins allowed through `tailscale serve` (the `Tailscale-User-Login` header); empty: any tailnet user. */
@@ -98,6 +103,7 @@ const ConfigFile = obj({
 			host: opt(str({ minLength: 1 })),
 			port: opt(int({ minimum: 0, maximum: 65535 })),
 			sandboxPort: opt(int({ minimum: 0, maximum: 65535 })),
+			publicUrl: opt(str({ minLength: 1 })),
 			webDir: opt(str({ minLength: 1 })),
 		}),
 	),
@@ -208,6 +214,9 @@ function mcpServers(entries: Record<string, unknown>, folder: string, problems: 
 			const extras = Object.fromEntries(Object.entries(result.config).filter(([key]) => !Object.hasOwn(known, key)));
 			for (const error of serverExtras.errors(extras))
 				problems.push(`mcp.servers.${name}${error.path ? `.${dotted(error.path)}` : ""}: ${error.message}`);
+			for (const key of ["callbackPort", "callbackUrl"])
+				if (Object.hasOwn((result.config as McpHttpServerConfig).oauth ?? {}, key))
+					problems.push(`mcp.servers.${name}.oauth.${key}: not used here; logins return to server.publicUrl`);
 		}
 		if (result.kind === "invalid") problems.push(`mcp.servers.${name}: ${result.error}`);
 		else if (name.length > MAX_SERVER_NAME)
@@ -222,6 +231,14 @@ function mcpServers(entries: Record<string, unknown>, folder: string, problems: 
 /** `~` and `~/...` in the home folder; anything else relative to `baseDir`. */
 function resolvePath(value: string, baseDir: string): string {
 	return value === "~" || value.startsWith("~/") ? join(homedir(), value.slice(1)) : resolve(baseDir, value);
+}
+
+/** The origin of `server.publicUrl`; null when logins cannot return there: they need HTTPS except on this machine. */
+function publicOrigin(value: string): string | null {
+	if (!URL.canParse(value)) return null;
+	const url = new URL(value);
+	const local = url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+	return (local || url.protocol === "https:") && url.href === `${url.origin}/` ? url.origin : null;
 }
 
 /** The settings in `text`, defaults for the rest. Relative paths start at `folder`; `source` names the file in errors. */
@@ -249,6 +266,14 @@ export function parseConfig(
 	}
 	if (problems.length > 0) throw new ConfigError(source, problems);
 	const servers = mcpServers(file.mcp?.servers ?? {}, folder, problems);
+	const publicUrl = file.server?.publicUrl === undefined ? undefined : publicOrigin(file.server.publicUrl);
+	if (publicUrl === null) {
+		problems.push("server.publicUrl: expected https://<name>, without a path (http only for localhost or 127.0.0.1)");
+	}
+	const masterKey = env.TINY_MASTER_KEY ? parseMasterKey(env.TINY_MASTER_KEY) : undefined;
+	if (env.TINY_MASTER_KEY && !masterKey) {
+		problems.push("TINY_MASTER_KEY in .env: expected 32 random bytes in base64, as `openssl rand -base64 32` prints");
+	}
 	if (problems.length > 0) throw new ConfigError(source, problems);
 
 	const path = (value: string) => resolvePath(value, folder);
@@ -259,6 +284,7 @@ export function parseConfig(
 		host: file.server?.host ?? "127.0.0.1",
 		port,
 		sandboxPort: file.server?.sandboxPort ?? (port === 0 ? 0 : port + 1),
+		publicUrl: publicUrl ?? undefined,
 		dataDir: path(file.dataDir ?? "~/.tiny-assistant"),
 		assistantDir: folder,
 		webDir: file.server?.webDir ? path(file.server.webDir) : join(repoRoot, "apps/web/dist"),
@@ -279,9 +305,13 @@ export function parseConfig(
 		fsRoots: (file.projects?.roots?.length ? file.projects.roots : ["~"]).map(path),
 		mcpServers: servers,
 		secretNames: ["TINY_TOKEN", "TINY_MASTER_KEY"],
+		masterKey,
 		token: env.TINY_TOKEN || undefined,
 		allowedLogins: file.access?.allowedLogins ?? [],
-		allowedHosts: (file.access?.allowedHosts ?? []).map((host) => host.toLowerCase()),
+		allowedHosts: [
+			...(file.access?.allowedHosts ?? []).map((host) => host.toLowerCase()),
+			...(publicUrl ? [new URL(publicUrl).hostname] : []),
+		],
 		allowedOrigins: [...(file.access?.allowedOrigins ?? []), "http://localhost:5173", "http://127.0.0.1:5173"],
 		allowAnyNetwork: file.access?.allowAnyNetwork ?? false,
 	};

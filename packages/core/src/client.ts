@@ -11,6 +11,7 @@ import type {
 	DirListing,
 	EngineInfo,
 	McpServerInfo,
+	McpSignInStart,
 	McpViewCall,
 	McpViewData,
 	ModelInfo,
@@ -432,6 +433,21 @@ export class AssistantClient {
 	/** Connect an MCP server now instead of at its next retry; returns how that went. */
 	reconnectMcpServer(name: string): Promise<McpServerInfo> {
 		return this.#post(`/api/mcp/${encodeURIComponent(name)}/reconnect`, {});
+	}
+
+	/** Start a sign-in to an MCP server. It finishes when the browser returns to the daemon; the state then changes. */
+	signInToMcpServer(name: string): Promise<McpSignInStart> {
+		return this.#post(`/api/mcp/${encodeURIComponent(name)}/sign-in`, {});
+	}
+
+	/** Finish a sign-in with the address the browser was sent to, when it could not open it. */
+	finishMcpSignIn(address: string): Promise<McpServerInfo> {
+		return this.#post("/api/mcp/oauth/paste", { address });
+	}
+
+	/** Forget the login for an MCP server. */
+	signOutOfMcpServer(name: string): Promise<McpServerInfo> {
+		return this.#post(`/api/mcp/${encodeURIComponent(name)}/sign-out`, {});
 	}
 
 	/**

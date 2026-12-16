@@ -71,6 +71,23 @@ describe("settings", () => {
 		expect(parseConfig("mcp: { servers: { eye: { command: x, enabled: false } } }").mcpServers).toEqual({});
 	});
 
+	test("the address logins return to, and the key that keeps them", () => {
+		const publicUrl = (value: string) => parseConfig(`server: { publicUrl: "${value}" }`);
+		expect(publicUrl("https://mac.tail.ts.net/")).toMatchObject({
+			publicUrl: "https://mac.tail.ts.net",
+			allowedHosts: ["mac.tail.ts.net"],
+		});
+		expect(publicUrl("http://localhost:7777").publicUrl).toBe("http://localhost:7777");
+		for (const bad of ["http://mac.tail.ts.net", "https://x.example/tiny", "mac"])
+			expect(() => publicUrl(bad)).toThrow("server.publicUrl");
+		const key = Buffer.alloc(32, 7).toString("base64");
+		expect(parseConfig("", { TINY_MASTER_KEY: key }).masterKey).toHaveLength(32);
+		expect(parseConfig("", { TINY_MASTER_KEY: "" }).masterKey).toBeUndefined();
+		expect(() => parseConfig("", { TINY_MASTER_KEY: "secret" })).toThrow("openssl rand -base64 32");
+		const oauth = "mcp: { servers: { eye: { url: https://x.example/mcp, oauth: { callbackPort: 1 } } } }";
+		expect(() => parseConfig(oauth)).toThrow("mcp.servers.eye.oauth.callbackPort");
+	});
+
 	test("an old TINY_* setting stops the start and names its new place", () => {
 		// Ignoring it would be unsafe: a forgotten TINY_ALLOWED_LOGINS would let everyone in.
 		expect(() => parseConfig("", { TINY_ALLOWED_LOGINS: "me@example.com" })).toThrow("set access.allowedLogins here");

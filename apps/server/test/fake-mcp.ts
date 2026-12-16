@@ -49,6 +49,88 @@ function answer(message: Message, tools: Tool[]): unknown {
 	}
 }
 
+/** A login server (OAuth) whose user always agrees. Like tiny-eye, it ends a login whose old refresh token is used. */
+export class FakeLogin {
+	/** Access tokens that work. */
+	readonly tokens = new Set<string>();
+	/** What the login page was asked for. */
+	readonly requests: URLSearchParams[] = [];
+	refreshes = 0;
+	expiresIn = 3600;
+	/** The user's answer on the login page. */
+	denies = false;
+	readonly #codes = new Map<string, string>();
+	#refreshToken: string | undefined;
+
+	/** End the login, as an administrator would. */
+	revoke(): void {
+		this.tokens.clear();
+		this.#refreshToken = undefined;
+	}
+
+	async handle(request: Request, url: URL): Promise<Response | undefined> {
+		const { origin } = url;
+		switch (url.pathname) {
+			case "/.well-known/oauth-protected-resource/mcp":
+				return Response.json({
+					resource: `${origin}/mcp`,
+					authorization_servers: [origin],
+					scopes_supported: ["query"],
+				});
+			case "/.well-known/oauth-authorization-server":
+				return Response.json({
+					issuer: origin,
+					authorization_endpoint: `${origin}/authorize`,
+					token_endpoint: `${origin}/token`,
+					registration_endpoint: `${origin}/register`,
+					response_types_supported: ["code"],
+					code_challenge_methods_supported: ["S256"],
+					token_endpoint_auth_methods_supported: ["none"],
+				});
+			case "/register":
+				return Response.json({ ...((await request.json()) as object), client_id: "client" }, { status: 201 });
+			case "/authorize": {
+				this.requests.push(url.searchParams);
+				const back = new URL(url.searchParams.get("redirect_uri")!);
+				back.searchParams.set("state", url.searchParams.get("state")!);
+				if (this.denies) back.searchParams.set("error", "access_denied");
+				else {
+					const code = crypto.randomUUID();
+					this.#codes.set(code, url.searchParams.get("code_challenge")!);
+					back.searchParams.set("code", code);
+				}
+				return Response.redirect(back.href);
+			}
+			case "/token": {
+				const form = new URLSearchParams(await request.text());
+				if (form.get("grant_type") === "refresh_token") {
+					this.refreshes++;
+					if (form.get("refresh_token") !== this.#refreshToken) {
+						this.revoke();
+						return Response.json({ error: "invalid_grant" }, { status: 400 });
+					}
+				} else {
+					const challenge = new Bun.CryptoHasher("sha256").update(form.get("code_verifier")!).digest("base64url");
+					const known = this.#codes.get(form.get("code")!);
+					this.#codes.delete(form.get("code")!);
+					if (known !== challenge) return Response.json({ error: "invalid_grant" }, { status: 400 });
+				}
+				this.tokens.clear();
+				const access = crypto.randomUUID();
+				this.tokens.add(access);
+				this.#refreshToken = crypto.randomUUID();
+				return Response.json({
+					access_token: access,
+					refresh_token: this.#refreshToken,
+					token_type: "Bearer",
+					expires_in: this.expiresIn,
+				});
+			}
+		}
+		return undefined;
+	}
+}
+
 export type FakeMcp = {
 	url: string;
 	tools: Tool[];
@@ -56,6 +138,10 @@ export type FakeMcp = {
 	calls: string[];
 	/** Requests must carry this bearer token. */
 	token: string | undefined;
+	/** Requests must carry a token of this login server, which runs at the same address. */
+	login: FakeLogin | undefined;
+	/** Tools the login has too few rights for. */
+	forbidden: string[];
 	/** Tool calls wait for this before they are answered. */
 	hold: PromiseWithResolvers<void> | undefined;
 	/** Tell connected clients that the tools changed. */
@@ -75,6 +161,18 @@ export function startFakeMcp(port = 0): FakeMcp {
 		async fetch(request) {
 			if (fake.token && request.headers.get("authorization") !== `Bearer ${fake.token}`)
 				return new Response("no", { status: 401 });
+			if (fake.login) {
+				const url = new URL(request.url);
+				const reply = await fake.login.handle(request, url);
+				if (reply) return reply;
+				if (!fake.login.tokens.has(request.headers.get("authorization")?.replace("Bearer ", "") ?? "")) {
+					const metadata = `${url.origin}/.well-known/oauth-protected-resource/mcp`;
+					return new Response("no", {
+						status: 401,
+						headers: { "www-authenticate": `Bearer resource_metadata="${metadata}"` },
+					});
+				}
+			}
 			const session = request.headers.get("mcp-session-id");
 			if (session && !sessions.has(session)) return new Response("unknown session", { status: 404 });
 			if (request.method === "GET") {
@@ -92,6 +190,10 @@ export function startFakeMcp(port = 0): FakeMcp {
 			if (request.method !== "POST") return new Response(null, { status: 204 });
 			const message = (await request.json()) as Message;
 			if (message.id === undefined) return new Response(null, { status: 202 });
+			if (message.method === "tools/call" && fake.forbidden.includes(String(message.params?.name))) {
+				const challenge = 'Bearer error="insufficient_scope", scope="admin"';
+				return new Response("no", { status: 403, headers: { "www-authenticate": challenge } });
+			}
 			if (message.method === "tools/call") {
 				fake.calls.push(String(message.params?.name));
 				await fake.hold?.promise;
@@ -110,6 +212,8 @@ export function startFakeMcp(port = 0): FakeMcp {
 		tools: TOOLS,
 		calls: [],
 		token: undefined,
+		login: undefined,
+		forbidden: [],
 		hold: undefined,
 		announce() {
 			const event = `data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" })}\n\n`;

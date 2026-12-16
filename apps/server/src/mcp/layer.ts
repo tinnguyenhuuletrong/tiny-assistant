@@ -7,10 +7,13 @@ import type { McpServerInfo, ToolInfo } from "@tiny/core/protocol";
 import type { Config } from "../config.ts";
 import { type AppDb, outsideDurableCommit } from "../db.ts";
 import { MCP_TIMING, McpConnection, type McpTiming, serverFingerprint } from "./connection.ts";
+import { McpLogins } from "./logins.ts";
 import { mcpToolName } from "./naming.ts";
+import { McpSignIns } from "./sign-in.ts";
 import { createMcpExtension } from "./tools.ts";
 
 export class McpLayer {
+	readonly signIns = new McpSignIns();
 	readonly #connections = new Map<string, McpConnection>();
 	readonly #db: AppDb;
 	readonly #registry: Registry;
@@ -20,7 +23,7 @@ export class McpLayer {
 	#closed = false;
 
 	constructor(
-		config: Pick<Config, "mcpServers">,
+		config: Pick<Config, "mcpServers" | "masterKey">,
 		options: {
 			db: AppDb;
 			registry: Registry;
@@ -33,12 +36,14 @@ export class McpLayer {
 		this.#registry = options.registry;
 		this.#onChange = options.onChange;
 		this.#db.forgetMcpServers(Object.keys(config.mcpServers));
+		const logins = new McpLogins(this.#db, config.masterKey);
 		for (const [name, server] of Object.entries(config.mcpServers)) {
 			const fingerprint = serverFingerprint(server);
 			const connection = new McpConnection(name, server, {
 				version: options.version,
 				timing: { ...MCP_TIMING, ...options.timing },
 				remembered: this.#db.mcpCatalog(name, fingerprint),
+				logins,
 				saveView: async (view) => {
 					await outsideDurableCommit();
 					this.#db.insertMcpView(view);

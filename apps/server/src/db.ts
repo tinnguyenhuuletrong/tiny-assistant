@@ -93,6 +93,12 @@ const MIGRATIONS: string[] = [
 		result TEXT NOT NULL,
 		created_at INTEGER NOT NULL
 	);`,
+	// Logins of MCP servers, encrypted with TINY_MASTER_KEY; the ID is a hash of the server's URL.
+	`CREATE TABLE app_mcp_logins (
+		id TEXT PRIMARY KEY,
+		data BLOB NOT NULL,
+		updated_at INTEGER NOT NULL
+	);`,
 ];
 
 type SessionRow = {
@@ -227,6 +233,20 @@ export class AppDb {
 			)
 			.get(id);
 		return row ? { ...row, result: JSON.parse(row.result) } : undefined;
+	}
+
+	mcpLogin(id: string): Uint8Array | undefined {
+		return this.#db.query<{ data: Uint8Array }, [string]>("SELECT data FROM app_mcp_logins WHERE id = ?").get(id)?.data;
+	}
+
+	saveMcpLogin(id: string, data: Uint8Array): void {
+		this.#db
+			.query("INSERT OR REPLACE INTO app_mcp_logins (id, data, updated_at) VALUES (?, ?, ?)")
+			.run(id, data, Date.now());
+	}
+
+	deleteMcpLogin(id: string): void {
+		this.#db.query("DELETE FROM app_mcp_logins WHERE id = ?").run(id);
 	}
 
 	// ---- projects ----

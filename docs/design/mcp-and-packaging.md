@@ -1,6 +1,7 @@
 # Plan: MCP, and charts in the chat
 
-Status: **agreed, 2026-12-16.** Reviewed once by Fable; the agreed changes are merged in. Section 8 tracks the steps.
+Status: **agreed, 2026-12-16.** Reviewed once by Fable; the agreed changes are merged in. All steps of section 8 are done; signing in from a phone
+and the chart port over Tailscale still need a try on real devices.
 
 ## 1. Goals
 
