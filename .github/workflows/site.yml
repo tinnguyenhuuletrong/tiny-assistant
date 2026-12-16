@@ -1,0 +1,26 @@
+# Publishes site/ on GitHub Pages: the file that tells login servers who tiny is (apps/server/src/mcp/client-id.ts).
+# Needs "Settings > Pages > Source: GitHub Actions" once.
+name: site
+
+on:
+  push:
+    branches: [main]
+    paths: [site/**, .github/workflows/site.yml]
+  workflow_dispatch:
+
+permissions:
+  pages: write
+  id-token: write
+
+concurrency: site
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4

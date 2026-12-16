@@ -1,0 +1,10 @@
+{
+	"client_id": "https://tinnguyenhuuletrong.github.io/tiny-assistant/oauth/client.json",
+	"client_name": "tiny-assistant",
+	"client_uri": "https://github.com/tinnguyenhuuletrong/tiny-assistant",
+	"application_type": "native",
+	"redirect_uris": ["http://127.0.0.1:7777/api/mcp/oauth/callback", "http://localhost:7777/api/mcp/oauth/callback"],
+	"grant_types": ["authorization_code", "refresh_token"],
+	"response_types": ["code"],
+	"token_endpoint_auth_method": "none"
+}
