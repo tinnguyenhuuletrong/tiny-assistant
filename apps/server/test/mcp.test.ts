@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { AssistantClient } from "@tiny/core";
 import type { McpServer } from "../src/config.ts";
+import { createMcpBridge, duplicateServers, duplicateWarning } from "../src/mcp/bridge.ts";
 import { claudeCodeEnv, hiddenFromCommands } from "../src/mcp/env.ts";
 import { mcpToolName } from "../src/mcp/naming.ts";
 import { startServer } from "../src/server.ts";
@@ -200,6 +203,49 @@ describe("MCP tools in Tiny chats", () => {
 function savedFingerprint(): string {
 	return new Bun.CryptoHasher("sha256").update(JSON.stringify([fake.url])).digest("hex");
 }
+
+describe("the same server in Claude Code", () => {
+	const ours = [
+		{ name: "eye", server: { kind: "http" as const, url: "http://127.0.0.1:7070/mcp" }, tools: ["a", "b"] },
+	];
+	const loaded = (name: string, source: string, rest: object = {}) =>
+		[{ name, source, status: "connected", ...rest }] as never;
+
+	test("is found by name, address, or tools, and our own bridge is not", () => {
+		expect(duplicateServers(ours, loaded("eye", "sdk"))).toEqual([]);
+		expect(duplicateServers(ours, loaded("eye", "user"))).toEqual([{ ours: "eye", theirs: "eye", source: "user" }]);
+		const http = { config: { type: "http", url: "http://127.0.0.1:7070/mcp/" } };
+		expect(duplicateServers(ours, loaded("other", "project", http))).toHaveLength(1);
+		expect(duplicateServers(ours, loaded("other", "claudeai", { tools: [{ name: "b" }, { name: "a" }] }))).toHaveLength(
+			1,
+		);
+		expect(duplicateServers(ours, loaded("other", "user", { tools: [{ name: "a" }] }))).toEqual([]);
+		expect(duplicateServers(ours, loaded("eye", "user", { status: "disabled" }))).toEqual([]);
+	});
+
+	test("the warning says how to remove the copy", () => {
+		const text = duplicateWarning({ ours: "eye", theirs: "my-eye", source: "user" });
+		expect(text).toContain('as "my-eye"');
+		expect(text).toContain("claude mcp remove my-eye -s user");
+	});
+
+	test("the bridge offers the model's tools and passes results and failures on", async () => {
+		await open();
+		await reaches("ready");
+		const [near, far] = InMemoryTransport.createLinkedPair();
+		const bridge = createMcpBridge(service!.mcp.get("fake")!);
+		await (bridge.instance as unknown as { connect(transport: unknown): Promise<void> }).connect(far);
+		const client = new Client({ name: "claude", version: "1" });
+		await client.connect(near);
+		expect(client.getInstructions()).toBe("Use echo.");
+		expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["echo", "env"]);
+		const result = await client.callTool({ name: "echo", arguments: { text: "fig" } });
+		expect(result).toMatchObject({ content: [{ type: "text", text: "echo: fig" }] });
+		await fake.stop();
+		expect((await client.callTool({ name: "echo", arguments: { text: "fig" } })).isError).toBe(true);
+		await client.close();
+	});
+});
 
 describe("secrets and names", () => {
 	test("commands do not see secrets; Claude Code keeps only what it reads itself", () => {

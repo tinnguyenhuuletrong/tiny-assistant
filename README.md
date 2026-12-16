@@ -208,6 +208,34 @@ to fit the model's limits (2000×2000, under 5 MB). Files are kept under `~/.tin
 is `uploads.maxMb` (default 30). A new engine (Codex, Antigravity with video, ...) only declares its
 `media.inline` and builds content from the prepared attachments it is given.
 
+## MCP servers
+
+List MCP servers in `assistant/tiny.yaml`, in the usual `mcpServers` format, and every chat can use their tools, in Tiny
+and in Claude Code chats alike:
+
+```yaml
+mcp:
+  servers:
+    tiny-eye:
+      url: http://127.0.0.1:7070/mcp
+    github:
+      command: npx
+      args: [-y, some-github-mcp-server]
+      env: { GITHUB_TOKEN: "${GITHUB_TOKEN}" } # from .env
+```
+
+The daemon keeps one connection per server, shared by all chats, and reconnects a lost one by itself. "MCP servers" in the
+web app's sidebar and `/mcp` in the TUI show how each is doing. Tools are named `mcp__<server>__<tool>`.
+
+- **Secrets.** A local server gets basic variables (`PATH`, `HOME`, ...) and its own `env`, nothing else. The commands
+  agents run do not get the variables of `.env` either; Claude Code keeps the ones it reads itself (`ANTHROPIC_*`,
+  `CLAUDE_*`, `OTEL_*`, `AWS_*`). Your own tools and workflows see them all.
+- **The same server in Claude Code.** Claude Code chats also load the servers Claude Code is set up with: `.mcp.json`,
+  your user settings, plugins, connectors. When one of them is also in `tiny.yaml`, the chat warns you and says how to
+  remove the copy.
+- **After a restart**, a Tiny chat that was cut off in a tool call goes on: the tools are remembered, and calls wait for the
+  connection. Only tools the server marks as read-only run again.
+
 ## Tools
 
 A tool is a pi-durable tool. Each call runs as its own durable task, its output streams to every client, and the model

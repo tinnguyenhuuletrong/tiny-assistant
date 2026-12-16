@@ -22,6 +22,7 @@ import { isImage } from "@tiny/core/media";
 import type { ThinkingLevel } from "@tiny/core/protocol";
 import { INLINE_IMAGE_TYPES, promptWithAttachments } from "../attachments.ts";
 import type { ClaudeTelemetry } from "../config.ts";
+import { createMcpBridge, type DuplicateServer, duplicateServers, duplicateWarning } from "../mcp/bridge.ts";
 import { claudeCodeEnv } from "../mcp/env.ts";
 import { telemetryEnv } from "../telemetry.ts";
 import {
@@ -71,6 +72,8 @@ function resolveCommand(command: string): string | undefined {
 export function createClaudeCodeEngine(options: ClaudeCodeEngineOptions): Engine {
 	const permissions =
 		options.permissionMode === "bypassPermissions" ? "full permissions" : `permission mode ${options.permissionMode}`;
+	/** Duplicate servers already reported, by session, so a chat says it once per daemon run. */
+	const warned = new Set<string>();
 	return {
 		id: "claude-code",
 		name: "Claude Code",
@@ -85,11 +88,15 @@ export function createClaudeCodeEngine(options: ClaudeCodeEngineOptions): Engine
 				reason: `\`${options.command}\` is not on the PATH. Install Claude Code and run \`claude auth login\`.`,
 			};
 		},
-		run: (input) => runTurn(options, input),
+		run: (input) => runTurn(options, input, warned),
 	};
 }
 
-async function* runTurn(options: ClaudeCodeEngineOptions, input: TurnInput): AsyncGenerator<TurnEvent> {
+async function* runTurn(
+	options: ClaudeCodeEngineOptions,
+	input: TurnInput,
+	warned: Set<string>,
+): AsyncGenerator<TurnEvent> {
 	const executable = resolveCommand(options.command);
 	if (!executable) throw new Error(`\`${options.command}\` is not on the PATH`);
 	const abortController = new AbortController();
@@ -131,6 +138,9 @@ async function* runTurn(options: ClaudeCodeEngineOptions, input: TurnInput): Asy
 			env,
 			extraArgs,
 			settingSources: ["user", "project", "local"],
+			...(input.mcp.length > 0
+				? { mcpServers: Object.fromEntries(input.mcp.map((server) => [server.name, createMcpBridge(server)])) }
+				: {}),
 			systemPrompt: { type: "preset", preset: "claude_code" },
 			tools: { type: "preset", preset: "claude_code" },
 			permissionMode: options.permissionMode,
@@ -152,8 +162,31 @@ async function* runTurn(options: ClaudeCodeEngineOptions, input: TurnInput): Asy
 
 	const translator = new ClaudeTranslator(input.resume === null);
 	let finished = false;
+	let duplicates: DuplicateServer[] = [];
 	try {
 		for await (const message of turn) {
+			if (message.type === "system" && message.subtype === "init" && input.mcp.length > 0) {
+				// Asked without waiting for the answer, which comes within the turn and only adds a warning.
+				turn.mcpServerStatus().then(
+					(loaded) => {
+						duplicates = duplicateServers(
+							input.mcp.map(({ name, server, catalog }) => ({
+								name,
+								server,
+								tools: catalog.tools.map((tool) => tool.name),
+							})),
+							loaded,
+						);
+					},
+					() => {},
+				);
+			}
+			for (const duplicate of duplicates.splice(0)) {
+				const key = `${input.sessionId}:${duplicate.source}:${duplicate.theirs}`;
+				if (warned.has(key)) continue;
+				warned.add(key);
+				yield { type: "notice", level: "warn", text: duplicateWarning(duplicate) };
+			}
 			for (const event of translator.push(message)) {
 				if (event.type === "done") finished = true;
 				yield event;
