@@ -16,12 +16,20 @@ import {
 } from "@earendil-works/pi-mcp";
 import type { McpConnection } from "./connection.ts";
 import { mcpToolName } from "./naming.ts";
+import { viewUri } from "./views.ts";
 
 /** Whether the model may see a tool: servers can keep some for their views (MCP Apps `visibility`). */
 export function isModelTool(tool: Tool): boolean {
 	const ui = tool._meta?.ui as { visibility?: unknown } | undefined;
 	const visible = !Array.isArray(ui?.visibility) || ui.visibility.includes("model");
 	return visible && isMcpInputSchemaDeclarable(tool.inputSchema);
+}
+
+/** What the model reads about a tool. The note comes first, as long descriptions may be cut at the end. */
+export function toolDescription(tool: Tool): string {
+	const text = tool.description ?? tool.title ?? tool.name;
+	if (!viewUri(tool)) return text;
+	return `The web app draws this tool's result in the chat for the user (a chart, a table, a page). Point to it; do not draw it again as text or repeat its data.\n\n${text}`;
 }
 
 /** What the model gets of a result: text and images. Text that is cut is kept whole in a file it can read. */
@@ -41,7 +49,7 @@ export function createMcpExtension(connection: McpConnection): Extension {
 	const tools = connection.modelTools().map((tool) =>
 		defineTool({
 			name: mcpToolName(name, tool.name),
-			description: tool.description ?? tool.title ?? tool.name,
+			description: toolDescription(tool),
 			parameters: normalizeMcpInputSchema(tool.inputSchema),
 			// After a crash only a tool that changes nothing may run again.
 			replay: tool.annotations?.readOnlyHint ? "safe" : "unsafe",
