@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { prepareTools } from "@earendil-works/pi-claude-code/src/transcript.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { AssistantClient } from "@tiny/core";
@@ -8,6 +9,7 @@ import type { McpServer } from "../src/config.ts";
 import { createMcpBridge, duplicateServers, duplicateWarning } from "../src/mcp/bridge.ts";
 import { claudeCodeEnv, hiddenFromCommands } from "../src/mcp/env.ts";
 import { mcpToolName } from "../src/mcp/naming.ts";
+import { toolDescription } from "../src/mcp/tools.ts";
 import { startServer } from "../src/server.ts";
 import type { AssistantService } from "../src/service.ts";
 import { type FakeMcp, startFakeMcp, TOOLS } from "./fake-mcp.ts";
@@ -261,7 +263,27 @@ describe("secrets and names", () => {
 		expect(mcpToolName("tiny-eye", "run_tqs")).toBe("mcp__tiny-eye__run_tqs");
 		expect(mcpToolName("a", "x.y")).not.toBe(mcpToolName("a", "x_y"));
 		const long = mcpToolName("server", "t".repeat(80));
-		expect(long).toHaveLength(64);
+		expect(long).toHaveLength(50);
 		expect(long).not.toBe(mcpToolName("server", "t".repeat(81)));
+		const name = "issue-tracker__notifications_label_rules_create";
+		expect(mcpToolName("my-server", name)).toMatch(/^mcp__my-server__issue_[0-9a-f]{6}_label_rules_create$/);
+		expect(toolDescription("my-server", { name, description: "Add a rule", inputSchema: {} } as never)).toBe(
+			`${name}: Add a rule`,
+		);
+		const end = (tool: string) => mcpToolName("my-server", tool).replace(/[0-9a-f]{6}/, "#");
+		expect(end("issue-tracker__list_my_open_requests")).toBe("mcp__my-server__issue_#_list_my_open_requests");
+		expect(end(`a_${"b".repeat(40)}_c`)).toEndWith("bbbb_c"); // half a word says more than "c" alone
+		for (const server of ["s", "s".repeat(32)])
+			for (const tool of [name, "x.y", "é".repeat(60)])
+				expect(mcpToolName(server, tool)).toMatch(/^[A-Za-z0-9_-]{1,50}$/);
+	});
+
+	test("the Claude login of Tiny chats takes the names", () => {
+		const tools = [...TOOLS, { name: "a_very_long_name".repeat(5), inputSchema: { type: "object" } }].map((tool) => ({
+			name: mcpToolName("my-server", tool.name),
+			description: toolDescription("my-server", tool as never),
+			parameters: tool.inputSchema,
+		}));
+		expect(prepareTools(tools as never).names.size).toBe(tools.length);
 	});
 });
