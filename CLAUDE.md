@@ -11,9 +11,12 @@
     with `runtime.memo`); `loader.ts` hot-reloads `assistant/`. `engines/` holds the engines other than pi (Claude Code
     via the Agent SDK); `agent.ts` runs their turns as durable tasks and records them as entries plus the `tiny.agent`
     live document, which the feed merges into the view. `mcp/` connects the MCP servers of `tiny.yaml` for both engines:
-    connections, sign-in (OAuth, logins encrypted with `TINY_MASTER_KEY`), and charts (MCP Apps), whose pages are other
-    people's code and run only in the sandbox on its own port (`mcp/sandbox.ts`, `apps/web/src/lib/mcpHost.ts`).
+    connections, sign-in (OAuth, logins encrypted with `TINY_MASTER_KEY`; `client-id.ts` picks who tiny is to the login
+    server), and apps (MCP Apps), whose pages are other people's code and run only in the sandbox on its own port
+    (`mcp/sandbox.ts`, host side in `apps/web/src/lib/mcpHost.ts`). What apps tell the model (`mcp/app-context.ts`) is
+    data, never the user's words.
   - `apps/web`: React + Vite + Tailwind client. `apps/tui`: pi-tui client.
+  - `site/`: published on GitHub Pages; `oauth/client.json` says who tiny is to login servers.
   - `assistant/`: the user's whole project (settings, secrets, tools, workflows; here with examples). Everything else is
     the library that runs it, so nothing the user edits may live outside this folder.
 - Settings: `assistant/tiny.yaml` for everything, `assistant/.env` for secrets only; `apps/server/src/config.ts` is the one

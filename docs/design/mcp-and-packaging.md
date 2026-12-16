@@ -87,7 +87,7 @@ name, address, and tool list with ours, and warn in the chat:
 Until the copy is removed, tools may show twice, or a result may have no chart. Removing it also removes it from plain
 `claude` in the terminal; the warning says so.
 
-## 5. Charts (MCP Apps)
+## 5. Apps in the chat (MCP Apps)
 
 ```text
  1. the model calls run_tqs
@@ -97,23 +97,24 @@ Until the copy is removed, tools may show twice, or a result may have no chart. 
  5. a click in the chart ("last 6h") --> web app --> tiny --> the server    (no model, no tokens)
 ```
 
-- **Stored data.** The chat keeps only a small reference. The data (up to 1 MB per result) has its own table, and the
+- **Stored data.** The chat keeps only a small reference. The data (up to 4 MB per result) has its own table, and the
   browser loads it when the card is shown, so opening a chat stays fast on a phone. Too big, or the server is off: the
   card shows the text.
-- **Sandbox.** The standard says the chart must run on a different origin than the web app. So tiny serves one small
-  sandbox page on a second port, and the chart runs in an iframe inside it. A content security policy blocks its
-  network, except hosts the server lists.
-- **The sandbox must not reach our API.** To the browser a second port is still the same site, so it sends our cookie,
-  and today `auth.ts` accepts changes from any `https://*.ts.net` page. New rule: refuse requests and WebSockets whose
-  origin has our host name but another port, unless it is listed.
-- **What a chart may call.** Only tools of its own server that the server allows for views. Without asking you: only
-  tools marked read-only, or listed for that server in `tiny.yaml`. tiny-eye marks none today; we add the marks there.
-- **Our own host code** (`apps/web`), protocol version `2026-01-26`: start, theme, size, tool input and result, tool
-  calls, open link, close. Anything else gets a proper "not supported" answer. Keep it in one module, so the official
-  package can replace it.
+- **Sandbox.** The standard says the app must run on a different origin than the web app. So tiny serves the pages on a
+  second port, each with a content security policy that blocks the network, except hosts the server lists.
+- **A site for each server.** A second port is not enough: browsers share cookies between the ports of a host. On this
+  machine each server's apps run under `mcp-<hash>.localhost`. Elsewhere there are no such names, so there the app has no
+  origin: nothing is shared, but module workers (CesiumJS maps) and lasting storage do not work.
+- **The sandbox must not reach our API.** `auth.ts` refuses changes and WebSockets whose origin has our host name but
+  another port, unless it is listed.
+- **What an app may call.** Only tools of its own server that the server allows for apps. Without asking you: only tools
+  marked read-only, or listed for that server in `tiny.yaml`. Many servers mark none, so you can also say yes for as long
+  as the app is open.
+- **What an app tells the model** waits for your next message and goes with it, marked as data from the app.
+- **Our own host code** (`apps/web/src/lib/mcpHost.ts`), protocol version `2026-01-26`: everything in the standard except
+  `sampling/createMessage` (it would spend your tokens unseen), tools inside the app, and pictures in the model context.
 
-The chart's own frame has no origin. Browsers share cookies between the ports of a machine, so a chart could otherwise
-read those of other web apps there. Charts that use browser storage get one that lasts until the page is closed.
+Checked with the 15 example servers of the standard's own repository.
 
 ## 6. Sign-in (OAuth)
 
@@ -121,6 +122,9 @@ read those of other web apps there. Charts that use browser storage get one that
  [Sign in] --> the server's login page --> Allow --> /api/mcp/oauth/callback --> login saved
 ```
 
+- **Who tiny is.** Servers accept different things, so there are three ways: an ID from `tiny.yaml`, the address of a public
+  file that describes tiny (CIMD, `site/oauth/client.json`), or registering itself (DCR). Without an ID, tiny takes the file
+  where the server does and the file fits, and registers otherwise.
 - `pi-mcp` finds the login server, registers tiny, and refreshes tokens. One refresh at a time per server, and the new
   tokens are saved before they are used: tiny-eye cancels the whole login if an old refresh token is used twice.
 - **One fixed callback address**, the new setting `server.publicUrl` (default: localhost). To sign in from the phone, set
@@ -190,8 +194,9 @@ In the tiny-eye repo: read-only marks on its tools (before step 6), and its mach
 
 - **The official iframe package** (`@modelcontextprotocol/ext-apps`, part `app-bridge`). Measured at 2.0.4: 55 KB
   compressed, loaded only when needed, three new packages (`client`, `core`, `zod`), all messages of the standard. It
-  does not replace our sandbox page, stored data, or tool rule. 2.0 is from September 2026. **Look again** when step 8
-  is done, when a chart needs a message we do not support, or when the standard changes.
+  does not replace our sandbox page, stored data, or tool rule. 2.0 is from September 2026. Looked at again for full
+  support: still our own module, because what is hard (asking, the chat, full screen, the sandbox) stays ours either way.
+  **Look again** when the standard changes.
 - **npm package or binary.** Open work: a `tiny init` / `tiny start` command, the web app and TUI inside the program,
   editor types for `tiny-assistant/define`, the background service, and `pi-claude-code`, which is only on GitHub.
 - **Charts from claude.ai connectors**, through Claude Code's own (still alpha) calls.

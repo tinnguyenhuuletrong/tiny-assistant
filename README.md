@@ -233,19 +233,58 @@ web app's sidebar and `/mcp` in the TUI show how each is doing. Tools are named 
 - **The same server in Claude Code.** Claude Code chats also load the servers Claude Code is set up with: `.mcp.json`,
   your user settings, plugins, connectors. When one of them is also in `tiny.yaml`, the chat warns you and says how to
   remove the copy.
-- **Charts.** When a server brings a page that draws a tool's results (MCP Apps), the web app shows it in the chat; the TUI
-  shows the text. The page is the server's code, so it runs in a sandbox on a port of its own (`server.sandboxPort`,
-  default: port + 1) and cannot reach tiny, your cookies, or the network, except hosts the server declares.
-  `make tailscale-serve` serves that port too. A chart may call its own server's tools, for another time range, say:
-  tools marked read-only and those in the server's `viewTools` run directly, any other asks you first.
-- **Sign-in.** A server that wants a login (OAuth) shows "Needs a sign-in" with a button in the web app; in the TUI, use
-  `/mcp <server>`. Set `TINY_MASTER_KEY` in `assistant/.env` (`openssl rand -base64 32`) to keep logins, encrypted, in the
-  database; without it you sign in again after each restart. The login page sends your browser back to the daemon at
-  `http://127.0.0.1:<port>`; to sign in from a phone as well, set `server.publicUrl` to your `https://….ts.net` address.
-  `oauth: { scope: … }` in the server's entry limits what the login may do; without it, tiny asks for all the server
-  offers.
+- **Apps.** A server can bring pages for its tools: charts, maps, forms ([MCP Apps](https://modelcontextprotocol.io),
+  version 2026-01-26). The web app shows them in the chat, see [Apps](#apps-in-the-chat); the TUI shows the text.
+- **Sign-in.** See [Signing in to a server](#signing-in-to-a-server).
 - **After a restart**, a Tiny chat that was cut off in a tool call goes on: the tools are remembered, and calls wait for the
   connection. Only tools the server marks as read-only run again.
+
+### Signing in to a server
+
+Servers differ in how they let tiny in. Look at what yours accepts:
+
+| The server takes                          | In the server's entry in `tiny.yaml`                        |
+| ----------------------------------------- | ----------------------------------------------------------- |
+| apps that register themselves (DCR)       | nothing                                                     |
+| the address of a metadata document (CIMD) | nothing, or `oauth: { clientRegistration: cimd }` to insist |
+| a client ID, perhaps with a secret        | `oauth: { clientId: …, clientSecret: "${NAME}" }`           |
+| a personal token or API key               | `headers: { Authorization: "Bearer ${NAME}" }`              |
+
+With the first three (OAuth), the server shows "Needs a sign-in" with a button in the web app; in the TUI, use
+`/mcp <server>`. Some servers want it only for some tools, or more rights for one of them: the button then appears in the
+chat, at the call that needs it.
+
+- **The return address.** The login page sends your browser back to `http://127.0.0.1:7777/api/mcp/oauth/callback` (with
+  your `server.port`). Give this address to the server when you register a client ID there. To sign in from a phone as well,
+  set `server.publicUrl` to your `https://….ts.net` address, which then takes the place of `http://127.0.0.1:7777`.
+- **The metadata document** says who tiny is and where logins return to; the server reads it from the internet. tiny's own
+  is [site/oauth/client.json](site/oauth/client.json), for the default port. With `server.publicUrl`, or another port that
+  the server does not accept, publish a copy with your address and set `mcp.clientMetadataUrl` to where it is.
+- **Keeping logins.** Set `TINY_MASTER_KEY` in `assistant/.env` (`openssl rand -base64 32`) to keep logins, encrypted, in
+  the database; without it you sign in again after each restart.
+- **Fewer rights.** `oauth: { scope: … }` limits what the login may do; without it, tiny asks for all the server offers.
+
+### Apps in the chat
+
+An app is a page of the server, so it is other people's code. It runs in a sandbox on a port of its own
+(`server.sandboxPort`, default: port + 1; `make tailscale-serve` serves it too) and cannot reach tiny, your cookies, or the
+network, except hosts the server declares.
+
+| An app can                                                            | and you                                              |
+| --------------------------------------------------------------------- | ---------------------------------------------------- |
+| follow the call: its input while the model writes it, then the result | see it at once                                       |
+| read its server's resources, call its tools marked read-only          | are not asked                                        |
+| call its server's other tools                                         | are asked, except for those in `viewTools`           |
+| send a message for you, open a link, save a file                      | are asked                                            |
+| use the camera, the microphone, or your location                      | are asked, then the browser asks too                 |
+| tell the model what it shows (a map's position, say)                  | see it under your next message, which takes it along |
+| fill the window or float in the corner                                | close it with Escape or its button                   |
+
+On the daemon's own machine, the apps of each server have a site of their own (`mcp-….localhost`), so what they store stays.
+On other devices they have none: a few apps (CesiumJS maps) do not work there, and none keeps settings.
+
+Not supported: apps asking the model directly (it would spend your tokens unseen), and the model calling tools inside an
+app.
 
 ## Tools
 
@@ -423,8 +462,9 @@ on screen is committed state, so the web app and the TUI can't disagree.
 - `app_runs`: one row per run: model, tokens, cache hits, cost, duration, tool calls, turns
 - `app_tool_calls`: every tool call, with errors
 - `app_uploads`: attached files (the bytes are in `~/.tiny-assistant/uploads/<id>/`)
-- `app_mcp_servers`, `app_mcp_views`, `app_mcp_logins`: what each MCP server last offered, the results shown as charts, and
+- `app_mcp_servers`, `app_mcp_views`, `app_mcp_logins`: what each MCP server last offered, the results shown by apps, and
   logins (encrypted, only with `TINY_MASTER_KEY`)
+- `app_mcp_contexts`: what apps in a chat want the model to know with your next message
 - `app_messages_fts`: FTS5 index of user and assistant text
 
 ```sh
