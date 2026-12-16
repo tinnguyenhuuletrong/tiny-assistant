@@ -11,6 +11,7 @@
  */
 import type { ThinkingLevel } from "@tiny/core/protocol";
 import type { PreparedAttachment } from "../attachments.ts";
+import type { McpConnection } from "../mcp/connection.ts";
 
 export type { PreparedAttachment } from "../attachments.ts";
 
@@ -68,6 +69,8 @@ export type TurnInput = {
 	thinking: ThinkingLevel | null;
 	/** The engine session to continue, as reported by an earlier `session` event; null starts a new one. */
 	resume: string | null;
+	/** The MCP servers of tiny.yaml whose tools are known. Calls wait for a server that is not connected yet. */
+	mcp: readonly McpConnection[];
 	/** Aborted when the user stops the turn or the daemon shuts down. The engine must stop its process. */
 	signal: AbortSignal;
 };

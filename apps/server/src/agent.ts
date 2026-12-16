@@ -35,6 +35,7 @@ import {
 import { type Attachment, attachmentInfo, type PreparedAttachment, userContent } from "./attachments.ts";
 import type { EngineRegistry } from "./engines/index.ts";
 import { type AssistantMessageData, emptyUsage, type ToolResultMessageData, type UsageData } from "./engines/types.ts";
+import type { McpConnection } from "./mcp/connection.ts";
 
 export const AgentDoc = defineDoc<AgentLiveData>({
 	kind: AGENT_DOC,
@@ -115,6 +116,7 @@ export function createAgentTask(
 	engines: EngineRegistry,
 	sessionOf: (sessionId: number) => AgentSession | undefined,
 	prepare: PrepareAttachments,
+	mcpServers: () => readonly McpConnection[],
 ) {
 	/** End the turn. A failed or stopped turn keeps the message it was writing, marked as such. */
 	const finish = async (task: Task, runtime: Runtime, context: Context, outcome: Outcome) => {
@@ -246,6 +248,7 @@ export function createAgentTask(
 				model,
 				thinking: session.thinking,
 				resume,
+				mcp: mcpServers().filter((server) => server.modelTools().length > 0),
 				signal: runtime.signal,
 			})) {
 				switch (event.type) {

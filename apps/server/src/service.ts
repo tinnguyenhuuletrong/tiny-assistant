@@ -241,6 +241,7 @@ export class AssistantService {
 				);
 			},
 			(sessionId, attachments) => service!.prepareFor(sessionId, attachments),
+			() => service?.mcp.connections() ?? [],
 		);
 
 		registry.install(CodingTools);
