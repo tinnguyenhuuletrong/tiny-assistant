@@ -18,6 +18,7 @@ import {
 	type Registry,
 } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { CodingTools, type ImageProcessor } from "@earendil-works/pi-durable/tools";
@@ -243,6 +244,8 @@ export class AssistantService {
 		);
 
 		registry.install(CodingTools);
+		// Images from any tool (an MCP screenshot, say) must fit the model, or every later request would fail.
+		if (images) registry.install(createFitImagesExtension(images));
 		registry.install(createPromptExtension(config.assistantDir));
 		registry.install(createWorkflowExtension(workflowTask));
 		registry.install(createAgentExtension(agentTask));
@@ -252,6 +255,7 @@ export class AssistantService {
 
 		const mcp = new McpLayer(config, {
 			db,
+			registry,
 			version: VERSION,
 			onChange: () => service?.notifyRegistryChanged(),
 			timing: options.mcpTiming,
@@ -433,7 +437,7 @@ export class AssistantService {
 			description: `Built-in ${name} tool`,
 			source: "builtin",
 		}));
-		return [...builtin, ...this.loader.tools()];
+		return [...builtin, ...this.loader.tools(), ...this.mcp.tools()];
 	}
 
 	// ---- projects ----

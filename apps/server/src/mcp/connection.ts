@@ -23,6 +23,7 @@ import {
 import type { McpServerInfo, McpServerState } from "@tiny/core/protocol";
 import type { McpServer } from "../config.ts";
 import { mcpServerEnv } from "./env.ts";
+import { isModelTool } from "./tools.ts";
 
 /** What is remembered of a server between starts, so its tools exist before it is connected. */
 export type McpCatalog = { tools: Tool[]; instructions: string | undefined };
@@ -85,13 +86,18 @@ export class McpConnection {
 		return this.#catalog;
 	}
 
+	/** The tools the model may call. */
+	modelTools(): Tool[] {
+		return this.#catalog.tools.filter(isModelTool);
+	}
+
 	info(): McpServerInfo {
 		return {
 			name: this.name,
 			kind: this.server.kind,
 			address: addressOf(this.server),
 			state: this.#state,
-			tools: this.#catalog.tools.length,
+			tools: this.modelTools().length,
 			...(this.server.description ? { description: this.server.description } : {}),
 			...(this.#reason ? { reason: this.#reason } : {}),
 		};
