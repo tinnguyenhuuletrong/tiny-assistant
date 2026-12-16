@@ -10,6 +10,7 @@ import type {
 	ConversationViewValue,
 	DirListing,
 	EngineInfo,
+	McpServerInfo,
 	ModelInfo,
 	ProjectInfo,
 	RunStat,
@@ -188,6 +189,7 @@ export class AssistantClient {
 						...this.state,
 						workflows: message.workflows,
 						tools: message.tools,
+						mcp: message.mcp,
 						models: message.models,
 						engines: message.engines,
 					};
@@ -412,6 +414,11 @@ export class AssistantClient {
 		return this.#post(`/api/workflows/${input.runId}/answer`, input);
 	}
 
+	/** Connect an MCP server now instead of at its next retry; returns how that went. */
+	reconnectMcpServer(name: string): Promise<McpServerInfo> {
+		return this.#post(`/api/mcp/${encodeURIComponent(name)}/reconnect`, {});
+	}
+
 	/**
 	 * Upload files to attach to a message: send their `id`s with `send()` or `createSession()`. Images are kept as
 	 * uploaded; the daemon prepares what each engine's model takes.
@@ -449,6 +456,10 @@ export class AssistantClient {
 
 	engines(): EngineInfo[] {
 		return this.state?.engines ?? [];
+	}
+
+	mcpServers(): McpServerInfo[] {
+		return this.state?.mcp ?? [];
 	}
 
 	workflows(): WorkflowInfo[] {

@@ -5,6 +5,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { type FauxProviderHandle, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import type { Config } from "../src/config.ts";
 import type { Engine } from "../src/engines/types.ts";
+import type { McpTiming } from "../src/mcp/connection.ts";
 import { AssistantService } from "../src/service.ts";
 
 export type Fixture = {
@@ -12,7 +13,7 @@ export type Fixture = {
 	config: Config;
 	faux: FauxProviderHandle;
 	/** `engines` replaces the configured engines (none by default, so tests never start a real CLI). */
-	open(options?: { engines?: Engine[] }): Promise<AssistantService>;
+	open(options?: { engines?: Engine[]; mcpTiming?: Partial<McpTiming> }): Promise<AssistantService>;
 	cleanup(): void;
 };
 
@@ -40,6 +41,7 @@ export function fixture(): Fixture {
 		},
 		fsRoots: [root],
 		mcpServers: {},
+		secretNames: [],
 		token: undefined,
 		allowedLogins: [],
 		allowedHosts: [],
@@ -54,7 +56,7 @@ export function fixture(): Fixture {
 		async open(options = {}) {
 			const models = createModels();
 			models.setProvider(faux.provider);
-			return AssistantService.open(config, { models, engines: options.engines ?? [] });
+			return AssistantService.open(config, { models, ...options, engines: options.engines ?? [] });
 		},
 		cleanup() {
 			rmSync(root, { recursive: true, force: true });

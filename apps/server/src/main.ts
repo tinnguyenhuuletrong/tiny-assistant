@@ -30,11 +30,6 @@ if (config.host === "127.0.0.1") {
 	console.log("[tiny] loopback only. For your tailnet: `make tailscale-serve` (HTTPS) or `server.host: 0.0.0.0`");
 }
 
-const mcpNames = Object.keys(config.mcpServers);
-if (mcpNames.length > 0) {
-	console.warn(`[tiny] mcp.servers (${mcpNames.join(", ")}): checked, but tiny does not connect to MCP servers yet`);
-}
-
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {
 	if (stopping) process.exit(1);

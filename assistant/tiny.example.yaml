@@ -44,7 +44,8 @@ uploads:
 projects:
   roots: ["~"] # folders the project picker may browse; keep the quotes, a bare ~ means "nothing" in YAML
 
-# MCP servers, in the usual `mcpServers` format. tiny checks these but does not connect to them yet.
+# MCP servers, in the usual `mcpServers` format. A local program gets only basic variables (PATH, HOME, ...) and its
+# own `env`, so give it the secrets it needs there. Its relative paths start at this folder.
 # mcp:
 #   servers:
 #     tiny-eye:
@@ -55,3 +56,4 @@ projects:
 #     a-local-program:
 #       command: npx
 #       args: [-y, some-mcp-server]
+#       env: { API_KEY: "${EXAMPLE_TOKEN}" }

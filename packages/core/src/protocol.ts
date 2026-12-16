@@ -142,6 +142,22 @@ export type EngineInfo = {
 	media: MediaSupport;
 };
 
+/** `failed` servers are tried again by themselves; `sign-in` waits for the user. */
+export type McpServerState = "connecting" | "ready" | "sign-in" | "failed";
+
+/** An MCP server of `mcp.servers` in tiny.yaml. Its tools are known from the last connection even while it is down. */
+export type McpServerInfo = {
+	name: string;
+	description?: string;
+	kind: "stdio" | "http";
+	/** The URL without query or login, or the program's name. */
+	address: string;
+	state: McpServerState;
+	/** Why it failed. */
+	reason?: string;
+	tools: number;
+};
+
 export type ServerState = {
 	projects: ProjectInfo[];
 	sessions: SessionInfo[];
@@ -149,6 +165,7 @@ export type ServerState = {
 	engines: EngineInfo[];
 	workflows: WorkflowInfo[];
 	tools: ToolInfo[];
+	mcp: McpServerInfo[];
 	/**
 	 * `engine` is the one new chats preselect: the last engine a chat was started with, when still available.
 	 * `engineModels` holds the model last used with each engine.
@@ -218,7 +235,14 @@ export type ServerMessage =
 	| { t: "ops"; sessionId: number; ops: DeltaOp[] }
 	| { t: "ended"; sessionId: number; reason: string }
 	| { t: "error"; message: string; sessionId?: number }
-	| { t: "registry"; workflows: WorkflowInfo[]; tools: ToolInfo[]; models: ModelInfo[]; engines: EngineInfo[] }
+	| {
+			t: "registry";
+			workflows: WorkflowInfo[];
+			tools: ToolInfo[];
+			mcp: McpServerInfo[];
+			models: ModelInfo[];
+			engines: EngineInfo[];
+	  }
 	| { t: "pong" };
 
 /** A Tiny (pi) session's user message with attachments; its data is `UserEntryData`. */

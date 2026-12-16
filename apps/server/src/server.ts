@@ -191,6 +191,14 @@ export function startServer(service: AssistantService): Server<SocketData> {
 				return json({ ok: true });
 			},
 		},
+		"/api/mcp/:name/reconnect": {
+			POST: async (_request, _url, [name]) => {
+				const server = service.mcp.get(name ?? "");
+				if (!server) throw new HttpError(404, `No MCP server "${name}" in tiny.yaml`);
+				await server.connect();
+				return json(server.info());
+			},
+		},
 		"/api/search": {
 			GET: async (_request, url) => json(service.db.search((url.searchParams.get("q") ?? "").slice(0, 200))),
 		},
@@ -398,6 +406,7 @@ export function startServer(service: AssistantService): Server<SocketData> {
 			t: "registry",
 			workflows: service.workflows.list(),
 			tools: service.tools(),
+			mcp: service.mcp.list(),
 			models: service.modelList,
 			engines: service.engineList(),
 		};

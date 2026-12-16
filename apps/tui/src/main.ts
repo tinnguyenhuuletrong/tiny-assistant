@@ -31,6 +31,7 @@ import {
 	failureText,
 	formatBytes,
 	isImage,
+	type McpServerInfo,
 	modelsForEngine,
 	type ProjectInfo,
 	pickEngineDefaults,
@@ -718,7 +719,7 @@ async function command(line: string): Promise<void> {
 	switch (name) {
 		case "help":
 			notify(
-				"/new /sessions /project [path] /engine /model /attach /detach /thinking <lvl> /run <wf> [json] /answer /rename /archive /pin /compact /reset /continue /steer /earlier /quit",
+				"/new /sessions /project [path] /engine /model /mcp /attach /detach /thinking <lvl> /run <wf> [json] /answer /rename /archive /pin /compact /reset /continue /steer /earlier /quit",
 			);
 			return;
 		case "new":
@@ -747,6 +748,15 @@ async function command(line: string): Promise<void> {
 				render();
 			});
 			return;
+		case "mcp": {
+			const line = (server: McpServerInfo) =>
+				`${server.name}: ${server.state}, ${server.tools} tools${server.reason ? ` (${server.reason})` : ""}`;
+			if (arg) {
+				const server = await client.reconnectMcpServer(arg);
+				notify(line(server), server.state === "ready" ? "info" : "error");
+			} else notify(client.mcpServers().map(line).join(" · ") || "No MCP servers in assistant/tiny.yaml");
+			return;
+		}
 		case "engine": {
 			const engines = client.engines();
 			const choose = (engine: EngineInfo) => {
@@ -960,6 +970,16 @@ const commands: SlashCommand[] = [
 				.map((engine) => ({ value: engine.id, label: engine.name, description: engine.note })),
 	},
 	{ name: "model", description: "Change model" },
+	{
+		name: "mcp",
+		description: "MCP servers and their state; with a name: reconnect it",
+		argumentHint: "[server]",
+		getArgumentCompletions: (prefix) =>
+			client
+				.mcpServers()
+				.filter((server) => server.name.startsWith(prefix))
+				.map((server) => ({ value: server.name, label: server.name, description: server.state })),
+	},
 	{ name: "thinking", description: "Thinking level", argumentHint: "off|low|medium|high|xhigh" },
 	{
 		name: "run",

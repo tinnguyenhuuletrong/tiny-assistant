@@ -56,6 +56,8 @@ export type Config = {
 	fsRoots: string[];
 	/** MCP servers by name (`mcp.servers`), without the disabled ones. */
 	mcpServers: Record<string, McpServer>;
+	/** Variables that hold secrets: those in `.env`, and tiny's own. Programs tiny starts do not get them by default. */
+	secretNames: string[];
 	/** Optional shared secret (`TINY_TOKEN`). When set, clients must send it (Bearer header or `?token=`). */
 	token: string | undefined;
 	/** Tailscale logins allowed through `tailscale serve` (the `Tailscale-User-Login` header); empty: any tailnet user. */
@@ -180,12 +182,19 @@ function resolveValues(value: unknown, env: Env, path: string, problems: string[
 	);
 }
 
-function mcpServers(entries: Record<string, unknown>, problems: string[]): Record<string, McpServer> {
+/** Tool names carry the server's name and have 64 characters in all. */
+const MAX_SERVER_NAME = 32;
+
+function mcpServers(entries: Record<string, unknown>, folder: string, problems: string[]): Record<string, McpServer> {
 	const servers: Record<string, McpServer> = {};
 	for (const [name, entry] of Object.entries(entries)) {
 		const result = validateMcpServerConfig(name, entry);
 		if (result.kind === "invalid") problems.push(`mcp.servers.${name}: ${result.error}`);
-		else if (result.config.enabled !== false) servers[name] = { ...result.config, kind: result.kind } as McpServer;
+		else if (name.length > MAX_SERVER_NAME)
+			problems.push(`mcp.servers.${name}: a name can have at most ${MAX_SERVER_NAME} characters`);
+		else if (result.config.enabled === false) continue;
+		else if (result.kind === "http") servers[name] = { ...result.config, kind: "http" };
+		else servers[name] = { ...result.config, kind: "stdio", cwd: resolvePath(result.config.cwd ?? ".", folder) };
 	}
 	return servers;
 }
@@ -219,7 +228,7 @@ export function parseConfig(
 		problems.push(`${path || "the file"}: ${error.message}${hint}`);
 	}
 	if (problems.length > 0) throw new ConfigError(source, problems);
-	const servers = mcpServers(file.mcp?.servers ?? {}, problems);
+	const servers = mcpServers(file.mcp?.servers ?? {}, folder, problems);
 	if (problems.length > 0) throw new ConfigError(source, problems);
 
 	const path = (value: string) => resolvePath(value, folder);
@@ -247,6 +256,7 @@ export function parseConfig(
 		},
 		fsRoots: (file.projects?.roots?.length ? file.projects.roots : ["~"]).map(path),
 		mcpServers: servers,
+		secretNames: ["TINY_TOKEN", "TINY_MASTER_KEY"],
 		token: env.TINY_TOKEN || undefined,
 		allowedLogins: file.access?.allowedLogins ?? [],
 		allowedHosts: (file.access?.allowedHosts ?? []).map((host) => host.toLowerCase()),
@@ -268,9 +278,9 @@ export function loadConfig(env: Env = process.env): Config {
 	const folder = assistantFolder(env);
 	if (!existsSync(folder)) throw new ConfigError(folder, ["the assistant folder does not exist"]);
 	const secrets = join(folder, ".env");
-	if (existsSync(secrets)) {
-		for (const [name, value] of Object.entries(parseEnv(readFileSync(secrets, "utf8")))) env[name] ??= value;
-	}
+	const fromFile = existsSync(secrets) ? parseEnv(readFileSync(secrets, "utf8")) : {};
+	for (const [name, value] of Object.entries(fromFile)) env[name] ??= value;
 	const path = join(folder, "tiny.yaml");
-	return parseConfig(existsSync(path) ? readFileSync(path, "utf8") : "", env, folder, path);
+	const config = parseConfig(existsSync(path) ? readFileSync(path, "utf8") : "", env, folder, path);
+	return { ...config, secretNames: [...new Set([...config.secretNames, ...Object.keys(fromFile)])] };
 }

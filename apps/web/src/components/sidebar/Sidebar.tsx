@@ -7,6 +7,7 @@ import {
 	FolderPlus,
 	PanelLeftClose,
 	Pencil,
+	Plug,
 	Plus,
 	Search,
 	SquarePen,
@@ -55,11 +56,14 @@ function NavButton({
 	icon,
 	label,
 	hint,
+	status,
 	onClick,
 }: {
 	icon: ReactNode;
 	label: string;
 	hint?: string;
+	/** Something that needs attention. */
+	status?: string | undefined;
 	onClick: () => void;
 }) {
 	return (
@@ -71,6 +75,7 @@ function NavButton({
 			<span className="flex size-5 items-center justify-center text-muted group-hover:text-fg">{icon}</span>
 			<span className="flex-1">{label}</span>
 			{hint && <span className="hidden text-faint text-xs md:inline">{hint}</span>}
+			{status && <span className="text-warn text-xs">{status}</span>}
 		</button>
 	);
 }
@@ -156,6 +161,8 @@ export function Sidebar({ activeId, onNavigate, onHide, mobile }: Props) {
 	const connection = useConnection();
 	const { isCollapsed, toggle } = useCollapsed();
 	const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+	const mcp = state?.mcp ?? [];
+	const mcpDown = mcp.filter((server) => server.state === "failed" || server.state === "sign-in").length;
 	const [moving, setMoving] = useState<SessionInfo | null>(null);
 
 	const groups = useMemo(() => {
@@ -223,6 +230,14 @@ export function Sidebar({ activeId, onNavigate, onHide, mobile }: Props) {
 				<NavButton icon={<SquarePen className="size-4" />} label="New chat" onClick={() => newChat()} />
 				<NavButton icon={<Search className="size-4" />} label="Search" hint="⌘K" onClick={ui.openSearch} />
 				<NavButton icon={<Workflow className="size-4" />} label="Workflows" onClick={() => ui.openWorkflows()} />
+				{mcp.length > 0 && (
+					<NavButton
+						icon={<Plug className="size-4" />}
+						label="MCP servers"
+						status={mcpDown > 0 ? `${mcpDown} not connected` : undefined}
+						onClick={ui.openMcp}
+					/>
+				)}
 			</nav>
 
 			<div className="scrollbar-thin min-h-0 flex-1 space-y-3 overflow-y-auto px-2 pb-4">

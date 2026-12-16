@@ -22,6 +22,7 @@ import { isImage } from "@tiny/core/media";
 import type { ThinkingLevel } from "@tiny/core/protocol";
 import { INLINE_IMAGE_TYPES, promptWithAttachments } from "../attachments.ts";
 import type { ClaudeTelemetry } from "../config.ts";
+import { claudeCodeEnv } from "../mcp/env.ts";
 import { telemetryEnv } from "../telemetry.ts";
 import {
 	type AssistantMessageData,
@@ -47,6 +48,8 @@ export type ClaudeCodeEngineOptions = {
 	useApiKey: boolean;
 	/** Where Claude Code sends its OpenTelemetry metrics, events, and traces; undefined: nowhere. */
 	otel?: ClaudeTelemetry | undefined;
+	/** Variables of the daemon that Claude Code gets only if it reads them itself (its login, say). */
+	secretNames: readonly string[];
 };
 
 /** Longest tool result text kept in the transcript; Claude Code already bounds what the model sees. */
@@ -94,7 +97,10 @@ async function* runTurn(options: ClaudeCodeEngineOptions, input: TurnInput): Asy
 	if (input.signal.aborted) stop();
 	input.signal.addEventListener("abort", stop, { once: true });
 
-	const env: Record<string, string | undefined> = { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "tiny-assistant" };
+	const env: Record<string, string | undefined> = {
+		...claudeCodeEnv(options.secretNames),
+		CLAUDE_AGENT_SDK_CLIENT_APP: "tiny-assistant",
+	};
 	if (!options.useApiKey) delete env.ANTHROPIC_API_KEY;
 	if (options.otel) {
 		// Each turn is its own `claude` process whose counters start at zero and are often exported once, at exit: a
