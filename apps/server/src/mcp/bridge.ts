@@ -7,11 +7,18 @@ import type { McpSdkServerConfigWithInstance, McpServerStatus } from "@anthropic
 import type { CallToolResult } from "@earendil-works/pi-mcp";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import type { McpToolDetails } from "@tiny/core/protocol";
 import type { McpServer } from "../config.ts";
 import type { McpConnection } from "./connection.ts";
 import { mcpToolPart } from "./naming.ts";
 
-export function createMcpBridge(connection: McpConnection): McpSdkServerConfigWithInstance {
+/** Called before Claude Code gets a tool's result, with the ID of its tool call and what the chat's entry should say. */
+export type OnBridgedResult = (toolCallId: string, details: McpToolDetails) => void;
+
+export function createMcpBridge(
+	connection: McpConnection,
+	onResult: OnBridgedResult = () => {},
+): McpSdkServerConfigWithInstance {
 	const { name, catalog } = connection;
 	const tools = new Map(connection.modelTools().map((tool) => [mcpToolPart(name, tool.name), tool]));
 	const server = new Server(
@@ -34,9 +41,10 @@ export function createMcpBridge(connection: McpConnection): McpSdkServerConfigWi
 		const tool = tools.get(params.name);
 		if (!tool) throw new Error(`No tool "${params.name}"`);
 		try {
-			const { content, structuredContent, isError } = await connection.callTool(tool.name, params.arguments ?? {}, {
-				signal,
-			});
+			const result = await connection.callTool(tool.name, params.arguments ?? {}, { signal });
+			const toolCallId = params._meta?.["claudecode/toolUseId"];
+			if (typeof toolCallId === "string") onResult(toolCallId, await connection.describeResult(tool, result));
+			const { content, structuredContent, isError } = result;
 			return { content, structuredContent, isError } as never;
 		} catch (error) {
 			const text = error instanceof Error ? error.message : String(error);

@@ -5,7 +5,7 @@
 import type { Registry } from "@earendil-works/pi-durable";
 import type { McpServerInfo, ToolInfo } from "@tiny/core/protocol";
 import type { Config } from "../config.ts";
-import type { AppDb } from "../db.ts";
+import { type AppDb, outsideDurableCommit } from "../db.ts";
 import { MCP_TIMING, McpConnection, type McpTiming, serverFingerprint } from "./connection.ts";
 import { mcpToolName } from "./naming.ts";
 import { createMcpExtension } from "./tools.ts";
@@ -39,11 +39,15 @@ export class McpLayer {
 				version: options.version,
 				timing: { ...MCP_TIMING, ...options.timing },
 				remembered: this.#db.mcpCatalog(name, fingerprint),
+				saveView: async (view) => {
+					await outsideDurableCommit();
+					this.#db.insertMcpView(view);
+				},
 				onChange: (change) => {
 					this.#log(connection);
 					if (change === "catalog") {
 						this.#registry.install(createMcpExtension(connection));
-						this.#remember(connection, fingerprint);
+						void this.#remember(connection, fingerprint);
 					}
 					this.#onChange();
 				},
@@ -93,10 +97,8 @@ export class McpLayer {
 		console.log(`[mcp] ${line}`);
 	}
 
-	/** After a macrotask, when no pi-durable transaction can be open on this thread (see `outsideDurableCommit`). */
-	#remember(connection: McpConnection, fingerprint: string): void {
-		setImmediate(() => {
-			if (!this.#closed) this.#db.rememberMcpServer(connection.name, fingerprint, connection.catalog);
-		});
+	async #remember(connection: McpConnection, fingerprint: string): Promise<void> {
+		await outsideDurableCommit();
+		if (!this.#closed) this.#db.rememberMcpServer(connection.name, fingerprint, connection.catalog);
 	}
 }

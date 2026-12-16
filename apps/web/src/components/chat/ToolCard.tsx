@@ -16,6 +16,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/format.ts";
 import { CopyButton } from "../ui/CopyButton.tsx";
 import { Spinner } from "../ui/Spinner.tsx";
+import { McpView, viewOf } from "./McpView.tsx";
 
 const str = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
@@ -193,6 +194,7 @@ function lastLine(text: string): string {
 export function ToolCard({ tool }: { tool: ToolState }) {
 	const [open, setOpen] = useState(false);
 	const summary = toolSummary(tool);
+	const view = viewOf(tool);
 	const running = tool.status === "running" || tool.status === "pending";
 	const tail = running && !open && tool.output ? lastLine(tool.output) : "";
 	return (
@@ -218,6 +220,7 @@ export function ToolCard({ tool }: { tool: ToolState }) {
 				<ChevronRight className={cn("size-4 shrink-0 text-faint transition-transform", open && "rotate-90")} />
 			</button>
 			{tail && <div className="truncate border-border border-t px-3 py-1 font-mono text-[11px] text-faint">{tail}</div>}
+			{view && <McpView id={view} tool={tool} />}
 			{open && (
 				<div className="border-border border-t bg-code/60">
 					<ToolBody tool={tool} />

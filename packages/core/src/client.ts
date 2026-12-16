@@ -11,6 +11,7 @@ import type {
 	DirListing,
 	EngineInfo,
 	McpServerInfo,
+	McpViewData,
 	ModelInfo,
 	ProjectInfo,
 	RunStat,
@@ -412,6 +413,11 @@ export class AssistantClient {
 	/** Answer a question a workflow asked; the run continues with it. */
 	answerWorkflow(input: { sessionId: number; runId: number; key: string; value: string }): Promise<void> {
 		return this.#post(`/api/workflows/${input.runId}/answer`, input);
+	}
+
+	/** A tool result with the page that draws it (`McpToolDetails.mcp.view`). */
+	mcpView(id: string): Promise<McpViewData> {
+		return this.#get(`/api/mcp/views/${encodeURIComponent(id)}`);
 	}
 
 	/** Connect an MCP server now instead of at its next retry; returns how that went. */
