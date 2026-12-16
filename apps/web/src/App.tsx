@@ -20,10 +20,7 @@ import { toast } from "./lib/toast.ts";
 import { type UiActions, UiContext, type WorkflowDialogOptions } from "./lib/ui.ts";
 
 type DialogState =
-	| { kind: "search" }
-	| { kind: "workflow"; options: WorkflowDialogOptions }
-	| { kind: "addProject" }
-	| null;
+	{ kind: "search" } | { kind: "workflow"; options: WorkflowDialogOptions } | { kind: "addProject" } | null;
 
 type BootError = { message: string; unauthorized: boolean };
 
