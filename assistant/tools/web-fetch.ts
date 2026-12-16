@@ -1,4 +1,4 @@
-import { defineTool, num, obj, opt, str } from "@tiny/core/define";
+import { defineTool, num, obj, opt, str } from "tiny-assistant/define";
 
 /** Fetch a URL and return its text (HTML is reduced to readable text). */
 export default defineTool({

@@ -1,4 +1,4 @@
-import { defineWorkflow, obj, opt, str } from "@tiny/core/define";
+import { defineWorkflow, obj, opt, str } from "tiny-assistant/define";
 
 /** A minimal multi-step workflow: gather facts with steps, then let the agent write the brief. */
 export default defineWorkflow({

@@ -15,6 +15,7 @@
 		"skipLibCheck": true,
 		"noEmit": true,
 		"resolveJsonModule": true,
-		"customConditions": ["source"]
+		"customConditions": ["source"],
+		"paths": { "tiny-assistant/define": ["./packages/core/src/define.ts"] }
 	}
 }

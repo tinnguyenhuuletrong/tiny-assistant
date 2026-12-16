@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defineWorkflow, num, obj, opt, str } from "@tiny/core/define";
+import { defineWorkflow, num, obj, opt, str } from "tiny-assistant/define";
 
 /**
  * Human in the loop, without a model: reserve budget, ask a person to approve, then pay. The run waits for the answer

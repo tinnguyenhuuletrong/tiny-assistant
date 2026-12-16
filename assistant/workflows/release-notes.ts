@@ -1,6 +1,6 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { defineWorkflow, int, obj, opt, shellQuote, str } from "@tiny/core/define";
+import { defineWorkflow, int, obj, opt, shellQuote, str } from "tiny-assistant/define";
 
 /**
  * A review loop with a person in it: the agent drafts release notes from the git history, then asks you to publish,

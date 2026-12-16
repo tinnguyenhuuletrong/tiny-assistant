@@ -1,4 +1,4 @@
-import { bool, defineWorkflow, obj, opt, shellQuote, str } from "@tiny/core/define";
+import { bool, defineWorkflow, obj, opt, shellQuote, str } from "tiny-assistant/define";
 
 /**
  * Let the agent change the project on a throwaway git branch, then run the tests. If the tests fail (or you press

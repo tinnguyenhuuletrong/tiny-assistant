@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { arr, defineWorkflow, num, obj, opt, str } from "@tiny/core/define";
+import { arr, defineWorkflow, num, obj, opt, str } from "tiny-assistant/define";
 
 /**
  * A saga, after the checkout example in "pi-durable" (earendil.com/posts/pi-durable): split a payment across cards.

@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { AssistantService } from "../src/service.ts";
 import { type Fixture, fixture, until } from "./helpers.ts";
 
-// The bundled example workflows, run for real: they import @tiny/core, so they are copied into a folder inside the
-// workspace (where the package resolves) rather than the temp dir.
-const assistantDir = join(import.meta.dir, `.assistant-${process.pid}`);
+// The bundled example workflows, run for real from an assistant folder outside the repo, without node_modules: the
+// daemon provides `tiny-assistant/define`.
 let fx: Fixture;
 let service: AssistantService | undefined;
 
@@ -15,16 +14,13 @@ afterEach(async () => {
 	await service?.close();
 	service = undefined;
 	fx?.cleanup();
-	rmSync(assistantDir, { recursive: true, force: true });
 });
 
 function useExample(name: string) {
-	mkdirSync(join(assistantDir, "workflows"), { recursive: true });
 	cpSync(
 		join(import.meta.dir, "../../../assistant/workflows", `${name}.ts`),
-		join(assistantDir, "workflows", `${name}.ts`),
+		join(fx.config.assistantDir, "workflows", `${name}.ts`),
 	);
-	fx.config.assistantDir = assistantDir;
 }
 
 const git = (cwd: string, ...args: string[]) => {
@@ -42,6 +38,27 @@ async function finished(sessionId: number) {
 		20_000,
 	);
 }
+
+test("every bundled tool and workflow loads from a folder outside the repo", async () => {
+	fx = fixture();
+	for (const folder of ["tools", "workflows"])
+		cpSync(join(import.meta.dir, "../../../assistant", folder), join(fx.config.assistantDir, folder), {
+			recursive: true,
+		});
+	service = await fx.open();
+	const state = service.state();
+	expect(state.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["now", "web_fetch"]));
+	expect(service.workflows.list().map((workflow) => workflow.name)).toEqual(
+		expect.arrayContaining([
+			"checkout",
+			"daily-brief",
+			"expense-approval",
+			"release-notes",
+			"repo-review",
+			"safe-change",
+		]),
+	);
+});
 
 describe("safe-change", () => {
 	function repo(): string {

@@ -15,24 +15,24 @@ charts from Claude Code's subagents or claude.ai connectors.
 
 ## 2. Decisions
 
-| # | Question | Decision |
-| --- | --- | --- |
-| 1 | The same server is also set up in Claude Code | Detect it and **warn in the UI**. The user removes the extra copy. We block nothing |
-| 2 | Code that talks to the chart's iframe | **Write our own** small version now. Look at the official package later (section 10) |
-| 3 | Order | Charts first, tested **without login**; then OAuth; then the same charts with login |
-| 4 | npm package or binary | Decide **after** this work |
-| 5 | Where logins are kept | Encrypted in SQLite if `TINY_MASTER_KEY` is set; otherwise in memory |
-| 6 | Where servers are configured | `mcp.servers` in `assistant/tiny.yaml`; all chats get them |
-| 7 | A second port for charts | Yes, the standard requires it |
+| #   | Question                                      | Decision                                                                             |
+| --- | --------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 1   | The same server is also set up in Claude Code | Detect it and **warn in the UI**. The user removes the extra copy. We block nothing  |
+| 2   | Code that talks to the chart's iframe         | **Write our own** small version now. Look at the official package later (section 10) |
+| 3   | Order                                         | Charts first, tested **without login**; then OAuth; then the same charts with login  |
+| 4   | npm package or binary                         | Decide **after** this work                                                           |
+| 5   | Where logins are kept                         | Encrypted in SQLite if `TINY_MASTER_KEY` is set; otherwise in memory                 |
+| 6   | Where servers are configured                  | `mcp.servers` in `assistant/tiny.yaml`; all chats get them                           |
+| 7   | A second port for charts                      | Yes, the standard requires it                                                        |
 
 ## 3. The two chat modes
 
-| | Tiny chat | Claude Code chat |
-| --- | --- | --- |
-| Who runs the turn and the tools | tiny (pi-durable) | Claude Code, through the Agent SDK |
-| How it reaches Claude | `claude -p`, only for the model's answer | the `claude` program runs everything |
-| MCP today | none | Claude Code's own, text only |
-| MCP after this | our MCP layer | our MCP layer, next to Claude Code's own servers |
+|                                 | Tiny chat                                | Claude Code chat                                 |
+| ------------------------------- | ---------------------------------------- | ------------------------------------------------ |
+| Who runs the turn and the tools | tiny (pi-durable)                        | Claude Code, through the Agent SDK               |
+| How it reaches Claude           | `claude -p`, only for the model's answer | the `claude` program runs everything             |
+| MCP today                       | none                                     | Claude Code's own, text only                     |
+| MCP after this                  | our MCP layer                            | our MCP layer, next to Claude Code's own servers |
 
 ```text
   Browser                                assistant/tiny.yaml
@@ -130,10 +130,10 @@ Known limit: charts of different servers share the sandbox's browser storage.
 
 ### Where logins are kept
 
-| `TINY_MASTER_KEY` in `assistant/.env` | Logins |
-| --- | --- |
-| set (`openssl rand -base64 32`) | encrypted (AES-256-GCM, tied to the server's URL) in `assistant.sqlite`; kept after a restart |
-| not set | in memory; sign in again after a restart |
+| `TINY_MASTER_KEY` in `assistant/.env` | Logins                                                                                        |
+| ------------------------------------- | --------------------------------------------------------------------------------------------- |
+| set (`openssl rand -base64 32`)       | encrypted (AES-256-GCM, tied to the server's URL) in `assistant.sqlite`; kept after a restart |
+| not set                               | in memory; sign in again after a restart                                                      |
 
 A key in the wrong format stops the start. A lost or changed key means signing in again; chats are not affected.
 
@@ -144,14 +144,14 @@ and can open `assistant/.env`. Give accounts the smallest scope (tiny-eye: `quer
 
 Small scripts, 2026-12-16, Claude Code 2.1.348, tiny-eye 0.1.0-beta.2.
 
-| Claim | Result |
-| --- | --- |
-| The new dependencies open the old database | yes, 11 of 11 sessions, on a copy |
-| tiny-eye sends the chart's page and data | yes |
-| Claude Code uses our in-process server; calls carry the tool call id; the chart data arrives whole | yes |
-| Claude Code reports every server it loaded, with its scope and tools | yes |
-| Sign-in to tiny-eye with `pi-mcp`: register, sign in, call, refresh, read the page | yes |
-| One binary with an `assistant` folder that has no `node_modules`: tools, workflows, hot reload, both chat modes | yes, 94 MB |
+| Claim                                                                                                           | Result                            |
+| --------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| The new dependencies open the old database                                                                      | yes, 11 of 11 sessions, on a copy |
+| tiny-eye sends the chart's page and data                                                                        | yes                               |
+| Claude Code uses our in-process server; calls carry the tool call id; the chart data arrives whole              | yes                               |
+| Claude Code reports every server it loaded, with its scope and tools                                            | yes                               |
+| Sign-in to tiny-eye with `pi-mcp`: register, sign in, call, refresh, read the page                              | yes                               |
+| One binary with an `assistant` folder that has no `node_modules`: tools, workflows, hot reload, both chat modes | yes, 94 MB                        |
 
 **Not tested:** the sandbox and the iframe, the second port over Tailscale, keeping `.env` names away from agents'
 commands, attached images in the binary, Linux, and Windows.
@@ -160,29 +160,29 @@ commands, attached images in the binary, Linux, and Windows.
 
 Each step ends with `make check` green and something you can try. Tests use a small fake MCP server and no real model.
 
-| # | Step | Done when |
-| --- | --- | --- |
-| 0 | Commit the dependencies, then the config | two commits |
-| 1 | Tools import `tiny-assistant/define`, given by the program (today `@tiny/core/define`) | the examples load from a folder outside the repo without `node_modules` |
-| 2 | MCP layer: connect, reconnect, remembered tools, states in the API, safe environment | stopping tiny-eye shows `failed`, starting it recovers |
-| 3 | Tiny chats use it | a Tiny chat answers from tiny-eye, also right after a restart |
-| 4 | Claude Code chats use it, with the duplicate warning | the same question works; a second copy shows the warning |
-| 5 | Charts, shown only | a tiny-eye chart shows in both modes, and again after a reload |
-| 6 | Charts can call tools | the time range works; `save_panel` asks first |
-| 7 | OAuth and `TINY_MASTER_KEY` | sign in from the Mac and from the phone; still signed in after a restart with the key |
-| 8 | The same charts, with login | steps 5 and 6 pass against tiny-eye with an account |
+| #   | Step                                                                                   | Done when                                                                             |
+| --- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| 0   | Commit the dependencies, then the config                                               | two commits                                                                           |
+| 1   | Tools import `tiny-assistant/define`, given by the program (today `@tiny/core/define`) | the examples load from a folder outside the repo without `node_modules`               |
+| 2   | MCP layer: connect, reconnect, remembered tools, states in the API, safe environment   | stopping tiny-eye shows `failed`, starting it recovers                                |
+| 3   | Tiny chats use it                                                                      | a Tiny chat answers from tiny-eye, also right after a restart                         |
+| 4   | Claude Code chats use it, with the duplicate warning                                   | the same question works; a second copy shows the warning                              |
+| 5   | Charts, shown only                                                                     | a tiny-eye chart shows in both modes, and again after a reload                        |
+| 6   | Charts can call tools                                                                  | the time range works; `save_panel` asks first                                         |
+| 7   | OAuth and `TINY_MASTER_KEY`                                                            | sign in from the Mac and from the phone; still signed in after a restart with the key |
+| 8   | The same charts, with login                                                            | steps 5 and 6 pass against tiny-eye with an account                                   |
 
 In the tiny-eye repo: read-only marks on its tools (before step 6), and its machine example moves to `tiny.yaml`.
 
 ## 9. Risks
 
-| Risk | What we do |
-| --- | --- |
-| The sandbox is the untested part | step 5 does it alone, before anything depends on it |
-| MCP Apps is young and may change | one module on each side, one pinned version |
-| Our layer fails | each server fails alone; Claude Code's own servers are untouched |
-| The chart's page is someone else's code | sandbox, no network by default, limited tool calls |
-| A server's text tries to steer the model | same as any tool today; not solved here |
+| Risk                                     | What we do                                                       |
+| ---------------------------------------- | ---------------------------------------------------------------- |
+| The sandbox is the untested part         | step 5 does it alone, before anything depends on it              |
+| MCP Apps is young and may change         | one module on each side, one pinned version                      |
+| Our layer fails                          | each server fails alone; Claude Code's own servers are untouched |
+| The chart's page is someone else's code  | sandbox, no network by default, limited tool calls               |
+| A server's text tries to steer the model | same as any tool today; not solved here                          |
 
 ## 10. Later
 

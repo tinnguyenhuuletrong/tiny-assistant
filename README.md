@@ -106,12 +106,8 @@ out of git) are read at start, so restart the daemon after changing them. A mist
 are refused with their new place.
 
 To keep the folder somewhere else, such as a git repo of its own, start the daemon with
-`TINY_ASSISTANT_DIR=~/my-assistant`. tiny is not on npm yet, so link `@tiny/core` there for your tools and workflows to
-import:
-
-```sh
-mkdir -p ~/my-assistant/node_modules/@tiny && ln -s "$PWD/packages/core" ~/my-assistant/node_modules/@tiny/core
-```
+`TINY_ASSISTANT_DIR=~/my-assistant`. Your tools and workflows import `tiny-assistant/define`, which the daemon provides:
+the folder needs no `node_modules`, unless your own code uses npm packages (`bun add` them there).
 
 ## Engines
 
@@ -219,7 +215,7 @@ gets the result:
 
 ```ts
 // assistant/tools/now.ts
-import { defineTool, obj, opt, str } from "@tiny/core/define";
+import { defineTool, obj, opt, str } from "tiny-assistant/define";
 
 export default defineTool({
 	name: "now",
@@ -243,7 +239,7 @@ interrupted by a crash or restart resumes after its last finished step:
 
 ```ts
 // assistant/workflows/repo-review.ts
-import { defineWorkflow, obj, opt, str } from "@tiny/core/define";
+import { defineWorkflow, obj, opt, str } from "tiny-assistant/define";
 
 export default defineWorkflow({
 	name: "repo-review",
@@ -298,7 +294,7 @@ await ctx.step("place order", () => placeOrder());
 - To find what to undo, the rollback replays `run()` with the stored step results, so keep `run()` deterministic
   (branch on step results, not on the clock).
 - `ctx.exec(command, { undo: "shell command" })` is the same for shell steps; `check: true` fails the step when the
-  command exits non-zero. Build commands from input with `shellQuote()` (from `@tiny/core/define`): text inside
+  command exits non-zero. Build commands from input with `shellQuote()` (from `tiny-assistant/define`): text inside
   double quotes still runs `$(...)` and backticks.
   [`safe-change`](assistant/workflows/safe-change.ts) uses all of this: the agent changes your project on a throwaway
   git branch, and if your tests fail the branch and everything the attempt created are removed.
