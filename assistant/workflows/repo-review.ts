@@ -1,4 +1,4 @@
-import { defineWorkflow, obj, opt, str } from "@tiny/core/define";
+import { defineWorkflow, obj, opt, str } from "tiny-assistant/define";
 
 /**
  * Review the uncommitted changes of the session's project. Each step is checkpointed: if the daemon restarts midway,

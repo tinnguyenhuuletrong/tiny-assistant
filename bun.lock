@@ -66,9 +66,6 @@
     "assistant": {
       "name": "@tiny/assistant",
       "version": "0.1.0",
-      "dependencies": {
-        "@tiny/core": "workspace:*",
-      },
     },
     "packages/core": {
       "name": "@tiny/core",

@@ -1,4 +1,4 @@
-import { defineTool, obj, opt, str } from "@tiny/core/define";
+import { defineTool, obj, opt, str } from "tiny-assistant/define";
 
 /** A tiny example tool: the current date and time in any timezone. */
 export const now = defineTool({

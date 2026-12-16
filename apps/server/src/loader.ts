@@ -14,6 +14,7 @@ import { defineExtension, type Extension, type Registry } from "@earendil-works/
 import { isWorkflow } from "@tiny/core/define";
 import type { ToolInfo } from "@tiny/core/protocol";
 import type { WorkflowCatalog } from "./workflows.ts";
+import "./define-module.ts";
 
 type AnyTool = { name: string; description: string; execute: unknown; parameters: unknown };
 

@@ -1,7 +1,7 @@
 /**
  * The authoring API for code-driven tools and workflows. Files under `assistant/tools/` and `assistant/workflows/`
- * import from `@tiny/core/define`; the daemon discovers them, installs them into the pi-durable registry, and reloads
- * them when they change.
+ * import it as `tiny-assistant/define`, which the daemon provides (`define-module.ts` in apps/server); the daemon
+ * discovers them, installs them into the pi-durable registry, and reloads them when they change.
  *
  * Tools are plain pi-durable tools (`defineTool`), so they get durable execution, streaming output, and replay rules
  * for free. Workflows are durable tasks: every `step()` result is checkpointed, so a workflow interrupted by a crash or

@@ -7,4 +7,3 @@ dist
 /assistant/tiny.yaml
 .DS_Store
 .tmp
-.assistant-*
