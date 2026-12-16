@@ -529,13 +529,23 @@ client.subscribe(render);
 client.onError((message) => notify(message, "error"));
 
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-function notify(text: string, level: "info" | "error" = "info"): void {
+/** Open a web page in the browser of this computer; false when there is none to start (over SSH, say). */
+function openInBrowser(url: string): boolean {
+	try {
+		Bun.spawn([process.platform === "darwin" ? "open" : "xdg-open", url], { stdout: "ignore", stderr: "ignore" });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function notify(text: string, level: "info" | "error" = "info", ms = 4000): void {
 	ui.notice = { text, level };
 	clearTimeout(noticeTimer);
 	noticeTimer = setTimeout(() => {
 		ui.notice = null;
 		render();
-	}, 4000);
+	}, ms);
 	render();
 }
 
@@ -751,7 +761,15 @@ async function command(line: string): Promise<void> {
 		case "mcp": {
 			const line = (server: McpServerInfo) =>
 				`${server.name}: ${server.state}, ${server.tools} tools${server.reason ? ` (${server.reason})` : ""}`;
-			if (arg) {
+			if (/^https?:/.test(arg)) notify(line(await client.finishMcpSignIn(arg)));
+			else if (client.mcpServers().find((server) => server.name === arg)?.state === "sign-in") {
+				const { url } = await client.signInToMcpServer(arg);
+				if (url) {
+					const where = openInBrowser(url) ? "in the page that opened" : "in a browser";
+					const text = `Sign in to ${arg} ${where}: ${url}\nIf it ends on a page that does not load: /mcp <its address>`;
+					notify(text, "info", 5 * 60_000);
+				} else notify(`Signed in to ${arg}`);
+			} else if (arg) {
 				const server = await client.reconnectMcpServer(arg);
 				notify(line(server), server.state === "ready" ? "info" : "error");
 			} else notify(client.mcpServers().map(line).join(" · ") || "No MCP servers in assistant/tiny.yaml");
@@ -972,7 +990,7 @@ const commands: SlashCommand[] = [
 	{ name: "model", description: "Change model" },
 	{
 		name: "mcp",
-		description: "MCP servers and their state; with a name: reconnect it",
+		description: "MCP servers and their state; with a name: reconnect or sign in",
 		argumentHint: "[server]",
 		getArgumentCompletions: (prefix) =>
 			client

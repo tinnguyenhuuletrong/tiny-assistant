@@ -156,7 +156,12 @@ export type McpServerInfo = {
 	/** Why it failed. */
 	reason?: string;
 	tools: number;
+	/** There is a login for it: kept (encrypted), or forgotten when the daemon stops (no `TINY_MASTER_KEY`). */
+	signedIn?: "kept" | "until-restart";
 };
+
+/** The login page to open in the browser; null: the stored login still works. */
+export type McpSignInStart = { url: string | null };
 
 /** `details` of an MCP tool's result. `view` names the stored result when the tool has a view (a chart) for it. */
 export type McpToolDetails = { mcp: { server: string; tool: string; view?: string } };

@@ -11,9 +11,11 @@
  * - Identity: behind `tailscale serve`, requests carry `Tailscale-User-Login`. It is trusted only on connections from
  *   loopback (where `tailscale serve` connects from); `access.allowedLogins` restricts it.
  * - Token: with `TINY_TOKEN` set, every request must carry it (Bearer header, `?token=`, or the `tiny_token` cookie),
- *   except an allowed Tailscale login.
+ *   except an allowed Tailscale login, and the page a browser returns to from the login of an MCP server: coming from
+ *   another site, it does not send the cookie. That page needs the one-time `state` of a sign-in instead.
  */
 import type { Config } from "./config.ts";
+import { MCP_CALLBACK_PATH } from "./mcp/sign-in.ts";
 
 function ipv4ToInt(ip: string): number | undefined {
 	const parts = ip.split(".").map(Number);
@@ -113,7 +115,8 @@ export function authorize(config: Config, request: Request, address: string | un
 	if (login && config.allowedLogins.length > 0 && !config.allowedLogins.includes(login)) {
 		return { ok: false, status: 403, reason: `Tailscale user ${login} is not allowed` };
 	}
-	if (config.token) {
+	const returning = request.method === "GET" && new URL(request.url).pathname === MCP_CALLBACK_PATH;
+	if (config.token && !returning) {
 		const loginAllowed = login !== undefined && config.allowedLogins.includes(login);
 		if (!loginAllowed && tokenOf(request) !== config.token) {
 			return { ok: false, status: 401, reason: "Missing or wrong token" };

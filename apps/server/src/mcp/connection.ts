@@ -19,9 +19,17 @@ import {
 	StreamableHttpTransport,
 	type Tool,
 } from "@earendil-works/pi-mcp";
+import {
+	createMcpAuthProvider,
+	type McpAuthProvider,
+	McpOAuthAuthorizationRequiredError,
+	type McpOAuthClientOptions,
+	type OAuthChallenge,
+} from "@earendil-works/pi-mcp/oauth";
 import type { McpServerInfo, McpServerState, McpToolDetails } from "@tiny/core/protocol";
 import type { McpServer } from "../config.ts";
 import { mcpServerEnv } from "./env.ts";
+import type { McpLogin, McpLogins } from "./logins.ts";
 import { isModelTool } from "./tools.ts";
 import { MAX_VIEW_BYTES, type StoredView, UI_CAPABILITY, type ViewPage, viewPage, viewUri } from "./views.ts";
 
@@ -45,6 +53,7 @@ export type McpConnectionOptions = {
 	timing: McpTiming;
 	remembered: McpCatalog | undefined;
 	saveView: (view: StoredView) => Promise<void>;
+	logins: McpLogins;
 	/** The state or the catalog changed. */
 	onChange: (change: "state" | "catalog") => void;
 };
@@ -62,7 +71,17 @@ function addressOf(server: McpServer): string {
 	return `${url.origin}${url.pathname}`;
 }
 
+/** Whether the user has to sign in before the server answers. */
+const needsSignIn = (error: unknown) =>
+	error instanceof McpAuthRequiredError || error instanceof McpOAuthAuthorizationRequiredError;
+
 export class McpConnection {
+	/** How to sign in; absent for local programs and servers whose login is a header in tiny.yaml. */
+	readonly oauth: McpOAuthClientOptions | undefined;
+	/** What the server last said about the login it wants. */
+	challenge: OAuthChallenge | undefined;
+	readonly #login: McpLogin | undefined;
+	readonly #auth: McpAuthProvider | undefined;
 	readonly #options: McpConnectionOptions;
 	#catalog: McpCatalog;
 	readonly #pages = new Map<string, ViewPage>();
@@ -82,6 +101,28 @@ export class McpConnection {
 	) {
 		this.#options = options;
 		this.#catalog = options.remembered ?? { tools: [], instructions: undefined };
+		if (server.kind !== "http" || new Headers(server.headers).has("authorization")) return;
+		const { authServerMetadataUrl, ...settings } = server.oauth ?? {};
+		const login = options.logins.of(server.url);
+		const oauth: McpOAuthClientOptions = {
+			serverUrl: server.url,
+			store: login,
+			clientName: "tiny-assistant",
+			settings: {
+				...settings,
+				...(authServerMetadataUrl ? { authServerMetadataUrl: new URL(authServerMetadataUrl) } : {}),
+			},
+		};
+		this.oauth = oauth;
+		this.#login = login;
+		this.#auth = createMcpAuthProvider({
+			...oauth,
+			settings: () => oauth.settings,
+			onChallenge: (challenge) => {
+				// A call that needs more rights than the login has is that call's problem, not the connection's.
+				if (challenge.error !== "insufficient_scope") this.challenge = challenge;
+			},
+		});
 	}
 
 	get catalog(): McpCatalog {
@@ -102,7 +143,14 @@ export class McpConnection {
 			tools: this.modelTools().length,
 			...(this.server.description ? { description: this.server.description } : {}),
 			...(this.#reason ? { reason: this.#reason } : {}),
+			...(this.#login?.signedIn ? { signedIn: this.#login.signedIn } : {}),
 		};
+	}
+
+	/** Forget the login, and connect without it. */
+	async signOut(): Promise<void> {
+		await this.#login?.forget();
+		await this.connect();
 	}
 
 	/** Connect now: at start, or when the user asks for it. */
@@ -123,6 +171,8 @@ export class McpConnection {
 		const client = this.#client;
 		this.#drop();
 		await client?.close().catch(() => {});
+		// A refresh under way has used up the old token: wait until the new one is saved.
+		await this.#auth?.settled();
 	}
 
 	/**
@@ -164,6 +214,15 @@ export class McpConnection {
 			if (error instanceof McpSessionExpiredError) {
 				this.#lost(client, error);
 				return send(await this.#ready(signal));
+			}
+			if (
+				error instanceof McpOAuthAuthorizationRequiredError &&
+				this.#login?.signedIn &&
+				(await this.#answers(client))
+			) {
+				throw new Error(
+					`The login for "${this.name}" does not allow this. Its rights are \`oauth.scope\` in tiny.yaml; sign out and in again after a change.`,
+				);
 			}
 			// The server answered, or the caller gave up: the connection is fine. Otherwise find out.
 			if (!(error instanceof McpError || error instanceof McpAbortError || error instanceof McpTimeoutError)) {
@@ -230,14 +289,18 @@ export class McpConnection {
 		} catch (error) {
 			const stderr = stderrOf(transport);
 			await client.close().catch(() => {});
-			this.#lost(client, stderr && !(error instanceof McpAuthRequiredError) ? new Error(stderr) : error);
+			this.#lost(client, stderr ? new Error(stderr) : error);
 		}
 	}
 
 	#transport(): McpTransport {
 		const { server } = this;
 		if (server.kind === "http") {
-			return new StreamableHttpTransport({ url: server.url, ...(server.headers ? { headers: server.headers } : {}) });
+			return new StreamableHttpTransport({
+				url: server.url,
+				...(server.headers ? { headers: server.headers } : {}),
+				...(this.#auth ? { authProvider: this.#auth } : {}),
+			});
 		}
 		return new StdioTransport({
 			command: server.command,
@@ -253,24 +316,34 @@ export class McpConnection {
 		if (this.#client !== client || this.#closed) return;
 		this.#drop();
 		void client.close().catch(() => {});
-		if (error instanceof McpAuthRequiredError) {
+		if (needsSignIn(error) && this.oauth) {
 			this.#setState("sign-in");
 			return;
 		}
 		const { retryMs, retryMaxMs } = this.#options.timing;
 		const delay = Math.min(retryMaxMs, retryMs * 2 ** this.#failures++);
 		this.#retryTimer = setTimeout(() => void this.#try(), delay);
-		this.#setState("failed", describe(error));
+		const refused = needsSignIn(error) ? "it refused the Authorization header of tiny.yaml" : undefined;
+		this.#setState("failed", refused ?? describe(error));
 	}
 
 	async #check(client: McpClient): Promise<void> {
-		if (this.#client !== client) return;
+		await this.#answers(client);
+	}
+
+	/** Ask the server whether it is still there; without an answer the connection is lost. */
+	async #answers(client: McpClient): Promise<boolean> {
+		if (this.#client !== client) return false;
 		try {
 			await client.ping({ timeoutMs: this.#options.timing.connectMs });
 		} catch (error) {
 			// An error the server sent is an answer.
-			if (!(error instanceof McpError)) this.#lost(client, error);
+			if (!(error instanceof McpError)) {
+				this.#lost(client, error);
+				return false;
+			}
 		}
+		return true;
 	}
 
 	async #relist(client: McpClient): Promise<void> {

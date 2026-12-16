@@ -13,7 +13,7 @@ server:
   host: 127.0.0.1
   port: 7777
   sandboxPort: 7778 # charts of MCP servers run on a port of their own; default: port + 1
-
+  # publicUrl: https://my-mac.my-tailnet.ts.net # sign in to MCP servers from other devices too (make tailscale-serve)
 # Who may connect. For a shared secret, set TINY_TOKEN in .env.
 access:
   allowedLogins: [] # Tailscale identities let through `tailscale serve`; empty: anyone on your tailnet
@@ -52,6 +52,7 @@ projects:
 #     tiny-eye:
 #       url: http://127.0.0.1:7070/mcp
 #       viewTools: [run_tqs] # its charts may call these without asking, besides its read-only tools
+#       oauth: { scope: query } # what a sign-in may do, for a server that wants one; default: all it offers
 #     with-a-token:
 #       url: https://example.com/mcp
 #       headers: { Authorization: "Bearer ${EXAMPLE_TOKEN}" }

@@ -94,7 +94,7 @@ session asks you something, the TUI rings, the footer shows `? N questions waiti
 ```text
 assistant/
   tiny.yaml     settings (copy tiny.example.yaml, which lists every default)
-  .env          secrets: TINY_TOKEN, model provider keys, anything tiny.yaml uses as ${NAME}
+  .env          secrets: TINY_TOKEN, TINY_MASTER_KEY, model provider keys, anything tiny.yaml uses as ${NAME}
   SYSTEM.md     extra instructions for every chat
   tools/        your tools
   workflows/    your workflows
@@ -238,6 +238,12 @@ web app's sidebar and `/mcp` in the TUI show how each is doing. Tools are named 
   default: port + 1) and cannot reach tiny, your cookies, or the network, except hosts the server declares.
   `make tailscale-serve` serves that port too. A chart may call its own server's tools, for another time range, say:
   tools marked read-only and those in the server's `viewTools` run directly, any other asks you first.
+- **Sign-in.** A server that wants a login (OAuth) shows "Needs a sign-in" with a button in the web app; in the TUI, use
+  `/mcp <server>`. Set `TINY_MASTER_KEY` in `assistant/.env` (`openssl rand -base64 32`) to keep logins, encrypted, in the
+  database; without it you sign in again after each restart. The login page sends your browser back to the daemon at
+  `http://127.0.0.1:<port>`; to sign in from a phone as well, set `server.publicUrl` to your `https://….ts.net` address.
+  `oauth: { scope: … }` in the server's entry limits what the login may do; without it, tiny asks for all the server
+  offers.
 - **After a restart**, a Tiny chat that was cut off in a tool call goes on: the tools are remembered, and calls wait for the
   connection. Only tools the server marks as read-only run again.
 
@@ -417,6 +423,8 @@ on screen is committed state, so the web app and the TUI can't disagree.
 - `app_runs`: one row per run: model, tokens, cache hits, cost, duration, tool calls, turns
 - `app_tool_calls`: every tool call, with errors
 - `app_uploads`: attached files (the bytes are in `~/.tiny-assistant/uploads/<id>/`)
+- `app_mcp_servers`, `app_mcp_views`, `app_mcp_logins`: what each MCP server last offered, the results shown as charts, and
+  logins (encrypted, only with `TINY_MASTER_KEY`)
 - `app_messages_fts`: FTS5 index of user and assistant text
 
 ```sh

@@ -4,10 +4,18 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { isViewable } from "@tiny/core/media";
-import type { ClientMessage, DirListing, McpViewCall, McpViewData, ServerMessage } from "@tiny/core/protocol";
+import type {
+	ClientMessage,
+	DirListing,
+	McpSignInStart,
+	McpViewCall,
+	McpViewData,
+	ServerMessage,
+} from "@tiny/core/protocol";
 import type { Server, ServerWebSocket } from "bun";
 import { authorize } from "./auth.ts";
 import { startSandbox } from "./mcp/sandbox.ts";
+import { callbackPage, MCP_CALLBACK_PATH } from "./mcp/sign-in.ts";
 import { viewMayCall } from "./mcp/views.ts";
 import { type AssistantService, HttpError } from "./service.ts";
 
@@ -68,6 +76,15 @@ function listDir(service: AssistantService, requested: string | null): DirListin
 export function startServer(service: AssistantService): Server<SocketData> {
 	const config = service.config;
 	const webDir = config.webDir && existsSync(join(config.webDir, "index.html")) ? config.webDir : undefined;
+
+	/** Where logins of MCP servers return to. One address for all: a login is bound to the one it was made with. */
+	const callbackUrl = () => `${config.publicUrl ?? `http://127.0.0.1:${server.port}`}${MCP_CALLBACK_PATH}`;
+
+	function mcpServer(name: string | undefined) {
+		const connection = service.mcp.get(name ?? "");
+		if (!connection) throw new HttpError(404, `No MCP server "${name}" in tiny.yaml`);
+		return connection;
+	}
 
 	/** A stored MCP result and the server it came from. */
 	function storedView(id: string | undefined) {
@@ -204,10 +221,44 @@ export function startServer(service: AssistantService): Server<SocketData> {
 		},
 		"/api/mcp/:name/reconnect": {
 			POST: async (_request, _url, [name]) => {
-				const server = service.mcp.get(name ?? "");
-				if (!server) throw new HttpError(404, `No MCP server "${name}" in tiny.yaml`);
+				const server = mcpServer(name);
 				await server.connect();
 				return json(server.info());
+			},
+		},
+		"/api/mcp/:name/sign-in": {
+			POST: async (_request, _url, [name]) => {
+				const url = await service.mcp.signIns.start(mcpServer(name), callbackUrl()).catch((error) => {
+					throw new HttpError(502, `Cannot sign in to "${name}": ${error instanceof Error ? error.message : error}`);
+				});
+				return json({ url: url ?? null } satisfies McpSignInStart);
+			},
+		},
+		"/api/mcp/:name/sign-out": {
+			POST: async (_request, _url, [name]) => {
+				const server = mcpServer(name);
+				await server.signOut();
+				return json(server.info());
+			},
+		},
+		// For when the browser cannot reach the callback below: the user pastes the address it was sent to.
+		"/api/mcp/oauth/paste": {
+			POST: async (request) => {
+				const { address } = await body<{ address: string }>(request);
+				const server = await service.mcp.signIns.finish(String(address)).catch((error) => {
+					throw new HttpError(400, error instanceof Error ? error.message : String(error));
+				});
+				return json(server.info());
+			},
+		},
+		[MCP_CALLBACK_PATH]: {
+			GET: async (_request, url) => {
+				try {
+					const { name } = await service.mcp.signIns.finish(`${callbackUrl()}${url.search}`);
+					return callbackPage(`Signed in to ${name}`, "You can close this page and go back to tiny.", 200);
+				} catch (error) {
+					return callbackPage("Not signed in", error instanceof Error ? error.message : String(error), 400);
+				}
 			},
 		},
 		"/api/mcp/views/:id/call": {
