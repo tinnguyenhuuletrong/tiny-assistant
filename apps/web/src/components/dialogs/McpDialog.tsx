@@ -1,8 +1,9 @@
 import type { McpServerInfo, McpServerState } from "@tiny/core";
-import { RefreshCw } from "lucide-react";
+import { Download, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { client } from "../../lib/client.ts";
 import { cn } from "../../lib/format.ts";
+import { saveFile } from "../../lib/saveFile.ts";
 import { useServerState } from "../../lib/store.ts";
 import { attempt } from "../../lib/toast.ts";
 import { McpSignIn } from "../McpSignIn.tsx";
@@ -18,10 +19,19 @@ const STATES: Record<McpServerState, { label: string; dot: string }> = {
 
 function Server({ server }: { server: McpServerInfo }) {
 	const [busy, setBusy] = useState(false);
+	const [saving, setSaving] = useState(false);
 	const reconnect = async () => {
 		setBusy(true);
 		await attempt(() => client.reconnectMcpServer(server.name));
 		setBusy(false);
+	};
+	const download = async () => {
+		setSaving(true);
+		await attempt(async () => {
+			const text = `${JSON.stringify(await client.exportMcpServer(server.name), null, 2)}\n`;
+			saveFile(new File([text], `mcp-${server.name}.json`, { type: "application/json" }));
+		});
+		setSaving(false);
 	};
 	const signOut = () => attempt(() => client.signOutOfMcpServer(server.name));
 	const state = STATES[server.state];
@@ -54,6 +64,15 @@ function Server({ server }: { server: McpServerInfo }) {
 					</div>
 				)}
 			</div>
+			{server.tools > 0 && (
+				<IconButton
+					label={`Download what ${server.name} offers, as JSON`}
+					disabled={saving}
+					onClick={() => void download()}
+				>
+					<Download className="size-4" />
+				</IconButton>
+			)}
 			<IconButton label={`Reconnect ${server.name}`} disabled={busy} onClick={() => void reconnect()}>
 				<RefreshCw className={cn("size-4", busy && "animate-spin")} />
 			</IconButton>

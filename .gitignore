@@ -7,3 +7,6 @@ dist
 /assistant/tiny.yaml
 .DS_Store
 .tmp
+
+# What an MCP server offers, saved with `/mcp <server> json`: may be private
+mcp-*.json

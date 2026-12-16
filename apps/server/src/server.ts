@@ -240,6 +240,9 @@ export function startServer(service: AssistantService): Server<SocketData> {
 				return json({ ok: true });
 			},
 		},
+		"/api/mcp/:name/export": {
+			GET: async (_request, _url, [name]) => json(await mcpServer(name).export()),
+		},
 		"/api/mcp/:name/reconnect": {
 			POST: async (_request, _url, [name]) => {
 				const server = mcpServer(name);

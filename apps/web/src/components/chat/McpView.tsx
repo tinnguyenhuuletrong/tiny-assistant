@@ -7,6 +7,7 @@ import { type Download, downloadsOf, type Message } from "../../lib/mcpContent.t
 import { type AppCall, type DisplayMode, type HostActions, type HostContext, McpAppHost } from "../../lib/mcpHost.ts";
 import { hostStyles } from "../../lib/mcpStyles.ts";
 import { useMediaQuery } from "../../lib/media.ts";
+import { saveFile } from "../../lib/saveFile.ts";
 import { useServerState } from "../../lib/store.ts";
 import { McpSignIn } from "../McpSignIn.tsx";
 import { Button, IconButton } from "../ui/Button.tsx";
@@ -263,10 +264,7 @@ async function save(files: Download[], read: (uri: string) => Promise<Download[]
 			else await save(await read(file.uri), () => Promise.reject(new Error("The file is not there")));
 			continue;
 		}
-		const url = URL.createObjectURL(file);
-		const link = Object.assign(document.createElement("a"), { href: url, download: file.name });
-		link.click();
-		setTimeout(() => URL.revokeObjectURL(url), 60_000);
+		saveFile(file);
 	}
 }
 

@@ -4,11 +4,14 @@
  *
  *   bun apps/tui/src/main.ts [http://host:7777] [--token T] [--continue | --session ID] [--project NAME]
  */
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
 	CombinedAutocompleteProvider,
 	type Component,
 	Container,
 	Editor,
+	hyperlink,
 	Markdown,
 	matchesKey,
 	ProcessTerminal,
@@ -26,12 +29,14 @@ import {
 	type AssistantPart,
 	type AttachmentInfo,
 	buildDisplay,
+	chatHash,
 	type DisplayItem,
 	type EngineInfo,
 	failureText,
 	formatBytes,
 	isImage,
 	type McpServerInfo,
+	type McpToolDetails,
 	modelsForEngine,
 	type ProjectInfo,
 	pickEngineDefaults,
@@ -184,8 +189,9 @@ function toolText(tool: ToolState, expanded: boolean): string {
 					: c.yellow(SPINNER[ui.spinner % SPINNER.length]!);
 	const summary = toolSummary(tool);
 	const head = `${icon} ${c.bold(tool.name)}${summary ? c.dim(`(${summary})`) : ""}`;
+	const app = appLine(tool);
 	const output = tool.output.replace(/\s+$/, "");
-	if (!output) return head;
+	if (!output) return head + app;
 	const lines = output.split("\n");
 	const limit = expanded ? 400 : tool.status === "running" ? 6 : 3;
 	const shown = tool.status === "running" ? lines.slice(-limit) : lines.slice(0, limit);
@@ -195,7 +201,15 @@ function toolText(tool: ToolState, expanded: boolean): string {
 		"  ⎿ ",
 		"    ",
 	);
-	return `${head}\n${body}${more ? `\n${more}` : ""}`;
+	return `${head}\n${body}${more ? `\n${more}` : ""}${app}`;
+}
+
+/** Where to see the app of a tool's result: only the web app can draw it. */
+function appLine(tool: ToolState): string {
+	const view = (tool.details as Partial<McpToolDetails> | undefined)?.mcp?.view;
+	if (!view || ui.sessionId === null || !client.state?.sandboxPort) return "";
+	const url = `${baseUrl}/${chatHash(ui.sessionId, tool.callId)}`;
+	return `\n  ${c.accent("▣")} Open the app in the web app: ${hyperlink(c.cyan(url), url)}`;
 }
 
 function workflowRunText(run: WorkflowRun, expanded: boolean): string {
@@ -384,7 +398,12 @@ class Transcript extends Container {
 }
 
 const terminal = new ProcessTerminal();
-const tui = new TuiAltScreen(terminal);
+const tui = new TuiAltScreen(terminal, undefined, undefined, {
+	// Links may come from the model or a tool: only web pages, nothing that starts a program.
+	openUrl: (url) => {
+		if (/^https?:\/\//i.test(url) && !openInBrowser(url)) notify(`Open it in a browser: ${url}`);
+	},
+});
 const header = new Text("", 1, 0);
 const transcript = new Transcript();
 const scroll = new ScrollView(transcript, { follow: "end", primary: true });
@@ -761,8 +780,17 @@ async function command(line: string): Promise<void> {
 		case "mcp": {
 			const line = (server: McpServerInfo) =>
 				`${server.name}: ${server.state}, ${server.tools} tools${server.reason ? ` (${server.reason})` : ""}`;
+			const [server = "", action] = arg.split(/\s+/);
 			if (/^https?:/.test(arg)) notify(line(await client.finishMcpSignIn(arg)));
-			else if (client.mcpServers().find((server) => server.name === arg)?.state === "sign-in") {
+			else if (action === "json") {
+				const path = join(
+					process.cwd(),
+					`mcp-${server}-${new Date().toISOString().slice(0, 19).replace(/\D/g, "")}.json`,
+				);
+				const text = JSON.stringify(await client.exportMcpServer(server), null, 2);
+				await writeFile(path, `${text}\n`, { flag: "wx" });
+				notify(`Saved what ${server} offers: ${path}`, "info", 60_000);
+			} else if (client.mcpServers().find((server) => server.name === arg)?.state === "sign-in") {
 				const { url } = await client.signInToMcpServer(arg);
 				if (url) {
 					const where = openInBrowser(url) ? "in the page that opened" : "in a browser";
@@ -990,8 +1018,8 @@ const commands: SlashCommand[] = [
 	{ name: "model", description: "Change model" },
 	{
 		name: "mcp",
-		description: "MCP servers and their state; with a name: reconnect or sign in",
-		argumentHint: "[server]",
+		description: "MCP servers and their state; with a name: reconnect or sign in; json: save what it offers",
+		argumentHint: "[server] [json]",
 		getArgumentCompletions: (prefix) =>
 			client
 				.mcpServers()

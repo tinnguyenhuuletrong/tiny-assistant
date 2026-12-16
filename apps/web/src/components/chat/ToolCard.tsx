@@ -203,6 +203,7 @@ export function ToolCard({ tool, sessionId }: { tool: ToolState; sessionId: numb
 	const tail = running && !open && tool.output ? lastLine(tool.output) : "";
 	return (
 		<div
+			data-call={tool.callId}
 			className={cn(
 				"my-2 overflow-clip rounded-xl border bg-surface/60 text-sm",
 				tool.status === "error" ? "border-danger/30" : "border-border",

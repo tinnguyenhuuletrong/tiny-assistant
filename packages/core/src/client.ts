@@ -14,6 +14,7 @@ import type {
 	McpApp,
 	McpAppAnswer,
 	McpAppRequest,
+	McpServerExport,
 	McpServerInfo,
 	McpSignInStart,
 	McpViewData,
@@ -441,6 +442,11 @@ export class AssistantClient {
 	 */
 	setAppContext(sessionId: number, callId: string, context: AppContext): Promise<void> {
 		return this.#post(`/api/sessions/${sessionId}/app-context`, { callId, ...context });
+	}
+
+	/** Everything an MCP server offers: its tools with their inputs, resources, prompts, and instructions. */
+	exportMcpServer(name: string): Promise<McpServerExport> {
+		return this.#get(`/api/mcp/${encodeURIComponent(name)}/export`);
 	}
 
 	/** Connect an MCP server now instead of at its next retry; returns how that went. */
