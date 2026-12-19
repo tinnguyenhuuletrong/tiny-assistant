@@ -1,4 +1,4 @@
-import type { WorkflowInfo } from "@tiny/core";
+import { scheduleText, type WorkflowInfo } from "@tiny/core";
 import { ArrowLeft, Play, Sparkles, Workflow } from "lucide-react";
 import { useMemo, useState } from "react";
 import { client } from "../../lib/client.ts";
@@ -142,6 +142,11 @@ function WorkflowForm({
 		>
 			<div className="space-y-4 px-4 py-4">
 				{workflow.description && <p className="text-muted text-sm">{workflow.description}</p>}
+				{workflow.schedule && (
+					<p className="text-faint text-xs">
+						Runs on a schedule: <span className="font-mono">{scheduleText(workflow.schedule)}</span>
+					</p>
+				)}
 
 				{workflow.examples && workflow.examples.length > 0 && (
 					<div>
@@ -417,6 +422,9 @@ export function WorkflowDialog({
 							<span className="block truncate font-medium font-mono text-sm">{workflow.name}</span>
 							{workflow.description && (
 								<span className="line-clamp-2 block text-muted text-xs">{workflow.description}</span>
+							)}
+							{workflow.schedule && (
+								<span className="block truncate font-mono text-faint text-xs">{scheduleText(workflow.schedule)}</span>
 							)}
 						</span>
 					</button>

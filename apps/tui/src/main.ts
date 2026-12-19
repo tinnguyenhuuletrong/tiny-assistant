@@ -44,6 +44,7 @@ import {
 	pickEngineDefaults,
 	providerName,
 	type SessionInfo,
+	scheduleText,
 	sessionUsage,
 	summarizeLive,
 	type ThinkingLevel,
@@ -1131,7 +1132,11 @@ const commands: SlashCommand[] = [
 			client
 				.workflows()
 				.filter((wf) => wf.name.startsWith(prefix))
-				.map((wf) => ({ value: wf.name, label: wf.name, description: wf.description })),
+				.map((wf) => ({
+					value: wf.name,
+					label: wf.name,
+					description: [wf.description, scheduleText(wf.schedule)].filter(Boolean).join(" · "),
+				})),
 	},
 	{ name: "answer", description: "Answer the question a workflow is waiting on", argumentHint: "[answer]" },
 	{ name: "rename", description: "Rename this session", argumentHint: "<title>" },

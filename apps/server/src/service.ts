@@ -76,6 +76,7 @@ import { McpLayer } from "./mcp/layer.ts";
 import type { Sandbox } from "./mcp/sandbox.ts";
 import { availableModels, createModelRegistry, parseModelKey, pickDefaultModel } from "./models.ts";
 import { createProjectFilesExtension, createPromptExtension, PROJECT_FILES_EXTENSION, projectFile } from "./prompt.ts";
+import { nextRun, parseCron } from "./schedule.ts";
 import { ActionError, CustomUI } from "./ui.ts";
 import { createEngines, type Engine, EngineRegistry, PI_ENGINE } from "./vendors/index.ts";
 import type { ChatTool } from "./vendors/types.ts";
@@ -84,6 +85,7 @@ import {
 	createWorkflowExtension,
 	createWorkflowTask,
 	QuestionTask,
+	scheduleOf,
 	WorkflowAsk,
 	WorkflowCatalog,
 	WorkflowStarted,
@@ -358,6 +360,11 @@ export class AssistantService {
 		mcp.start();
 		harness.resume();
 		await service.#reattachBusySessions();
+		// Scheduled workflows: what is due now (missed while tiny was down), then every 30 seconds. A computer that
+		// slept wakes to a late tick, which runs a missed workflow once.
+		void service.runDueWorkflows();
+		const schedules = setInterval(() => void service?.runDueWorkflows(), 30_000);
+		service.onClose(() => clearInterval(schedules));
 		return service;
 	}
 
@@ -457,7 +464,11 @@ export class AssistantService {
 			sessions: this.sessions(),
 			models: this.modelList,
 			engines: this.engineList(),
-			workflows: this.workflows.list(),
+			workflows: this.workflows.list().map((workflow) => {
+				if (!workflow.schedule) return workflow;
+				const next = this.#nextScheduled(workflow.name, workflow.schedule.cron);
+				return { ...workflow, schedule: { ...workflow.schedule, ...(next ? { next } : {}) } };
+			}),
 			tools: this.tools(),
 			mcp: this.mcp.list(),
 			sandboxPort: this.sandbox?.port ?? null,
@@ -1085,6 +1096,46 @@ export class AssistantService {
 		return { sessionId, runId: Number(taskId) };
 	}
 
+	/**
+	 * Start the scheduled workflows that are due, each once however many times it was missed. When each last ran is
+	 * kept in `app_meta` (`schedule:<name>`); a new or changed schedule counts from now.
+	 */
+	async runDueWorkflows(now = Date.now()): Promise<void> {
+		if (this.#closing) return;
+		for (const info of this.workflows.list()) {
+			const def = this.workflows.get(info.name);
+			if (!def?.schedule) continue;
+			const { cron, input, project } = scheduleOf(def);
+			const key = `schedule:${def.name}`;
+			const saved = savedSchedule(this.db.meta(key));
+			if (!saved || saved.cron !== cron) {
+				this.db.setMeta(key, JSON.stringify({ cron, last: now }));
+				continue;
+			}
+			const due = nextRun(parseCron(cron), saved.last);
+			if (due === undefined || due > now) continue;
+			this.db.setMeta(key, JSON.stringify({ cron, last: now }));
+			try {
+				const projectId = project
+					? this.db.projects().find((candidate) => candidate.name === project || candidate.path === project)?.id
+					: undefined;
+				if (project && !projectId) throw new Error(`no project "${project}" in tiny (add its folder first)`);
+				await this.runWorkflow({ name: def.name, input, projectId });
+			} catch (error) {
+				console.warn(
+					`[workflows] scheduled run of ${def.name} did not start: ${error instanceof Error ? error.message : error}`,
+				);
+			}
+			await outsideDurableCommit();
+		}
+	}
+
+	/** When a scheduled workflow runs next. */
+	#nextScheduled(name: string, cron: string): number | undefined {
+		const saved = savedSchedule(this.db.meta(`schedule:${name}`));
+		return nextRun(parseCron(cron), saved?.cron === cron ? saved.last : Date.now());
+	}
+
 	#trackWorkflow(sessionId: number, runId: number): void {
 		let runs = this.#runningWorkflows.get(sessionId);
 		if (!runs) {
@@ -1566,6 +1617,15 @@ function mcpExtensionName(server: string): string {
 
 function mcpExtension(server: string) {
 	return defineExtension({ name: mcpExtensionName(server) });
+}
+
+/** A scheduled workflow's state in `app_meta`: its cron, and when it last ran (or was first seen). */
+function savedSchedule(text: string | undefined): { cron: string; last: number } | undefined {
+	try {
+		return text ? JSON.parse(text) : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /** How the context view names the system prompt's sections. */

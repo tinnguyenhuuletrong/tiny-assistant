@@ -136,6 +136,25 @@ clients show the same run the whole time. ([MP4](media/approval-sync.mp4))
 Extra instructions for every session go in `assistant/SYSTEM.md`; a project's own `AGENTS.md` or `CLAUDE.md` is
 picked up automatically when a session works in that folder.
 
+### Schedules
+
+`schedule` runs a workflow on its own, at times given as cron in the daemon's local time:
+
+```ts
+export default defineWorkflow({
+	name: "daily-brief",
+	// ...
+	schedule: "0 8 * * 1-5", // 8:00 every weekday
+	// or with the input and the project to run in (its name or folder in tiny):
+	// schedule: { cron: "0 8 * * 1-5", input: { since: "1 day ago" }, project: "my-app" },
+});
+```
+
+Each scheduled run is an ordinary run in a new session (`⚙ daily-brief`), so it shows up in every client. A run missed
+while the computer slept or tiny was down runs once when it is back, not once per missed time. The run dialog and
+`/run` show each schedule and its next time. A schedule that does not parse, or whose input does not match, is
+ignored with a warning in the daemon's log, and the workflow still runs by hand.
+
 ### Bundled examples
 
 | Workflow                                                              | What it shows                                                         |

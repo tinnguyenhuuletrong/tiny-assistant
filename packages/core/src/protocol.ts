@@ -110,6 +110,8 @@ export type WorkflowInfo = {
 	input?: unknown;
 	/** Ready-made inputs to start from, shown as one-tap choices in the clients. */
 	examples?: { label: string; input: unknown }[];
+	/** Its schedule (cron, the daemon's local time) and when it runs next. */
+	schedule?: { cron: string; next?: number };
 	source: string;
 };
 

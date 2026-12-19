@@ -635,3 +635,13 @@ const PROVIDER_NAMES: Record<string, string> = {
 	google: "Google API",
 	openrouter: "OpenRouter",
 };
+
+/** A workflow's schedule for people: "0 8 * * 1-5 · next Mon 08:00". */
+export function scheduleText(schedule: { cron: string; next?: number } | undefined): string | undefined {
+	if (!schedule) return undefined;
+	if (!schedule.next) return `${schedule.cron} · never runs`;
+	const next = new Date(schedule.next);
+	const day = next.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+	const time = next.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+	return `${schedule.cron} · next ${day} ${time}`;
+}
