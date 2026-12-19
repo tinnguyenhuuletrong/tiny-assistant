@@ -1,13 +1,21 @@
 import type { SearchHit } from "@tiny/core";
-import { Bot, MessageSquare, Search, User } from "lucide";
+import { Bot, MessageSquare, Search, User, Workflow } from "lucide";
 import { client } from "../../lib/client.ts";
 import { type Child, fill, h, icon } from "../../lib/dom.ts";
-import { relativeTime } from "../../lib/format.ts";
+import { hasWorkflowMark, relativeTime, withoutWorkflowMark } from "../../lib/format.ts";
 import { navigate } from "../../lib/router.ts";
 import { type DialogHandle, openDialog } from "../ui/Dialog.ts";
 import { spinner } from "../ui/Spinner.ts";
 
-type Result = { key: string; sessionId: number; title: string; snippet?: string; role?: SearchHit["role"]; at: number };
+type Result = {
+	key: string;
+	sessionId: number;
+	title: string;
+	workflow: boolean;
+	snippet?: string;
+	role?: SearchHit["role"];
+	at: number;
+};
 
 function escapeRegExp(text: string): string {
 	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -49,7 +57,7 @@ export function openSearchDialog(): DialogHandle {
 				active = (active + delta + results.length) % Math.max(1, results.length);
 				draw();
 				list.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
-			} else if (event.key === "Enter") {
+			} else if (event.key === "Enter" && !event.isComposing) {
 				event.preventDefault();
 				open(results[active]);
 			}
@@ -98,7 +106,8 @@ export function openSearchDialog(): DialogHandle {
 			? hits.map((hit) => ({
 					key: `${hit.sessionId}:${hit.entryId}`,
 					sessionId: hit.sessionId,
-					title: hit.title || "Untitled",
+					title: withoutWorkflowMark(hit.title) || "Untitled",
+					workflow: hasWorkflowMark(hit.title),
 					snippet: hit.snippet,
 					role: hit.role,
 					at: hit.at,
@@ -112,7 +121,8 @@ export function openSearchDialog(): DialogHandle {
 					.map((session) => ({
 						key: `s${session.id}`,
 						sessionId: session.id,
-						title: session.title || session.preview || "New chat",
+						title: withoutWorkflowMark(session.title) || session.preview || "New chat",
+						workflow: Boolean(session.workflow),
 						at: session.updatedAt,
 					}));
 		active = Math.min(active, Math.max(0, results.length - 1));
@@ -138,7 +148,15 @@ export function openSearchDialog(): DialogHandle {
 					h(
 						"span",
 						{ class: "search-result-icon" },
-						icon(result.role === "user" ? User : result.role === "assistant" ? Bot : MessageSquare),
+						icon(
+							result.workflow
+								? Workflow
+								: result.role === "user"
+									? User
+									: result.role === "assistant"
+										? Bot
+										: MessageSquare,
+						),
 					),
 					h(
 						"span",

@@ -427,8 +427,13 @@ export function workflowRunCard(sessionId: number): WorkflowRunCardView {
 	observer.observe(graph);
 	scope.add(() => observer.disconnect());
 
+	// Drawn again only when the steps or the phase change: a redraw restarts the running step's pulse.
+	let graphDrawn = "";
 	function drawGraph() {
 		if (!run) return;
+		const signature = JSON.stringify([run.steps, run.phase, width]);
+		if (signature === graphDrawn) return;
+		graphDrawn = signature;
 		const active = isActive(run.phase);
 		if (run.steps.length >= 2 || (run.steps.length >= 1 && run.phase === "rolling_back"))
 			fill(graph, stepGraph(run, width));
@@ -436,35 +441,43 @@ export function workflowRunCard(sessionId: number): WorkflowRunCardView {
 		else fill(graph, h("p", { class: "wf-run-empty" }, active ? "Starting…" : "No steps ran."));
 	}
 
+	// The toggle and the list are made once; new lines are appended, so a reader scrolled into a live run's logs keeps
+	// their place (and one at the end follows it).
+	const logsToggle = h("button", {
+		type: "button",
+		class: "wf-run-logs-toggle",
+		onclick: () => {
+			showLogs = !showLogs;
+			drawLogs();
+		},
+	});
+	const logsList = h("div", { class: "wf-run-log-list scroll-thin", hidden: true });
+	logs.append(logsToggle, logsList);
+	let logsShown = 0;
 	function drawLogs() {
 		if (!run || run.logs.length === 0) {
 			logs.hidden = true;
-			logs.replaceChildren();
+			logsList.replaceChildren();
+			logsShown = 0;
 			return;
 		}
 		logs.hidden = false;
 		fill(
-			logs,
-			h(
-				"button",
-				{
-					type: "button",
-					class: "wf-run-logs-toggle",
-					onclick: () => {
-						showLogs = !showLogs;
-						drawLogs();
-					},
-				},
-				icon(ChevronRight, { size: 3, class: cn("wf-run-chevron", showLogs && "open") }),
-				`Logs (${run.logs.length})`,
-			),
-			showLogs &&
-				h(
-					"div",
-					{ class: "wf-run-log-list scroll-thin" },
-					run.logs.map((log) => h("div", { class: cn("wf-run-log", log.level) }, log.text)),
-				),
+			logsToggle,
+			icon(ChevronRight, { size: 3, class: cn("wf-run-chevron", showLogs && "open") }),
+			`Logs (${run.logs.length})`,
 		);
+		logsList.hidden = !showLogs;
+		if (run.logs.length < logsShown) {
+			logsList.replaceChildren();
+			logsShown = 0;
+		}
+		const atEnd = logsList.scrollHeight - logsList.scrollTop - logsList.clientHeight < 8;
+		logsList.append(
+			...run.logs.slice(logsShown).map((log) => h("div", { class: cn("wf-run-log", log.level) }, log.text)),
+		);
+		logsShown = run.logs.length;
+		if (atEnd && showLogs) logsList.scrollTop = logsList.scrollHeight;
 	}
 
 	return {

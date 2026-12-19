@@ -2,6 +2,7 @@ import type { SessionInfo } from "@tiny/core";
 import { Archive, ArchiveRestore, Ellipsis, FolderInput, Pencil, Pin, PinOff, Trash2, Workflow } from "lucide";
 import { client } from "../../lib/client.ts";
 import { append, h, icon } from "../../lib/dom.ts";
+import { withoutWorkflowMark } from "../../lib/format.ts";
 import { hrefFor, navigate } from "../../lib/router.ts";
 import { attempt } from "../../lib/toast.ts";
 import { openMenu } from "../ui/Menu.ts";
@@ -17,7 +18,8 @@ export type SessionRowOptions = {
 
 /** One chat in the sidebar: its link, whether it works or waits for you, and its menu. */
 export function sessionRow(session: SessionInfo, options: SessionRowOptions): HTMLElement {
-	const title = session.title || session.preview || "New chat";
+	const title =
+		(session.workflow ? withoutWorkflowMark(session.title) : session.title) || session.preview || "New chat";
 	const row = h("div", { class: ["sidebar-row", options.active && "active"] });
 
 	const rename = () => {
@@ -36,7 +38,8 @@ export function sessionRow(session: SessionInfo, options: SessionRowOptions): HT
 			onfocus: () => input.select(),
 			onblur: () => commit(input.value),
 			onkeydown: (event: KeyboardEvent) => {
-				if (event.key === "Enter") commit(input.value);
+				// Enter that ends an IME composition (Vietnamese, Japanese, ...) is not a commit.
+				if (event.key === "Enter" && !event.isComposing) commit(input.value);
 				if (event.key === "Escape") commit(null);
 			},
 		});

@@ -25,12 +25,15 @@ export function openDialog(options: {
 	onClose?: () => void;
 }): DialogHandle {
 	let closed = false;
+	// Focus goes back where it was when the dialog closes (the button that opened it, the message box).
+	const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 	const close = () => {
 		if (closed) return;
 		closed = true;
 		document.removeEventListener("keydown", onKey);
 		root.remove();
 		options.onClose?.();
+		if (opener?.isConnected && !document.querySelector(".dialog-root")) opener.focus({ preventScroll: true });
 	};
 	const onKey = (event: KeyboardEvent) => {
 		if (event.key === "Escape") close();

@@ -593,6 +593,10 @@ export class AssistantService {
 		text?: string;
 		/** Upload IDs to attach to the first message. */
 		attachments?: string[];
+		/** MCP servers on or off from the first message; the rest as tiny.yaml's `default` says. */
+		connectors?: Record<string, boolean>;
+		/** Claude in Chrome, for a Claude Code chat. */
+		chrome?: boolean;
 		workflow?: string;
 	}): Promise<SessionInfo> {
 		const project = input.projectId ? this.db.project(input.projectId) : undefined;
@@ -617,8 +621,12 @@ export class AssistantService {
 		if (!model && engine === PI_ENGINE)
 			throw new HttpError(503, "No model available. Is Claude Code installed and logged in?");
 		const thinking = input.thinking ?? "medium";
-		// MCP servers that are off by default start off in the chat (its `pi.agent` leaves out their extensions).
-		const off = Object.entries(this.config.mcpServers).filter(([, server]) => server.defaultOn === false);
+		// MCP servers off in the chat (its `pi.agent` leaves out their extensions): as asked, else as tiny.yaml says.
+		const off = Object.entries(this.config.mcpServers).filter(
+			([name, server]) => (input.connectors?.[name] ?? server.defaultOn !== false) === false,
+		);
+		if (input.chrome !== undefined && engine !== "claude-code")
+			throw new HttpError(400, "Claude in Chrome is for Claude Code chats");
 		const conversation = await this.harness.createConversation(
 			{
 				ownership: { kind: "ownerless" },
@@ -636,6 +644,7 @@ export class AssistantService {
 		if (engine !== PI_ENGINE) {
 			await conversation.commit(async (tx) => {
 				Object.assign(await tx.doc(AgentDoc, conversation.id), newAgentData(engine));
+				if (input.chrome !== undefined) (await tx.doc(AgentDoc, conversation.id)).chrome = input.chrome;
 			}, context);
 		}
 		await outsideDurableCommit();
@@ -873,12 +882,11 @@ export class AssistantService {
 		const off = await this.switchedOff(id);
 		const file = projectFile(session.cwd ?? undefined);
 		const servers = this.mcp.connections();
+		// Counted as the tool rows below count them, one declaration at a time.
 		const serverTokens = (name: string) =>
-			tokensOf(
-				servers
-					.find((server) => server.name === name)
-					?.modelTools()
-					.map(declaration) ?? [],
+			(servers.find((server) => server.name === name)?.modelTools() ?? []).reduce(
+				(sum, tool) => sum + tokensOf(declaration(tool)),
+				0,
 			);
 		const switches: ContextSwitch[] = Object.keys(this.config.mcpServers).map((name) => ({
 			kind: "mcp",
@@ -920,7 +928,8 @@ export class AssistantService {
 				}
 			}
 		});
-		for (const [key, text] of sections) rows.push({ label: SECTION_LABELS[key] ?? key, tokens: tokensOf(text) });
+		for (const [key, text] of sections)
+			rows.push({ label: sectionLabel(key, Object.keys(this.config.mcpServers)), tokens: tokensOf(text) });
 		// Tools, by where they come from: tiny's own, each MCP server, the custom UI.
 		const groups = new Map<string, { names: string[]; tokens: number }>();
 		for (const tool of agent.tools) {
@@ -938,6 +947,14 @@ export class AssistantService {
 			rows.push({ label, tokens: group.tokens, detail: `${group.names.length} tools: ${group.names.join(", ")}` });
 		if (history.messages > 0)
 			rows.push({ label: "Messages", tokens: history.tokens, detail: `${history.messages} messages` });
+		// A server that is on says what its rows say (its tools and its instructions); one that is off, an estimate.
+		for (const entry of switches) {
+			if (entry.kind !== "mcp" || !entry.on) continue;
+			const own = rows.filter(
+				(row) => row.label === `MCP: ${entry.name}` || row.label === `MCP: ${entry.name} (its instructions)`,
+			);
+			if (own.length > 0) entry.tokens = own.reduce((sum, row) => sum + row.tokens, 0);
+		}
 		const window = this.modelList.find((model) => `${model.provider}/${model.id}` === session.model)?.contextWindow;
 		return {
 			source: "estimate",
@@ -1639,7 +1656,14 @@ const SECTION_LABELS: Record<string, string> = {
 	environment: "Environment",
 	project_instructions: "Project files",
 	instructions: "Chat instructions",
+	custom_ui: "Custom UI",
 };
+
+/** A system prompt section's name for people: an MCP server's own instructions are `mcp_<server, - as _>`. */
+function sectionLabel(key: string, servers: readonly string[]): string {
+	const server = servers.find((name) => key === `mcp_${name.replaceAll("-", "_")}`);
+	return SECTION_LABELS[key] ?? (server ? `MCP: ${server} (its instructions)` : key);
+}
 
 /** Tokens, roughly: about four characters each; an image counts as about 1,600. */
 function tokensOf(value: unknown): number {

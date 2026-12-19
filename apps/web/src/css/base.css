@@ -324,6 +324,7 @@ textarea:focus-visible {
 	border-color: color-mix(in srgb, var(--tiny-danger) 40%, transparent);
 }
 .toast-icon {
+	flex-shrink: 0;
 	margin-top: 0.125rem;
 	color: var(--tiny-muted);
 }

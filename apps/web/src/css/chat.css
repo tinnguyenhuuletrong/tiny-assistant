@@ -436,6 +436,12 @@
 	padding: 0 0.5rem;
 	box-sizing: content-box;
 }
+/* Only phones open the sidebar from here: elsewhere it is always there. */
+@media (min-width: 768px) {
+	.newchat-header {
+		display: none;
+	}
+}
 .newchat-main {
 	display: flex;
 	min-height: 0;

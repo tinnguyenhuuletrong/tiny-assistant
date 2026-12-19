@@ -156,10 +156,16 @@ export function composer(options: ComposerOptions): ComposerView {
 			}));
 	};
 	let shown: Suggestion[] = [];
+	// Drawn again only when what they show changes: a chat redraws every frame while it streams, and a list rebuilt under
+	// the pointer loses the click.
+	let suggestionsDrawn = "";
 	const drawSuggestions = () => {
 		const list = suggestions();
 		shown = list.length > 0 && dismissed !== area.value ? list : [];
 		active = Math.min(active, Math.max(0, shown.length - 1));
+		const signature = JSON.stringify([active, shown.map((suggestion) => [suggestion.label, suggestion.hint])]);
+		if (signature === suggestionsDrawn) return;
+		suggestionsDrawn = signature;
 		suggestionsBox.hidden = shown.length === 0;
 		fill(
 			suggestionsBox,
@@ -210,38 +216,32 @@ export function composer(options: ComposerOptions): ComposerView {
 		}
 	};
 
+	// Made once and only changed after: a button replaced while a reply streams would lose the click on it.
+	const stopButton = h(
+		"button",
+		{
+			type: "button",
+			class: "composer-square composer-stop",
+			"aria-label": "Stop",
+			title: "Stop",
+			hidden: true,
+			onclick: () => options.onStop?.(),
+		},
+		icon(Square, { size: 3.5, class: "filled" }),
+	);
+	const sendButton = h(
+		"button",
+		{ type: "button", class: "composer-square composer-send", "aria-label": "Send", onclick: () => void submit() },
+		icon(ArrowUp, { class: "bold" }),
+	);
+	actions.append(stopButton, sendButton);
 	const drawActions = () => {
 		const sendable = canSend();
-		const coarse = coarsePointer.matches();
-		fill(
-			actions,
-			props.busy &&
-				options.onStop &&
-				h(
-					"button",
-					{
-						type: "button",
-						class: ["composer-square", "composer-stop", !sendable && "solid"],
-						"aria-label": "Stop",
-						title: "Stop",
-						onclick: () => options.onStop?.(),
-					},
-					icon(Square, { size: 3.5, class: "filled" }),
-				),
-			(!props.busy || sendable) &&
-				h(
-					"button",
-					{
-						type: "button",
-						class: "composer-square composer-send",
-						disabled: !sendable,
-						"aria-label": "Send",
-						title: coarse ? "Send" : "Send (Enter)",
-						onclick: () => void submit(),
-					},
-					icon(ArrowUp, { class: "bold" }),
-				),
-		);
+		stopButton.hidden = !(props.busy && options.onStop);
+		stopButton.classList.toggle("solid", !sendable);
+		sendButton.hidden = Boolean(props.busy) && !sendable;
+		sendButton.disabled = !sendable;
+		sendButton.title = coarsePointer.matches() ? "Send" : "Send (Enter)";
 	};
 
 	area.addEventListener("input", () => {

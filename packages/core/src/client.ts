@@ -384,6 +384,10 @@ export class AssistantClient {
 		text?: string;
 		/** Upload IDs to attach to the first message. */
 		attachments?: string[];
+		/** MCP servers on (true) or off (false) from the first message; the rest as tiny.yaml's `default` says. */
+		connectors?: Record<string, boolean>;
+		/** Claude in Chrome, for a Claude Code chat; omitted, the engine's default. */
+		chrome?: boolean;
 	}): Promise<SessionInfo> {
 		return this.#post("/api/sessions", input);
 	}

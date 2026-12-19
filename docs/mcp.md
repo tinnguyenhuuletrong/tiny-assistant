@@ -20,7 +20,8 @@ mcp:
 Each chat chooses its servers: the plug button by the message box in the web app (it shows how many are on), or
 `/mcp on <server>` and `/mcp off <server>` in the TUI. A server that is off is not there for that chat at all: the
 Tiny loop never offers its tools (nor its instructions), and Claude Code and agy never get it. A change applies from
-the chat's next turn. New chats start with every server on, except those with `default: off`.
+the chat's next turn. New chats start with every server on, except those with `default: off`; the same button on the
+new chat screen switches them before the first message.
 
 The choice is part of the chat: it is stored in the chat's `pi.agent` document (the extension `mcp:<server>` left
 out), which survives restarts and shows on every client at once.

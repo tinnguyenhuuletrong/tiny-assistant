@@ -32,6 +32,8 @@ export function modelPicker(
 	const items = (): MenuItem[] => {
 		const list: MenuItem[] = [];
 		let provider = "";
+		// "reasoning" tells models apart only when some lack it.
+		const mixed = models.some((model) => !model.reasoning);
 		for (const model of models) {
 			if (model.provider !== provider) {
 				provider = model.provider;
@@ -40,7 +42,7 @@ export function modelPicker(
 			const key = modelKey(model);
 			list.push({
 				label: model.name || model.id,
-				...(model.reasoning ? { hint: "reasoning" } : {}),
+				...(mixed && model.reasoning ? { hint: "reasoning" } : {}),
 				checked: key === value,
 				onSelect: () => onChange(key),
 			});
@@ -109,7 +111,8 @@ export function enginePicker(
 			{ kind: "header", label: "Run with" },
 			...engines.map((engine) => ({
 				label: engine.name,
-				description: engine.available ? engine.note : (engine.reason ?? "Not available"),
+				// The note's first part ("Runs Claude Code itself in the project"); the whole note shows under the box.
+				description: engine.available ? engine.note.split(":")[0] : (engine.reason ?? "Not available"),
 				disabled: !engine.available,
 				checked: engine.id === value,
 				onSelect: () => onChange(engine.id),

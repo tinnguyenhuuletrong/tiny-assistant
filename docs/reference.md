@@ -31,27 +31,27 @@ daemon reads both at start and refuses to start on a mistake, naming each proble
 
 All clients use `@tiny/core`'s `AssistantClient`. Raw endpoints:
 
-|                                                                                           |                                                                                          |
-| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `GET /api/state`                                                                          | projects, sessions, models, engines, workflows, tools, the custom UI, defaults           |
-| `POST /api/projects` `{ path, name? }`                                                    | add a project folder                                                                     |
-| `GET /api/fs?path=`                                                                       | browse folders (within `projects.roots`)                                                 |
-| `POST /api/sessions` `{ projectId?, engine?, model?, thinking?, text?, attachments? }`    | new session, optionally with its first message; remembers its engine and model           |
-| `PATCH /api/sessions/:id` `{ title?, model?, thinking?, projectId?, pinned?, archived? }` | also `connectors: { <server>: bool }`, `projectFiles`, `chrome`: switches for this chat  |
-| `GET /api/sessions/:id/context`                                                           | what the model sees, row by row with sizes, and what the chat can switch                 |
-| `GET /api/accounts`                                                                       | each engine's account, as its CLI reports it (`claude auth status`, `agy usage`)         |
-| `POST /api/sessions/:id/messages` `{ text, mode?, attachments? }`                         | `mode`: `followUp` (default) or `steer`; `attachments`: upload IDs                       |
-| `POST /api/uploads` (multipart, `file` fields)                                            | upload files to attach; returns `{ id, name, mimeType, size }[]`                         |
-| `GET /api/uploads/:id`                                                                    | the file (plain images and PDFs inline, anything else as a download)                     |
-| `POST /api/sessions/:id/abort` · `/compact` · `/reset`                                    |                                                                                          |
-| `POST /api/sessions/:id/act` `{ action, args? }`                                          | run an action of the custom UI in a chat (one commit; the error if `run` throws)         |
-| `GET /ui/*` · `/ui-files/*` · `/tiny.js` · `/tiny.css`                                    | the custom UI's view, its stored images, and the view's library and look                 |
-| `GET /api/sessions/:id/entries?before=&limit=`                                            | older transcript pages                                                                   |
-| `POST /api/workflows/run` `{ name, input?, sessionId?, projectId? }`                      |                                                                                          |
-| `POST /api/workflows/:runId/answer` `{ sessionId, key, value }`                           | answer a question a workflow is waiting on                                               |
-| `GET /api/search?q=`                                                                      | full-text search over all sessions                                                       |
-| `GET /api/stats?session=`                                                                 | per-run metrics                                                                          |
-| `WS /ws`                                                                                  | `state` / `sessions` broadcasts; `subscribe` to a session for its view, then delta `ops` |
+|                                                                                                              |                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/state`                                                                                             | projects, sessions, models, engines, workflows, tools, the custom UI, defaults                                                |
+| `POST /api/projects` `{ path, name? }`                                                                       | add a project folder                                                                                                          |
+| `GET /api/fs?path=`                                                                                          | browse folders (within `projects.roots`)                                                                                      |
+| `POST /api/sessions` `{ projectId?, engine?, model?, thinking?, text?, attachments?, connectors?, chrome? }` | new session, optionally with its first message; remembers its engine and model; `connectors`: `{ server: on }` from the start |
+| `PATCH /api/sessions/:id` `{ title?, model?, thinking?, projectId?, pinned?, archived? }`                    | also `connectors: { <server>: bool }`, `projectFiles`, `chrome`: switches for this chat                                       |
+| `GET /api/sessions/:id/context`                                                                              | what the model sees, row by row with sizes, and what the chat can switch                                                      |
+| `GET /api/accounts`                                                                                          | each engine's account, as its CLI reports it (`claude auth status`, `agy usage`)                                              |
+| `POST /api/sessions/:id/messages` `{ text, mode?, attachments? }`                                            | `mode`: `followUp` (default) or `steer`; `attachments`: upload IDs                                                            |
+| `POST /api/uploads` (multipart, `file` fields)                                                               | upload files to attach; returns `{ id, name, mimeType, size }[]`                                                              |
+| `GET /api/uploads/:id`                                                                                       | the file (plain images and PDFs inline, anything else as a download)                                                          |
+| `POST /api/sessions/:id/abort` · `/compact` · `/reset`                                                       |                                                                                                                               |
+| `POST /api/sessions/:id/act` `{ action, args? }`                                                             | run an action of the custom UI in a chat (one commit; the error if `run` throws)                                              |
+| `GET /ui/*` · `/ui-files/*` · `/tiny.js` · `/tiny.css`                                                       | the custom UI's view, its stored images, and the view's library and look                                                      |
+| `GET /api/sessions/:id/entries?before=&limit=`                                                               | older transcript pages                                                                                                        |
+| `POST /api/workflows/run` `{ name, input?, sessionId?, projectId? }`                                         |                                                                                                                               |
+| `POST /api/workflows/:runId/answer` `{ sessionId, key, value }`                                              | answer a question a workflow is waiting on                                                                                    |
+| `GET /api/search?q=`                                                                                         | full-text search over all sessions                                                                                            |
+| `GET /api/stats?session=`                                                                                    | per-run metrics                                                                                                               |
+| `WS /ws`                                                                                                     | `state` / `sessions` broadcasts; `subscribe` to a session for its view, then delta `ops`                                      |
 
 Live sync works like this: for each followed session the daemon holds one pi-durable conversation watch and forwards
 its value, then each commit's Chord delta ops, to every client; clients apply them with `applyImmutable`. Everything

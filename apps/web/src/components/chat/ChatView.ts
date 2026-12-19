@@ -31,7 +31,6 @@ import { formatCost, formatTokens } from "../../lib/format.ts";
 import { watchClient } from "../../lib/store.ts";
 import { attempt, toast } from "../../lib/toast.ts";
 import { ui } from "../../lib/ui.ts";
-import { openContextDialog } from "../dialogs/ContextDialog.ts";
 import { button, iconButton } from "../ui/Button.ts";
 import { openMenu } from "../ui/Menu.ts";
 import { spinner } from "../ui/Spinner.ts";
@@ -97,9 +96,12 @@ export function chatView(sessionId: number): View {
 			case "new":
 				ui.newChat(current.projectId);
 				break;
-			case "context":
-				openContextDialog(sessionId);
+			case "context": {
+				// It belongs to this chat: leaving the chat closes it.
+				const handle = ui.openContext(sessionId);
+				scope.add(() => handle.close());
 				break;
+			}
 			case "compact":
 				toast("Compacting context…", "info");
 				void attempt(() => client.compact(sessionId, arg || undefined));

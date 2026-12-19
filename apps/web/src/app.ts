@@ -9,6 +9,7 @@ import { customView } from "./components/chat/CustomView.ts";
 import { newChat } from "./components/chat/NewChat.ts";
 import { openAccountsDialog } from "./components/dialogs/AccountsDialog.ts";
 import { openAddProjectDialog } from "./components/dialogs/AddProjectDialog.ts";
+import { openContextDialog } from "./components/dialogs/ContextDialog.ts";
 import { openMcpDialog } from "./components/dialogs/McpDialog.ts";
 import { openSearchDialog } from "./components/dialogs/SearchDialog.ts";
 import { openWorkflowDialog } from "./components/dialogs/WorkflowDialog.ts";
@@ -130,6 +131,7 @@ function shell(root: HTMLElement): void {
 	let mobileTab: "chat" | "view" = "chat";
 	let newChatProject: string | null | undefined;
 	let dialog: DialogHandle | undefined;
+	let dialogKind = "";
 
 	// Fixed slots, filled only when what they show changes: moving an element would reset its scroll, and an iframe's
 	// page with it.
@@ -144,6 +146,8 @@ function shell(root: HTMLElement): void {
 	const drawer = h("div", { class: "drawer" });
 	layout.append(side, main, viewPane, drawer);
 	root.append(layout);
+	drawer.inert = true;
+	drawer.setAttribute("aria-hidden", "true");
 
 	const setCollapsed = (value: boolean) => {
 		collapsed = value;
@@ -152,25 +156,32 @@ function shell(root: HTMLElement): void {
 	};
 	const setDrawer = (value: boolean) => {
 		drawer.classList.toggle("open", value);
+		// Closed, it is out of reach of Tab and screen readers.
+		drawer.inert = !value;
+		drawer.setAttribute("aria-hidden", String(!value));
 	};
-	const openDialog = (open: () => DialogHandle) => {
+	/** One dialog at a time: a new one replaces the open one. */
+	const openDialog = (kind: string, open: () => DialogHandle): DialogHandle => {
 		setDrawer(false);
 		dialog?.close();
+		dialogKind = kind;
 		dialog = open();
+		return dialog;
 	};
 	Object.assign(ui, {
 		showSidebar: () => (desktop.matches() ? setCollapsed(false) : setDrawer(true)),
-		openSearch: () => openDialog(openSearchDialog),
-		openWorkflows: (options = {}) => openDialog(() => openWorkflowDialog(options)),
+		openSearch: () => void openDialog("search", openSearchDialog),
+		openWorkflows: (options = {}) => void openDialog("workflows", () => openWorkflowDialog(options)),
 		openAddProject: () =>
-			openDialog(() =>
+			void openDialog("add-project", () =>
 				openAddProjectDialog((project) => {
 					dialog?.close();
 					ui.newChat(project.id);
 				}),
 			),
-		openMcp: () => openDialog(openMcpDialog),
-		openAccounts: () => openDialog(openAccountsDialog),
+		openMcp: () => void openDialog("mcp", openMcpDialog),
+		openAccounts: () => void openDialog("accounts", openAccountsDialog),
+		openContext: (sessionId) => openDialog("context", () => openContextDialog(sessionId)),
 		newChat: (projectId) => {
 			newChatProject = projectId;
 			setDrawer(false);
@@ -301,7 +312,8 @@ function shell(root: HTMLElement): void {
 		const mod = event.metaKey || event.ctrlKey;
 		if (mod && event.key.toLowerCase() === "k") {
 			event.preventDefault();
-			if (dialog && document.body.contains(dialog.body)) dialog.close();
+			// Cmd+K toggles Search; over another dialog it opens Search in its place.
+			if (dialogKind === "search" && dialog && document.body.contains(dialog.body)) dialog.close();
 			else ui.openSearch();
 		} else if (mod && event.shiftKey && event.key.toLowerCase() === "o") {
 			event.preventDefault();

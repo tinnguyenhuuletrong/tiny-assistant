@@ -561,13 +561,40 @@ export function toolSummary(tool: ToolState): string {
 }
 
 /** The models an engine can run, from the daemon's model list. */
-export function modelsForEngine<M extends { provider: string }>(
+export function modelsForEngine<M extends { provider: string; id: string; name?: string }>(
 	engine: { modelProviders?: string[]; models?: readonly M[] } | undefined,
 	models: readonly M[],
 ): M[] {
 	if (engine?.models) return [...engine.models];
 	const providers = engine?.modelProviders;
-	return providers ? models.filter((model) => providers.includes(model.provider)) : [...models];
+	return sortModels(providers ? models.filter((model) => providers.includes(model.provider)) : models);
+}
+
+/** A model's name as a family and a version: "Claude Opus 5.5" is ["Claude Opus", [5, 5]]. */
+function family(name: string): [string, number[]] {
+	const match = /^(.*?)[\s-]*(\d+(?:\.\d+)*)$/.exec(name.trim());
+	return match ? [match[1] ?? "", (match[2] ?? "").split(".").map(Number)] : [name, []];
+}
+
+/**
+ * The order pickers show models in: by provider (as listed), the provider's default first, then families by name, each
+ * newest first ("Claude Fable 5.2", "Claude Fable 5.1", ..., "Claude Haiku 5.5", ...).
+ */
+export function sortModels<M extends { provider: string; id: string; name?: string }>(models: readonly M[]): M[] {
+	const providers = [...new Set(models.map((model) => model.provider))];
+	const rank = (model: M) => (model.id === "default" ? 0 : 1);
+	return [...models].sort((a, b) => {
+		const byProvider = providers.indexOf(a.provider) - providers.indexOf(b.provider);
+		if (byProvider !== 0 || rank(a) !== rank(b)) return byProvider || rank(a) - rank(b);
+		const [familyA, versionA] = family(a.name || a.id);
+		const [familyB, versionB] = family(b.name || b.id);
+		if (familyA !== familyB) return familyA.localeCompare(familyB);
+		for (let i = 0; i < Math.max(versionA.length, versionB.length); i++) {
+			const difference = (versionB[i] ?? 0) - (versionA[i] ?? 0);
+			if (difference !== 0) return difference;
+		}
+		return 0;
+	});
 }
 
 /**

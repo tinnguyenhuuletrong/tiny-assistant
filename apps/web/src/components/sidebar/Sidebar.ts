@@ -205,30 +205,60 @@ export function sidebar(options: { mobile: boolean; onNavigate: () => void; onHi
 		);
 	};
 
-	// What the list was drawn from: the server state changes for other reasons too (MCP, models), and those leave it be.
+	// Each chat's row, kept while the chat's data stays the same; a changed row replaces itself in place. A streaming chat
+	// changes often, and a list rebuilt each time would lose the hover, the focus, and an open menu's row.
+	const drawnRows = new Map<number, { signature: string; el: HTMLElement }>();
+	let activeId: number | null = null;
+	const rowFor = (session: SessionInfo): HTMLElement => {
+		const signature = JSON.stringify([session, session.id === activeId]);
+		const drawn = drawnRows.get(session.id);
+		if (drawn?.signature === signature) return drawn.el;
+		const el = sessionRow(session, {
+			active: session.id === activeId,
+			onNavigate: options.onNavigate,
+			onMove: (target) => openMoveDialog(target),
+			onRenaming: (value) => {
+				renaming = value;
+				if (!value) drawList(true);
+			},
+		});
+		if (drawn?.el.isConnected) drawn.el.replaceWith(el);
+		drawnRows.set(session.id, { signature, el });
+		return el;
+	};
+
+	// What the list's layout was drawn from: which chats sit where, not what each row says. The server state changes for
+	// other reasons too (MCP, models), and those leave it be.
 	let drawnFrom = "";
 	const drawList = (force = false) => {
 		// A rename in progress keeps its input: the list draws again when it ends.
 		if (renaming) return;
 		const state = client.state;
 		const current = route();
-		const activeId = current.name === "session" ? current.id : null;
-		const from = JSON.stringify([state?.sessions, state?.projects, activeId, collapsedGroups, expanded]);
-		if (from === drawnFrom && !force) return;
-		drawnFrom = from;
+		activeId = current.name === "session" ? current.id : null;
 		const groups = groupsOf(state);
-		const rows = (sessions: SessionInfo[]) =>
-			sessions.map((session) =>
-				sessionRow(session, {
-					active: session.id === activeId,
-					onNavigate: options.onNavigate,
-					onMove: (target) => openMoveDialog(target),
-					onRenaming: (value) => {
-						renaming = value;
-						if (!value) drawList(true);
-					},
-				}),
-			);
+		const ids = (sessions: SessionInfo[]) => sessions.map((session) => session.id);
+		const from = JSON.stringify([
+			ids(groups.pinned),
+			ids(groups.chats),
+			ids(groups.archived),
+			groups.projects.map((project) => [
+				project.id,
+				project.name,
+				project.path,
+				ids(groups.byProject.get(project.id) ?? []),
+			]),
+			collapsedGroups,
+			expanded,
+		]);
+		if (from === drawnFrom && !force) {
+			for (const session of state?.sessions ?? []) if (drawnRows.get(session.id)?.el.isConnected) rowFor(session);
+			return;
+		}
+		drawnFrom = from;
+		const live = new Set((state?.sessions ?? []).map((session) => session.id));
+		for (const id of drawnRows.keys()) if (!live.has(id)) drawnRows.delete(id);
+		const rows = (sessions: SessionInfo[]) => sessions.map(rowFor);
 		const empty = () => h("div", { class: "sidebar-empty" }, "No chats yet");
 
 		fill(

@@ -11,7 +11,7 @@ import { ui } from "../../lib/ui.ts";
 import { iconButton } from "../ui/Button.ts";
 import { parseRunArg } from "./ChatView.ts";
 import { composer, type SlashCommand } from "./Composer.ts";
-import { enginePicker, modelPicker, projectPicker, thinkingPicker } from "./Pickers.ts";
+import { connectorsPicker, enginePicker, modelPicker, projectPicker, thinkingPicker } from "./Pickers.ts";
 
 const COMMANDS: SlashCommand[] = [{ name: "run", description: "Run a workflow", argHint: "<workflow>" }];
 
@@ -59,6 +59,9 @@ export function newChat(initialProject?: string | null): View {
 	let chosenEngine: string | null = null;
 	let model: string | null = null;
 	let thinking: ThinkingLevel | null = null;
+	// Connectors switched here, before the first message; the others start as tiny.yaml says.
+	let connectorChoice: Record<string, boolean> = {};
+	let chromeChoice: boolean | null = null;
 	let submitting = false;
 
 	// What submit reads: the latest drawn choice.
@@ -78,6 +81,8 @@ export function newChat(initialProject?: string | null): View {
 					...(engine ? { engine } : {}),
 					model: modelValue ?? undefined,
 					thinking: thinking ?? undefined,
+					...(Object.keys(connectorChoice).length > 0 ? { connectors: connectorChoice } : {}),
+					...(chromeChoice !== null && engine === "claude-code" ? { chrome: chromeChoice } : {}),
 				}),
 			);
 			submitting = false;
@@ -118,7 +123,15 @@ export function newChat(initialProject?: string | null): View {
 	let toolbar: Child = null;
 	function draw() {
 		const state = client.state;
-		const choice = JSON.stringify([chosenProject, chosenEngine, model, thinking, submitting]);
+		const choice = JSON.stringify([
+			chosenProject,
+			chosenEngine,
+			model,
+			thinking,
+			connectorChoice,
+			chromeChoice,
+			submitting,
+		]);
 		if (state === drawnState && choice === drawnChoice) return;
 		drawnState = state;
 		drawnChoice = choice;
@@ -137,7 +150,14 @@ export function newChat(initialProject?: string | null): View {
 		chosen = { projectId, ...(engine ? { engine: engine.id } : {}), model: modelValue };
 
 		const showThinking = !currentModel || currentModel.reasoning;
+		const connectors = (state?.mcp ?? []).map((server) => ({
+			server,
+			on: connectorChoice[server.name] ?? server.defaultOn,
+		}));
+		const chrome = engine?.id === "claude-code" ? (chromeChoice ?? engine.chrome ?? false) : undefined;
 		const toolbarSignature = JSON.stringify([
+			connectors.map(({ server, on }) => [server.name, server.tools, server.description, on]),
+			chrome,
 			projects.map((project) => [project.id, project.name, project.path]),
 			projectId,
 			engines.map((item) => [item.id, item.name, item.note, item.available, item.reason]),
@@ -172,6 +192,18 @@ export function newChat(initialProject?: string | null): View {
 						thinking = level;
 						draw();
 					}),
+				connectorsPicker(
+					connectors,
+					chrome,
+					(name, on) => {
+						connectorChoice = { ...connectorChoice, [name]: on };
+						draw();
+					},
+					(on) => {
+						chromeChoice = on;
+						draw();
+					},
+				),
 			];
 		}
 		input.update({

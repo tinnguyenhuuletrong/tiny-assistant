@@ -22,8 +22,8 @@ export type MenuOptions = { align?: "start" | "end"; minWidth?: number; maxWidth
 const open = new WeakMap<HTMLElement, () => void>();
 
 /**
- * A menu anchored to an element, closed by a choice, a click outside, Escape, or a resize. Opening it again from the
- * same anchor closes it instead (a toggle).
+ * A menu anchored to an element, closed by a choice, a click outside, Escape, a resize, or its anchor leaving the page
+ * (a redraw). Opening it again from the same anchor closes it instead (a toggle).
  */
 export function openMenu(anchor: HTMLElement, items: readonly MenuItem[], options: MenuOptions = {}): () => void {
 	const existing = open.get(anchor);
@@ -38,11 +38,17 @@ export function openMenu(anchor: HTMLElement, items: readonly MenuItem[], option
 		document.removeEventListener("pointerdown", onPointer, true);
 		document.removeEventListener("keydown", onKey, true);
 		window.removeEventListener("resize", close);
+		clearInterval(anchorWatch);
 		menu.remove();
 	};
 	const menu = h(
 		"div",
-		{ class: "menu scroll-thin", role: "menu", style: { visibility: "hidden", top: "0", left: "0" } },
+		{
+			class: "menu scroll-thin",
+			role: "menu",
+			// Measured with its width limit, so the placement below sees the height it will have.
+			style: { visibility: "hidden", top: "0", left: "0", ...(maxWidth ? { maxWidth: `${maxWidth}px` } : {}) },
+		},
 		items.map((item) => {
 			if (item.kind === "separator") return h("div", { class: "menu-separator" });
 			if (item.kind === "header") return h("div", { class: "menu-header" }, item.label);
@@ -50,7 +56,8 @@ export function openMenu(anchor: HTMLElement, items: readonly MenuItem[], option
 				"button",
 				{
 					type: "button",
-					role: "menuitem",
+					role: item.checked === undefined ? "menuitem" : "menuitemradio",
+					...(item.checked !== undefined ? { "aria-checked": String(item.checked) } : {}),
 					class: cn("menu-item", item.danger && "danger"),
 					disabled: item.disabled,
 					onclick: () => {
@@ -94,7 +101,7 @@ export function openMenu(anchor: HTMLElement, items: readonly MenuItem[], option
 		buttons[(next + buttons.length) % buttons.length]?.focus();
 	};
 	document.body.append(menu);
-	// Place it once it has a size: below the anchor if it fits, else above.
+	// Place it once it has a size: below the anchor if it fits there, else on the side with more room.
 	const rect = anchor.getBoundingClientRect();
 	const margin = 8;
 	const vw = window.innerWidth;
@@ -102,7 +109,7 @@ export function openMenu(anchor: HTMLElement, items: readonly MenuItem[], option
 	const width = Math.min(Math.max(menu.offsetWidth, minWidth), maxWidth ?? Number.POSITIVE_INFINITY, vw - margin * 2);
 	const below = vh - rect.bottom - margin;
 	const above = rect.top - margin;
-	const placeBelow = below >= Math.min(menu.scrollHeight, 240) || below >= above;
+	const placeBelow = below >= menu.scrollHeight || below >= above;
 	const maxHeight = Math.max(120, (placeBelow ? below : above) - 4);
 	let left = align === "end" ? rect.right - width : rect.left;
 	left = Math.min(Math.max(margin, left), vw - width - margin);
@@ -114,9 +121,14 @@ export function openMenu(anchor: HTMLElement, items: readonly MenuItem[], option
 		maxHeight: `${maxHeight}px`,
 		...(placeBelow ? { top: `${rect.bottom + 4}px` } : { top: "", bottom: `${vh - rect.top + 4}px` }),
 	});
+	// A long list opens at the current choice.
+	menu.querySelector<HTMLElement>('[aria-checked="true"]')?.scrollIntoView({ block: "nearest" });
 	document.addEventListener("pointerdown", onPointer, true);
 	document.addEventListener("keydown", onKey, true);
 	window.addEventListener("resize", close);
+	const anchorWatch = setInterval(() => {
+		if (!anchor.isConnected) close();
+	}, 250);
 	open.set(anchor, close);
 	anchor.setAttribute("aria-expanded", "true");
 	return close;

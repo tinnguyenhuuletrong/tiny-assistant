@@ -360,5 +360,9 @@ describe("MCP servers per chat", () => {
 		expect(await switches()).toEqual(["fake: false"]);
 		const other = await service!.createSession({});
 		expect([...(await service!.connectorsOn(other.id))]).toEqual([]);
+		// A new chat can start with a server switched, before its first message.
+		const chosen = await service!.createSession({ connectors: { fake: true } });
+		expect([...(await service!.connectorsOn(chosen.id))]).toEqual(["fake"]);
+		await expect(service!.createSession({ chrome: true })).rejects.toThrow("Claude Code chats");
 	});
 });

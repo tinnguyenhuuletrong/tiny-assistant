@@ -1,3 +1,5 @@
+import type { DialogHandle } from "../components/ui/Dialog.ts";
+
 export type WorkflowDialogOptions = {
 	name?: string;
 	/** JSON input text to prefill. */
@@ -15,6 +17,8 @@ export type UiActions = {
 	openAddProject: () => void;
 	openMcp: () => void;
 	openAccounts: () => void;
+	/** What the model of a chat sees; the handle closes it (when the chat closes). */
+	openContext: (sessionId: number) => DialogHandle;
 	/** Go to the new chat screen, optionally preselecting a project (`null` = no project). */
 	newChat: (projectId?: string | null) => void;
 };
@@ -30,5 +34,6 @@ export const ui: UiActions = {
 	openAddProject: unset,
 	openMcp: unset,
 	openAccounts: unset,
+	openContext: unset,
 	newChat: unset,
 };
