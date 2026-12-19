@@ -209,11 +209,20 @@ function startDrag(event, id, element) {
 	element.addEventListener("pointercancel", drop);
 }
 
+// The picture's own address, in a new tab, to see it at its full size.
+const full = Object.assign(document.createElement("a"), {
+	className: "full",
+	target: "_blank",
+	rel: "noopener",
+	textContent: "Open full size in a new tab",
+});
+lightbox.append(full);
+
 let openedAt = 0;
 function openPicture(src, caption) {
 	lightbox.querySelector("img").src = src;
 	lightbox.querySelector(".caption").textContent = caption;
-	lightbox.querySelector(".full").href = src;
+	full.href = src;
 	openedAt = Date.now();
 	lightbox.showModal();
 }

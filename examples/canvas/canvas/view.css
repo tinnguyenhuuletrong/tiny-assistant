@@ -142,8 +142,8 @@ body {
 	background: var(--tiny-surface-2);
 	color: var(--tiny-fg);
 }
-#zoom-level {
-	min-width: 48px !important;
+#zoom #zoom-level {
+	min-width: 48px;
 }
 
 /* A picture at full size: any click or Escape closes it. */
