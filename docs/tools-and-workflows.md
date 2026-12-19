@@ -55,7 +55,8 @@ export default defineWorkflow({
 ```
 
 Run it from the web app ("Run workflow"), the TUI (`/run repo-review {"focus":"security"}`), or the API
-(`POST /api/workflows/run`). Stopping the session stops the run.
+(`POST /api/workflows/run`). Stopping the session stops the run. Agent steps run on the Tiny loop, whichever engine
+your other chats use; the run dialog picks their model and thinking level.
 
 Give a workflow `examples` so people know what to type. The web app shows them as one-tap choices above a form built
 from the input schema (with each field's `description` as its hint), and `/run <name>` in the TUI offers them as a

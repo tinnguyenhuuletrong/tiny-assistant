@@ -99,6 +99,16 @@ describe("human in the loop", () => {
 		expect(items.filter((entry) => entry.kind === "tiny.workflow.log")).toHaveLength(1);
 	});
 
+	test("a run's new chat takes the model and thinking level chosen for it", async () => {
+		fx = fixture();
+		writeApproval(`{ choices: ["Approve", "Reject"] }`);
+		service = await fx.open();
+		const model = service.state().models.map((item) => `${item.provider}/${item.id}`)[0]!;
+		const { sessionId } = await service.runWorkflow({ name: "approval", model, thinking: "high" });
+		expect(service.session(sessionId)).toMatchObject({ engine: "pi", model, thinking: "high" });
+		expect(await status(service.runWorkflow({ name: "approval", model: "nope/none" }))).toBe(400);
+	});
+
 	test("the question survives a restart", async () => {
 		fx = fixture();
 		const log = writeApproval(`{ choices: ["Approve", "Reject"] }`);

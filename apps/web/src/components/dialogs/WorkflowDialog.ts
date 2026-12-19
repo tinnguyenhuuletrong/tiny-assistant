@@ -1,12 +1,12 @@
-import { scheduleText, type WorkflowInfo } from "@tiny/core";
-import { ArrowLeft, Play, Sparkles, Workflow } from "lucide";
+import { modelsForEngine, scheduleText, type ThinkingLevel, type WorkflowInfo } from "@tiny/core";
+import { ArrowLeft, Bot, Play, Sparkles, Workflow } from "lucide";
 import { client } from "../../lib/client.ts";
 import { fill, h, icon } from "../../lib/dom.ts";
 import { navigate } from "../../lib/router.ts";
 import { type FormField, formFields, isFilled, sampleFromSchema } from "../../lib/schema.ts";
 import { attempt } from "../../lib/toast.ts";
 import { ui, type WorkflowDialogOptions } from "../../lib/ui.ts";
-import { projectPicker } from "../chat/Pickers.ts";
+import { modelPicker, projectPicker, thinkingPicker } from "../chat/Pickers.ts";
 import { button } from "../ui/Button.ts";
 import { type DialogHandle, openDialog } from "../ui/Dialog.ts";
 import { spinner } from "../ui/Spinner.ts";
@@ -213,6 +213,20 @@ export function openWorkflowDialog(options: WorkflowDialogOptions): DialogHandle
 		footer.hidden = false;
 		let input = prefill ?? initialInput(workflow);
 		let projectId = options.projectId ?? null;
+		// Agent steps run on the Tiny loop: its models, and the defaults a new Tiny chat would start with.
+		const state = client.state;
+		const models = modelsForEngine(
+			state?.engines.find((engine) => engine.id === "pi"),
+			state?.models ?? [],
+		);
+		const remembered = state?.defaults.engineModels?.pi ?? state?.defaults.model;
+		let model: string | null =
+			models.find((item) => `${item.provider}/${item.id}` === remembered) !== undefined
+				? (remembered ?? null)
+				: models[0]
+					? `${models[0].provider}/${models[0].id}`
+					: null;
+		let thinking: ThinkingLevel = state?.defaults.thinking ?? "medium";
 		let inChat = false;
 		let running = false;
 		const fields = formFields(workflow.input);
@@ -353,32 +367,55 @@ export function openWorkflowDialog(options: WorkflowDialogOptions): DialogHandle
 				footer,
 				h(
 					"div",
-					{ class: "dialog-inline wrap" },
-					options.sessionId !== undefined &&
-						h(
-							"label",
-							{ class: "dialog-check small muted" },
-							h("input", {
-								type: "checkbox",
-								checked: inChat,
-								onchange: (event: Event) => {
-									inChat = (event.target as HTMLInputElement).checked;
+					{ class: "dialog-inline wf-footer" },
+					h(
+						"div",
+						{ class: "wf-choices" },
+						options.sessionId !== undefined &&
+							h(
+								"label",
+								{ class: "dialog-check small muted" },
+								h("input", {
+									type: "checkbox",
+									checked: inChat,
+									onchange: (event: Event) => {
+										inChat = (event.target as HTMLInputElement).checked;
+										drawFooter();
+									},
+								}),
+								"Run in this chat",
+							),
+						!inChat &&
+							projectPicker(
+								projectId,
+								client.state?.projects ?? [],
+								(id) => {
+									projectId = id;
 									drawFooter();
 								},
-							}),
-							"Run in this chat",
-						),
-					!inChat &&
-						projectPicker(
-							projectId,
-							client.state?.projects ?? [],
-							(id) => {
-								projectId = id;
+								() => ui.openAddProject(),
+							),
+						// Shown, not chosen: agent steps run on the Tiny loop.
+						!inChat &&
+							h(
+								"span",
+								{ class: "pill wf-engine", title: "Workflows run their agent steps on Tiny" },
+								icon(Bot, { size: 3.5 }),
+								state?.engines.find((engine) => engine.id === "pi")?.name ?? "Tiny",
+							),
+						!inChat &&
+							models.length > 0 &&
+							modelPicker(model, models, (key) => {
+								model = key;
 								drawFooter();
-							},
-							() => ui.openAddProject(),
-						),
-					h("div", { class: "grow" }),
+							}),
+						!inChat &&
+							(models.find((item) => `${item.provider}/${item.id}` === model)?.reasoning ?? true) &&
+							thinkingPicker(thinking, (level) => {
+								thinking = level;
+								drawFooter();
+							}),
+					),
 					footerStatus,
 					runButton,
 				),
@@ -396,6 +433,7 @@ export function openWorkflowDialog(options: WorkflowDialogOptions): DialogHandle
 					input: parsed.value,
 					projectId,
 					sessionId: inChat ? options.sessionId : undefined,
+					...(inChat ? {} : { ...(model ? { model } : {}), thinking }),
 				}),
 			);
 			running = false;

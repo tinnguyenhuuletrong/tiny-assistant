@@ -1128,6 +1128,9 @@ export class AssistantService {
 		input?: unknown;
 		sessionId?: number;
 		projectId?: string | null;
+		/** For the run's new chat. */
+		model?: string;
+		thinking?: ThinkingLevel;
 	}): Promise<{ sessionId: number; runId: number }> {
 		const def = this.workflows.get(input.name);
 		if (!def) throw new HttpError(404, `No workflow "${input.name}"`);
@@ -1142,7 +1145,15 @@ export class AssistantService {
 		}
 		const sessionId =
 			input.sessionId ??
-			(await this.createSession({ projectId: input.projectId, title: `⚙ ${def.name}`, workflow: def.name })).id;
+			(
+				await this.createSession({
+					projectId: input.projectId,
+					title: `⚙ ${def.name}`,
+					workflow: def.name,
+					...(input.model ? { model: input.model } : {}),
+					...(input.thinking ? { thinking: input.thinking } : {}),
+				})
+			).id;
 		const conversation = await this.#conversation(sessionId);
 		await this.#feed(sessionId);
 		const taskId = await conversation.commit(async (tx) => {

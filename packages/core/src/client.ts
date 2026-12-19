@@ -426,7 +426,15 @@ export class AssistantClient {
 		return this.#post(`/api/sessions/${id}/reset`, {});
 	}
 
-	runWorkflow(input: { name: string; input?: unknown; sessionId?: number; projectId?: string | null }): Promise<{
+	/** `model` and `thinking`: for the run's new chat (the Tiny loop runs its agent steps); a run in a chat uses the chat's. */
+	runWorkflow(input: {
+		name: string;
+		input?: unknown;
+		sessionId?: number;
+		projectId?: string | null;
+		model?: string;
+		thinking?: ThinkingLevel;
+	}): Promise<{
 		sessionId: number;
 		runId: number;
 	}> {

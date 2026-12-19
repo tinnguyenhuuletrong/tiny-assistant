@@ -536,3 +536,23 @@
 .dialog-row.top > .icon {
 	margin-top: 0.125rem;
 }
+
+/* The engine a workflow runs on: shown, not chosen. */
+.wf-engine,
+.wf-engine:hover {
+	background: transparent;
+	cursor: default;
+}
+
+/* The run footer: the choices wrap on their own line(s); Run stays at the right. */
+.wf-footer {
+	align-items: flex-end;
+}
+.wf-choices {
+	display: flex;
+	min-width: 0;
+	flex: 1;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem;
+}
