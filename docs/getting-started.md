@@ -1,0 +1,97 @@
+# Getting started
+
+From nothing to your own assistant, running on your Mac and reachable from your phone.
+
+## Install
+
+You need [Bun](https://bun.sh) 1.3 or newer and [Claude Code](https://code.claude.com) on your `PATH`, logged in to
+your subscription (`claude auth login`). Optional: [Tailscale](https://tailscale.com) to reach the daemon from your
+phone, and agy (Google's Antigravity CLI, logged in with `agy login`) for agy chats.
+
+```sh
+git clone https://github.com/tinnguyenhuuletrong/tiny-assistant.git && cd tiny-assistant
+make install
+```
+
+## Your first assistant
+
+Your assistant is one folder, `assistant/`. Start from an example:
+
+```sh
+cp -R examples/basic assistant     # the chat, with example tools and workflows
+# or
+cp -R examples/canvas assistant    # a canvas beside the chat, which you and the AI both edit
+cp assistant/tiny.example.yaml assistant/tiny.yaml   # optional with basic; with canvas it turns the canvas on
+make start                         # builds the web app, starts the daemon on http://127.0.0.1:7777
+```
+
+Open <http://127.0.0.1:7777>. A few things to try:
+
+- **Chat.** Ask anything. The answer streams with every step the AI takes.
+- **Work in a project.** "Add a folder as a project", start a chat in it: the AI reads, edits, and runs code there.
+- **Pick who runs the chat.** Tiny (tiny's own durable loop), Claude Code, or agy. See [Engines](engines.md).
+- **Run a workflow.** "Workflows" in the sidebar: `checkout` shows a rollback, `expense-approval` asks you a question.
+- **The terminal.** `make tui` in another terminal follows the same chats, live.
+
+## Your assistant folder
+
+`assistant/` is your project, kept out of git; everything else in this repo is the library that runs it. The examples in
+`examples/` are starting points:
+
+| Example                        | What it is                                                                                       |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| [`basic`](../examples/basic)   | the standard chat, with example tools and workflows; its `tiny.example.yaml` lists every setting |
+| [`canvas`](../examples/canvas) | a custom UI beside the chat: a board of notes that you and the AI both edit                      |
+
+```text
+assistant/
+  tiny.yaml     settings (copy tiny.example.yaml, which lists every default)
+  .env          secrets: TINY_TOKEN, TINY_MASTER_KEY, model provider keys, anything tiny.yaml uses as ${NAME}
+  SYSTEM.md     extra instructions for every chat
+  tools/        your tools
+  workflows/    your workflows
+  canvas/       optional, named by `ui:` in tiny.yaml: a custom UI (state.ts, index.html)
+```
+
+Everything in it is optional. Tools, workflows, and `SYSTEM.md` reload as you edit; `tiny.yaml` and `.env` (both kept
+out of git) are read at start, so restart the daemon after changing them. A mistake (an unknown key, a wrong type, a
+`${NAME}` that is not set) stops the start with the path of every problem. Settings that used to be `TINY_*` variables
+are refused with their new place.
+
+To keep the folder somewhere else, such as a git repo of its own, start the daemon with
+`TINY_ASSISTANT_DIR=~/my-assistant`. Your tools and workflows import `tiny-assistant/define`, which the daemon provides:
+the folder needs no `node_modules`, unless your own code uses npm packages (`bun add` them there).
+
+## Use it from your phone
+
+```sh
+cp assistant/tiny.example.yaml assistant/tiny.yaml  # if you have no tiny.yaml yet: every setting is in examples/basic/
+make service-install  # launchd: starts at login, restarts if it dies; logs: make logs
+make tailscale-serve  # https://<mac-mini>.<tailnet>.ts.net -> the daemon
+```
+
+On the phone, open the tailnet URL and use "Add to Home Screen". Only loopback and tailnet addresses may connect; set
+`access.allowedLogins` to restrict it to your Tailscale identity (other tailnet clients then need the token), or
+`TINY_TOKEN` (in `.env`, at least 16 characters) for a shared secret. Browsers may only make changes from the daemon's
+own address (or `server.publicUrl`), and only this machine's own names reach it: add another name to
+`access.allowedHosts`. `limits.dailyUsd` stops new messages and workflows once a day's runs cost that much.
+
+## The TUI from any machine
+
+The daemon serves the TUI as one file:
+
+```sh
+curl -fsSL https://<mac-mini>.<tailnet>.ts.net/tui.js -o tiny.js
+bun tiny.js https://<mac-mini>.<tailnet>.ts.net
+```
+
+In the TUI: type to chat, `/` for commands (`/new`, `/sessions`, `/project`, `/model`, `/run`, `/answer`, `/compact`,
+...), `ctrl+p` switches sessions, `ctrl+o` expands tool output and thinking, `esc` stops a run. When a workflow in any
+session asks you something, the TUI rings, the footer shows `? N questions waiting for you`, and `ctrl+g` jumps there.
+
+## Next
+
+- [Tools and workflows](tools-and-workflows.md): give the AI your own tools; script multi-step jobs that survive
+  restarts.
+- [Custom UI](custom-ui.md): give your assistant its own screen.
+- [Engines](engines.md), [MCP servers](mcp.md), [Reference](reference.md).

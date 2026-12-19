@@ -367,6 +367,16 @@ it (the vendor folders with agy, step 3), not up front.
 | 10  | Workflow `schedule`                                                                                                   | small |
 | 11  | The chat rebuilt as a native UI; then remove React, Tailwind and Vite                                                 | large |
 
+### Status
+
+Steps 1 to 5 are built (branch `v2`). What is different from the table:
+
+- Messages sent during an agy turn queue and run next, as in Claude Code chats; true mid-turn input is step 6.
+- The demo has no running timer and the view no refresh button: a view redraws on every change, so neither was needed.
+- The user guide for custom UIs is [docs/custom-ui.md](../../custom-ui.md); this folder keeps the reasons.
+
+Next: steps 6 to 11.
+
 ## 12. Not doing
 
 - A middle kind (tiny's prompt and tools inside a vendor CLI). A or B, nothing between.

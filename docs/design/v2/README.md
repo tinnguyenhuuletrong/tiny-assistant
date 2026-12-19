@@ -1,6 +1,6 @@
 # tiny-assistant v2
 
-Approved 2026-12-19. Read in this order:
+Approved 2026-12-19; steps 1 to 5 built (see [plan.md](plan.md), section 11). Read in this order:
 
 | Doc                          | What it holds                                                                                        |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------- |

@@ -19,7 +19,8 @@ assistant/
     view.css       its look, with the shell's colors from /tiny.css
 ```
 
-How it works (the full spec: [docs/design/v2/custom-ui.md](../../docs/design/v2/custom-ui.md)):
+How it works ([the guide](../../docs/custom-ui.md) builds one from scratch; the spec is
+[docs/design/v2/custom-ui.md](../../docs/design/v2/custom-ui.md)):
 
 - **State is pi-durable documents.** `doc<Board>(...)` in `state.ts` is one durable document per chat, in the chat's
   feed as `docs["ui.board"]`. A change of shape raises `version` and adds `migrate`.

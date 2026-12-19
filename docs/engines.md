@@ -1,0 +1,127 @@
+# Engines: who runs a chat
+
+The engine runs a chat's turns. Pick it when you start a chat (the web app's **Run with** picker, `/engine` in the TUI);
+each choice shows a note on what it does. The engine and model a chat starts with become the defaults for the next one.
+
+| Engine          | What runs a turn                                                                                                                                                                                                                                                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Tiny** (`pi`) | tiny's own loop on pi-durable. Every model turn and tool call is a durable task that picks up after a restart. Uses tiny's tools and workflows, and any model provider.                                                                                                                                                                     |
+| **Claude Code** | Claude Code itself, through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview), in the project folder, set up the way `claude` starts there: user, project, and local settings, so CLAUDE.md, skills, plugins, hooks, MCP servers, and permission rules load. Claude in Chrome is on, and permissions are bypassed. |
+| **agy**         | Google's Antigravity CLI, over its [Agent Client Protocol](https://agentclientprotocol.com) server (`agy acp`), in the project folder, on your Google plan: its own tools (shell, files, browser, image generation) and its models (Gemini, and Claude through Google). Every step is allowed without asking.                               |
+
+Claude Code and agy are **vendor CLIs**: an AI provider's own agent, which runs the turn itself. tiny gives them its
+tools, records what they do, and resumes their session. A Claude Code chat keeps Claude Code's own session and resumes it on every message. tiny records each turn into the
+pi-durable session as it happens: messages, tool calls and results, usage and cost. So search, run metrics, Stop, and
+the live view work as for any chat. The first turn notes what Claude Code loaded (version, model, tools, MCP servers,
+skills).
+
+What differs from a Tiny chat (for Claude Code and agy alike):
+
+- **Durability.** Each finished message and tool result is committed as it arrives. If the daemon dies mid-turn, the
+  turn ends `interrupted` and is not rerun, because its tools may already have changed files. Your next message
+  continues Claude Code's session where it stopped.
+- **Mid-turn messages.** Messages you send during a turn queue and run next (no steering).
+- **Context.** `/compact` asks Claude Code to compact. `/reset` starts a new session of the CLI; the transcript stays.
+- **Workflows.** They run in Tiny chats only.
+
+Settings (`tiny.yaml`): `engines` (default `[claude-code]`; `[]` for Tiny only), `claude.permissionMode` (default
+`bypassPermissions`), `claude.chrome` (`on`, `off`, `settings`), `claude.command`. The CLI uses your Claude login:
+`ANTHROPIC_API_KEY` is dropped unless `claude.useApiKey` is `true`.
+
+## agy
+
+Turn it on in `tiny.yaml` and log in once (`agy login`):
+
+```yaml
+engines: [claude-code, agy]
+agy:
+  command: agy # a name on the PATH or a path
+```
+
+- **Models.** An agy chat picks from agy's own models (Gemini Neon, Carbon, ..., and Claude), each with its thinking
+  level in the name. The list updates from agy itself after the first agy chat.
+- **Each turn** starts `agy acp` in the chat's folder (a project, or `~/.tiny-assistant/agy/<chat>` for a plain chat),
+  loads agy's session, sends your message, and records agy's steps as they come. Stop cancels the turn.
+- **Tools.** agy gets the MCP servers of `tiny.yaml` and the custom UI's tools through a local endpoint that lives for
+  one turn, with its own token: your `TINY_TOKEN` never reaches agy (which saves its sessions' settings on disk).
+- **Speed.** Each model round trip takes a few seconds; an image takes about a minute, mostly in a subagent that
+  reports nothing meanwhile. Usage is shown in tokens: your plan's quota pays, so there is no cost.
+- Tested with agy 1.6.1; notes on its quirks are in
+  [`apps/server/src/vendors/agy/NOTES.md`](../apps/server/src/vendors/agy/NOTES.md).
+
+## Monitoring Claude Code (OpenTelemetry)
+
+Set `claude.telemetry` to an OTLP/HTTP endpoint and Claude Code exports its own
+[telemetry](https://code.claude.com/docs/en/monitoring-usage) there, from both ways tiny runs it: Claude Code chats
+(the Agent SDK) and Tiny chats on a `claude-code/...` model (the `claude -p` calls of pi-claude-code). Metrics (tokens,
+cost, active time, lines of code), events (prompts, API requests and errors, tool decisions and results, hooks, MCP
+connections), and traces (model requests and tool calls, with their durations).
+
+```yaml
+claude:
+  telemetry:
+    endpoint: http://127.0.0.1:7070 # e.g. tiny-eye, an OpenTelemetry Collector, Grafana Alloy, ...
+    content: false # true also exports prompt and response text, tool arguments (Bash commands, file paths), and tool output
+```
+
+tiny sets the `OTEL_*` variables: OTLP over HTTP (protobuf), metrics as cumulative counters (what Prometheus-style
+backends store; Claude Code defaults to delta), every signal exported each second (the
+[Agent SDK advice](https://code.claude.com/docs/en/agent-sdk/observability) for short-lived processes). Any `OTEL_*`
+or `CLAUDE_CODE_*` variable you set in `.env` yourself wins; `OTEL_RESOURCE_ATTRIBUTES` is extended. Resource tags:
+
+| Path              | Tags                                                                                                 |
+| ----------------- | ---------------------------------------------------------------------------------------------------- |
+| Claude Code chats | `tiny.engine=claude-code`, `tiny.session.id`, `tiny.project`, a fresh `service.instance.id` per turn |
+| Tiny chats        | `tiny.engine=pi` (set in the daemon's environment at start, so tools' programs inherit `OTEL_*` too) |
+
+Every turn (Claude Code) or model call (Tiny) is its own `claude` process whose counters start at zero, and a short
+one exports once, at exit: the last value of each process's series (`service.instance.id`, or Claude Code's
+`session.id` for Tiny chats) is what it used, so sum `max_over_time` per process rather than `rate`. Without
+`content: true`, prompts and tool details stay out, as in Claude Code. Claude Code still adds your
+account's identity attributes (user id, email, organization), so send it only somewhere you trust.
+
+Limits seen with Claude Code 2.1.330: Claude Code chats don't export the `claude_code.interaction` root span, so each
+model request and tool call is its own trace (`TRACEPARENT` is not applied either); and pi-claude-code may stop a
+worker before it flushes, so Tiny chats' numbers can be incomplete.
+
+[tiny-eye's machine example](https://github.com/tinnguyenhuuletrong/tiny-eye/tree/main/examples/machine) has a
+Claude Code dashboard for this: cost and tokens per engine and tiny session, tool calls by tool, model latency, the
+slowest steps as traces, and the events.
+
+## Adding an engine
+
+Each vendor CLI is one module in [`apps/server/src/vendors/`](../apps/server/src/vendors/), and only that module speaks
+its wire format: `claude-code.ts` (the Agent SDK), `agy/` (ACP). To add one (Codex, Gemini CLI, ...): implement `Engine`
+from [`vendors/types.ts`](../apps/server/src/vendors/types.ts) and list it in `createEngines`
+([`vendors/index.ts`](../apps/server/src/vendors/index.ts)). An engine has an id, a name, a note, the models it runs (a
+provider's, or its own), an availability check, and `run(turn)`, which streams `session`, `partial`, `assistant`,
+`toolResult`, `retry`, `notice`, and `done` events. A turn brings the chat's tools (`turn.tools`) and MCP servers
+for the engine to hand to its CLI. The durable turn task ([`agent.ts`](../apps/server/src/agent.ts)) and the clients do
+the rest. Record a real session as a fixture and test the translation on it, as `agy/` does.
+
+## Files and images in messages
+
+Attach files to any message, in either engine:
+
+- **Web app.** Paste with Ctrl/Cmd+V (a screenshot, an image copied in a browser, files copied in Finder), drop files
+  on the message box, or use the paperclip. Files upload as soon as you add them; a message can be files alone.
+- **TUI.** Ctrl+V attaches the clipboard's image (or files copied in Finder). Dragging files into the terminal attaches
+  them instead of typing their paths. `/attach <path…>` attaches by path; `/detach` drops them. (Clipboard: macOS
+  through `osascript`, Linux through `wl-paste` or `xclip`.)
+
+What the model gets depends on the engine. Each engine declares the file types it takes natively (`media.inline`):
+
+| Engine      | Given to the model                                              |
+| ----------- | --------------------------------------------------------------- |
+| Tiny (pi)   | images (when the chat's model takes images); PDFs as their text |
+| Claude Code | images and PDFs                                                 |
+| agy         | images                                                          |
+
+Every other file still reaches it. Small text files (Markdown, code, CSV, JSON, ...; up to 64 KB) are included in the
+message, and so is the text of a PDF the engine does not take natively: pi-ai messages carry only text and images, so a
+Tiny chat reads PDFs this way, with any model (page by page, up to 100,000 characters). A scanned PDF has no text to
+extract, and the model is told so. Every file is also listed with its path on the daemon's machine, so the engine's
+tools can open it. Images are resized
+to fit the model's limits (2000×2000, under 5 MB). Files are kept under `~/.tiny-assistant/uploads`; the limit per file
+is `uploads.maxMb` (default 30). A new engine only declares its
+`media.inline` and builds content from the prepared attachments it is given.
