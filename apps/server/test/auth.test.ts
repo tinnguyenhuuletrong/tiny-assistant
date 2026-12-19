@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { hostname } from "node:os";
 import { authorize, isAllowedHost, isTrustedAddress, MAX_FAILURES, TokenGuard } from "../src/auth.ts";
 import { parseConfig } from "../src/config.ts";
 
@@ -119,5 +120,26 @@ describe("auth", () => {
 		expect(guess("secret", "100.64.0.10").ok).toBe(true); // other clients are not held up
 		expect(guard.blocked("100.64.0.9", Date.now() + 61_000)).toBe(false);
 		expect(guess("secret").ok).toBe(true);
+	});
+
+	test("nobody can lock the owner out: no token, this machine, and other sites' pages are not guesses", () => {
+		const config = { ...parseConfig(""), token: "secret" };
+		const guard = new TokenGuard();
+		const send = (address: string, headers: Record<string, string> = {}, url = "http://x/api/state") =>
+			authorize(config, new Request(url, { headers }), address, guard);
+		for (let i = 0; i < MAX_FAILURES * 2; i++) {
+			expect(send("100.64.0.9")).toMatchObject({ status: 401 }); // no token at all (an <img> of a web page)
+			expect(send("127.0.0.1", {}, "http://x/api/state?token=wrong")).toMatchObject({ status: 401 }); // this machine
+			const crossSite = { "sec-fetch-site": "cross-site", "x-forwarded-for": "100.64.0.9" };
+			expect(send("127.0.0.1", crossSite, "http://x/a?token=wrong")).toMatchObject({ status: 401 });
+		}
+		expect(send("100.64.0.9", { authorization: "Bearer secret" }).ok).toBe(true);
+		expect(send("127.0.0.1", { authorization: "Bearer secret" }).ok).toBe(true);
+	});
+
+	test("the Host check knows this machine's real name", () => {
+		const name = hostname().toLowerCase();
+		expect(isAllowedHost(parseConfig(""), `${name}:7777`)).toBe(true);
+		expect(isAllowedHost(parseConfig(""), `${name.split(".")[0]}.local:7777`)).toBe(true);
 	});
 });

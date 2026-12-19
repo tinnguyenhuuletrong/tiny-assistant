@@ -498,7 +498,17 @@ export function startServer(service: AssistantService): Server<SocketData> {
 			const url = new URL(request.url);
 			const address = server.requestIP(request)?.address;
 			const auth = authorize(config, request, address, guard);
-			if (!auth.ok) return json({ error: auth.reason }, auth.status);
+			if (!auth.ok) {
+				// The web app's own files hold no secret, and its sign-in screen is one of them: they load without the token.
+				const appFile =
+					auth.status === 401 &&
+					(request.method === "GET" || request.method === "HEAD") &&
+					!url.pathname.startsWith("/api/") &&
+					url.pathname !== "/ws" &&
+					url.pathname !== "/tui.js" &&
+					!url.searchParams.has("token");
+				return appFile ? serveStatic(url) : json({ error: auth.reason }, auth.status);
+			}
 
 			if (url.pathname === "/ws") {
 				const upgraded = server.upgrade(request, {

@@ -36,15 +36,17 @@ async function readUpTo(response: Response, limit: number): Promise<{ text: stri
 
 /** Drops script, style, noscript, and svg blocks in one pass: an unclosed one drops the rest of the page. */
 function dropBlocks(html: string): string {
-	const lower = html.toLowerCase();
-	const open = /<(script|style|noscript|svg)\b/g;
+	// Searched in the original text: lowercasing can change its length, and positions would drift.
+	const open = /<(script|style|noscript|svg)\b/gi;
 	let out = "";
 	let at = 0;
-	for (let match = open.exec(lower); match; match = open.exec(lower)) {
+	for (let match = open.exec(html); match; match = open.exec(html)) {
 		out += html.slice(at, match.index);
-		const close = lower.indexOf(`</${match[1]}`, open.lastIndex);
-		if (close === -1) return out;
-		const end = lower.indexOf(">", close);
+		const close = new RegExp(`</${match[1]}`, "gi");
+		close.lastIndex = open.lastIndex;
+		const found = close.exec(html);
+		if (!found) return out;
+		const end = html.indexOf(">", found.index);
 		at = end === -1 ? html.length : end + 1;
 		open.lastIndex = at;
 	}

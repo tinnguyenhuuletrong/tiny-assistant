@@ -41,6 +41,24 @@ describe("the web app's pages", () => {
 		}
 	});
 
+	test("with a token, the app's own files (its sign-in screen) load without it; the API does not", async () => {
+		fx = fixture();
+		const web = join(fx.root, "web");
+		mkdirSync(web);
+		writeFileSync(join(web, "index.html"), "<!doctype html><title>tiny</title>");
+		fx.config.webDir = web;
+		fx.config.token = "a-long-enough-token";
+		service = await fx.open();
+		const server = startServer(service);
+		const get = (path: string) => fetch(`http://127.0.0.1:${server.port}${path}`);
+		try {
+			for (const path of ["/", "/index.html", "/s/1"]) expect((await get(path)).status).toBe(200);
+			for (const path of ["/api/state", "/tui.js", "/?token=wrong"]) expect((await get(path)).status).toBe(401);
+		} finally {
+			await server.stop(true);
+		}
+	});
+
 	test("/api/login keeps the token in an HttpOnly cookie, and only for the right token", async () => {
 		fx = fixture();
 		fx.config.token = "a-long-enough-token";
@@ -122,6 +140,8 @@ describe("text from others stays in its place", () => {
 
 	test("web_fetch strips HTML in linear time, even with unclosed tags", () => {
 		expect(htmlText("<p>a</p><script>evil()</script><div>b<br>c</div>")).toBe("a\nb\nc");
+		// Characters that grow when lowercased do not shift where a block ends.
+		expect(htmlText(`${"İ".repeat(10)}<p>hi</p><SCRIPT>SECRET</Script>after`)).toBe(`${"İ".repeat(10)}hi\nafter`);
 		expect(htmlText("before<script>never closed")).toBe("before");
 		const hostile = `${"<script ".repeat(50_000)}${"<".repeat(200_000)}`;
 		const started = performance.now();
