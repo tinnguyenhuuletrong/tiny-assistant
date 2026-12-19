@@ -4,10 +4,10 @@ Your own AI assistant, defined in one folder and running on your own machine. Ch
 the terminal; run it on Claude Code, Google's agy, or any model; and when a chat is not enough, give it a screen of its
 own that you and the AI both work on.
 
-![An agy chat generated a pixel-art chicken and put it on the canvas, next to the note asking for it](docs/media/canvas-agy.jpg)
+![Web app demo: a coding task in a project, streamed with its tool calls](docs/media/web-demo.gif)
 
-_Above: "Read the canvas, then make the first sprite it asks for." The AI read the board, generated the picture, and
-placed it next to the note. You drag notes, it reads them back. Everything is saved: restart, and it is all there._
+_Above: a new chat in a project folder. The agent reads the code, edits it, runs it, and streams every step.
+Everything is saved: restart, and it is all there._ ([MP4](docs/media/web-demo.mp4))
 
 ## Try it
 
@@ -15,14 +15,15 @@ You need [Bun](https://bun.sh) and [Claude Code](https://code.claude.com), logge
 
 ```sh
 git clone https://github.com/tinnguyenhuuletrong/tiny-assistant.git && cd tiny-assistant && make install
-cp -R examples/canvas assistant && cp assistant/tiny.example.yaml assistant/tiny.yaml
+cp -R examples/basic assistant && cp assistant/tiny.example.yaml assistant/tiny.yaml
 make start   # http://127.0.0.1:7777
 ```
 
-Open <http://127.0.0.1:7777>, start a chat, and ask: "Add five ideas for a weekend project to the canvas, grouped by
-cost". Then drag one, and ask "Which one did I move?".
+Open <http://127.0.0.1:7777>, start a chat, and ask: "What time is it in Tokyo, and what is example.com about?". Then
+add a project folder and ask it to change something in the code.
 
-For the standard chat only, copy `examples/basic` instead.
+For a screen beside the chat that you and the AI both edit, copy `examples/canvas` instead: see
+[Custom UI](docs/custom-ui.md).
 
 ## What you get
 
