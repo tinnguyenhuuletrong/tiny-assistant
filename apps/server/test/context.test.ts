@@ -46,7 +46,12 @@ describe("the context view", () => {
 		expect(report.source).toBe("estimate");
 		const labels = report.rows.map((row) => row.label);
 		expect(labels).toEqual(["Tiny's instructions", "Environment", "Project files", "Tools", "Messages"]);
-		expect(report.rows.find((row) => row.label === "Tools")?.detail).toBe("4 tools: read, write, edit, bash");
+		expect(report.rows.find((row) => row.label === "Tools")?.tools?.map((tool) => tool.name)).toEqual([
+			"read",
+			"write",
+			"edit",
+			"bash",
+		]);
 		expect(report.rows.find((row) => row.label === "Messages")?.detail).toBe("2 messages");
 		expect(report.total).toBe(report.rows.reduce((sum, row) => sum + row.tokens, 0));
 		expect(report.switches).toEqual([

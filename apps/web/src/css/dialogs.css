@@ -556,3 +556,76 @@
 	align-items: center;
 	gap: 0.25rem;
 }
+
+/* Tools to check: a toggle "N tools", then each tool opening to its description. */
+.tools-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	margin-top: 0.25rem;
+	color: var(--tiny-muted);
+}
+.tools-toggle:hover {
+	color: var(--tiny-fg);
+}
+.tool-item-chevron {
+	flex-shrink: 0;
+	transition: transform 0.15s;
+}
+.tool-item-chevron.open,
+.tool-item[open] > summary .tool-item-chevron {
+	transform: rotate(90deg);
+}
+.tool-list-box {
+	margin-top: 0.375rem;
+	border: 1px solid var(--tiny-border);
+	border-radius: 0.5rem;
+	padding: 0.25rem;
+}
+.tool-search-box {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	margin: 0.125rem 0.125rem 0.25rem;
+	border-radius: 0.375rem;
+	padding: 0.25rem 0.5rem;
+	background: var(--tiny-surface-2);
+	color: var(--tiny-muted);
+}
+.tool-search {
+	min-width: 0;
+	flex: 1;
+	border: 0;
+	background: transparent;
+	color: var(--tiny-fg);
+	font-size: 0.8125rem;
+	outline: none;
+}
+.tool-list {
+	max-height: 18rem;
+	overflow-y: auto;
+}
+.tool-list > li {
+	padding: 0 0.25rem;
+}
+.tool-item > summary {
+	display: flex;
+	align-items: center;
+	gap: 0.25rem;
+	min-width: 0;
+	border-radius: 0.375rem;
+	padding: 0.25rem;
+	cursor: pointer;
+	font-size: 0.8125rem;
+	list-style: none;
+}
+.tool-item > summary::-webkit-details-marker {
+	display: none;
+}
+.tool-item > summary:hover {
+	background: var(--tiny-surface-2);
+}
+.tool-item > p {
+	margin: 0 0 0.375rem 1.125rem;
+	white-space: pre-wrap;
+}

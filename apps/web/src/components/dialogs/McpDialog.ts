@@ -8,6 +8,7 @@ import { attempt } from "../../lib/toast.ts";
 import { mcpSignIn } from "../McpSignIn.ts";
 import { iconButton } from "../ui/Button.ts";
 import { type DialogHandle, openDialog } from "../ui/Dialog.ts";
+import { toolsToggle } from "../ui/ToolList.ts";
 
 const STATES: Record<McpServerState, { label: string; dot: string }> = {
 	ready: { label: "Connected", dot: "ok" },
@@ -54,7 +55,15 @@ export function mcpServerRow(server: McpServerInfo): View {
 			h("div", { class: "truncate status-name" }, server.name),
 			server.description && h("div", { class: "muted small" }, server.description),
 			h("div", { class: "truncate faint small" }, server.address),
-			h("div", { class: "status-line muted small" }, state.label, server.tools > 0 && ` · ${server.tools} tools`),
+			h("div", { class: "status-line muted small" }, state.label),
+			server.tools > 0 &&
+				toolsToggle(
+					(client.state?.tools ?? [])
+						.filter((tool) => tool.source === `mcp:${server.name}`)
+						.map(({ name, description }) => ({ name, description })),
+					{ value: false },
+					{ prefix: `mcp__${server.name}__` },
+				),
 			server.wantsSignIn &&
 				h(
 					"div",

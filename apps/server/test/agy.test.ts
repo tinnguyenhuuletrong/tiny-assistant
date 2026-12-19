@@ -279,7 +279,15 @@ describe("the custom UI in agy chats", () => {
 		const session = await service!.createSession({ engine: "agy", text: "echo" });
 		await finished(session.id);
 		const row = (await service!.contextReport(session.id)).rows.find((entry) => entry.label === "Custom UI tools");
-		expect(row?.detail).toStartWith("Estimated by tiny: 6 tools: ui_read, ui_addNote");
+		expect(row?.tools?.map((tool) => tool.name)).toEqual([
+			"ui_read",
+			"ui_addNote",
+			"ui_addImage",
+			"ui_editNote",
+			"ui_moveNote",
+			"ui_removeNote",
+		]);
+		expect(row?.tools?.[1]?.description).toContain("note");
 		expect(row?.tokens).toBeGreaterThan(0);
 	});
 

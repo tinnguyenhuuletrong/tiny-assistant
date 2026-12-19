@@ -6,6 +6,7 @@ import { watchClient } from "../../lib/store.ts";
 import { attempt } from "../../lib/toast.ts";
 import { type DialogHandle, openDialog } from "../ui/Dialog.ts";
 import { spinner } from "../ui/Spinner.ts";
+import { toolsToggle } from "../ui/ToolList.ts";
 
 const SOURCES: Record<ContextReport["source"], string> = {
 	estimate: "Counted by tiny from the next request, about four characters a token.",
@@ -19,6 +20,8 @@ const SOURCES: Record<ContextReport["source"], string> = {
  */
 export function openContextDialog(sessionId: number): DialogHandle {
 	let report: ContextReport | null = null;
+	// Which rows' tool lists are open, by label: kept when the report loads again.
+	const opened = new Map<string, { value: boolean }>();
 	let closed = false;
 	const box = h("div", { class: "context" });
 	const busy = () => client.state?.sessions.find((session) => session.id === sessionId)?.busy ?? false;
@@ -76,7 +79,7 @@ export function openContextDialog(sessionId: number): DialogHandle {
 					current.rows.map((row) =>
 						h(
 							"li",
-							{ title: row.detail },
+							null,
 							h(
 								"div",
 								{ class: "context-head" },
@@ -84,7 +87,13 @@ export function openContextDialog(sessionId: number): DialogHandle {
 								h("span", { class: "muted small tabular" }, formatTokens(row.tokens)),
 							),
 							bar(Math.max(row.tokens / Math.max(current.total, 1), 0.005), "row"),
-							row.detail && h("p", { class: "truncate faint small" }, row.detail),
+							row.detail && h("p", { class: "faint small" }, row.detail),
+							row.tools &&
+								row.tools.length > 0 &&
+								toolsToggle(
+									row.tools,
+									opened.get(row.label) ?? opened.set(row.label, { value: false }).get(row.label)!,
+								),
 						),
 					),
 				),

@@ -44,6 +44,7 @@ import {
 	type SessionChange,
 	type SessionInfo,
 	type ThinkingLevel,
+	type ToolSummary,
 	USER_ENTRY_KIND,
 	type ViewEntry,
 } from "@tiny/core/protocol";
@@ -965,20 +966,19 @@ export class AssistantService {
 		for (const [key, text] of sections)
 			rows.push({ label: sectionLabel(key, Object.keys(this.config.mcpServers)), tokens: tokensOf(text) });
 		// Tools, by where they come from: tiny's own, each MCP server, the custom UI.
-		const groups = new Map<string, { names: string[]; tokens: number }>();
+		const groups = new Map<string, { tools: ToolSummary[]; tokens: number }>();
 		for (const tool of agent.tools) {
 			const group = tool.name.startsWith("mcp__")
 				? `MCP: ${tool.name.split("__")[1]}`
 				: tool.name.startsWith("ui_")
 					? "Custom UI tools"
 					: "Tools";
-			const entry = groups.get(group) ?? { names: [], tokens: 0 };
-			entry.names.push(tool.name);
+			const entry = groups.get(group) ?? { tools: [], tokens: 0 };
+			entry.tools.push({ name: tool.name, description: tool.description ?? "" });
 			entry.tokens += tokensOf(declaration(tool));
 			groups.set(group, entry);
 		}
-		for (const [label, group] of groups)
-			rows.push({ label, tokens: group.tokens, detail: `${group.names.length} tools: ${group.names.join(", ")}` });
+		for (const [label, group] of groups) rows.push({ label, tokens: group.tokens, tools: group.tools });
 		if (history.messages > 0)
 			rows.push({ label: "Messages", tokens: history.tokens, detail: `${history.messages} messages` });
 		// A server that is on says what its rows say (its tools and its instructions); one that is off, an estimate.
@@ -1088,15 +1088,19 @@ export class AssistantService {
 		for (const entry of switches) {
 			if (entry.kind !== "mcp" || !entry.on || !entry.tokens) continue;
 			const tokens = Math.min(entry.tokens, left);
-			const names = this.#serverToolNames(entry.name);
-			rows.push({ label: `MCP: ${entry.name}`, tokens, detail: `Estimated by tiny: ${toolList(names)}` });
+			rows.push({
+				label: `MCP: ${entry.name}`,
+				tokens,
+				detail: "Estimated by tiny: its tool names and instructions",
+				tools: this.#serverTools(entry.name),
+			});
 			left -= tokens;
 		}
 		// The custom UI's tools, which tiny gives every chat (agy lists them by name too).
-		const uiTools = this.ui.tools().map((tool) => tool.name);
+		const uiTools = this.ui.tools().map(({ name, description }) => ({ name, description }));
 		if (uiTools.length > 0) {
-			const tokens = Math.min(tokensOf(uiTools), left);
-			rows.push({ label: "Custom UI tools", tokens, detail: `Estimated by tiny: ${toolList(uiTools)}` });
+			const tokens = Math.min(tokensOf(uiTools.map((tool) => tool.name)), left);
+			rows.push({ label: "Custom UI tools", tokens, detail: "Estimated by tiny: their names", tools: uiTools });
 			left -= tokens;
 		}
 		// The messages since the engine's session began: after the last notice that started a new one.
@@ -1128,9 +1132,12 @@ export class AssistantService {
 	}
 
 	/** An MCP server's tools, by the names the model sees. */
-	#serverToolNames(name: string): string[] {
+	#serverTools(name: string): ToolSummary[] {
 		const server = this.mcp.connections().find((candidate) => candidate.name === name);
-		return (server?.modelTools() ?? []).map((tool) => mcpToolName(name, tool.name));
+		return (server?.modelTools() ?? []).map((tool) => ({
+			name: mcpToolName(name, tool.name),
+			description: tool.description ?? tool.title ?? "",
+		}));
 	}
 
 	/**
@@ -1138,15 +1145,15 @@ export class AssistantService {
 	 * the custom UI's and those of each MCP server that is on.
 	 */
 	#withGivenTools(rows: ContextReport["rows"], off: Set<string>): ContextReport["rows"] {
-		const given = [
-			...this.ui.tools().map((tool) => tool.name),
+		const given: ToolSummary[] = [
+			...this.ui.tools().map(({ name, description }) => ({ name, description })),
 			...Object.keys(this.config.mcpServers)
 				.filter((name) => !off.has(mcpExtensionName(name)))
-				.flatMap((name) => this.#serverToolNames(name)),
+				.flatMap((name) => this.#serverTools(name)),
 		];
 		if (given.length === 0) return rows;
 		return rows.map((row) =>
-			/mcp tools/i.test(row.label) && !row.detail ? { ...row, detail: `From tiny: ${toolList(given)}` } : row,
+			/mcp tools/i.test(row.label) && !row.tools ? { ...row, detail: "Those from tiny:", tools: given } : row,
 		);
 	}
 
@@ -1796,11 +1803,6 @@ function tokensOf(value: unknown): number {
 }
 
 /** What the model is sent for a tool. */
-/** Tool names for a row's detail: how many, and which. */
-function toolList(names: readonly string[]): string {
-	return `${names.length} ${names.length === 1 ? "tool" : "tools"}: ${names.join(", ")}`;
-}
-
 function declaration(tool: { name: string; description?: string; parameters?: unknown; inputSchema?: unknown }) {
 	return { name: tool.name, description: tool.description, parameters: tool.parameters ?? tool.inputSchema };
 }

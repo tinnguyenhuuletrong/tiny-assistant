@@ -440,13 +440,17 @@ export type ContextReport = {
 	 * its last turn; `none`: the engine reports nothing, or has not run yet.
 	 */
 	source: "estimate" | "engine" | "none";
-	rows: { label: string; tokens: number; detail?: string }[];
+	/** `tools`: the tools a row counts (or, in an engine's own row, those of them tiny gave the chat). */
+	rows: { label: string; tokens: number; detail?: string; tools?: ToolSummary[] }[];
 	total: number;
 	/** The model's context window, when known. */
 	window?: number;
 	/** What the chat can switch: its MCP servers and its project's instructions file, each with its size when known. */
 	switches: ContextSwitch[];
 };
+
+/** A tool as people check it: its name as the model sees it, and what it says it does. */
+export type ToolSummary = { name: string; description: string };
 
 export type ContextSwitch =
 	| { kind: "mcp"; name: string; on: boolean; tokens?: number }
