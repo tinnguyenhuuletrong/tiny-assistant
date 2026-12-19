@@ -8,21 +8,28 @@
     (`client.ts`), and the tool/workflow authoring API (`define.ts`, server-side only).
   - `apps/server`: the daemon. `service.ts` owns the pi-durable Harness, sessions, live feeds, indexing;
     `server.ts` is REST + WebSocket; `workflows.ts` is the workflow engine (one durable task per run, steps memoized
-    with `runtime.memo`); `loader.ts` hot-reloads `assistant/`. `engines/` holds the engines other than pi (Claude Code
-    via the Agent SDK); `agent.ts` runs their turns as durable tasks and records them as entries plus the `tiny.agent`
+    with `runtime.memo`); `loader.ts` hot-reloads `assistant/`. `vendors/` holds the engines other than pi, one module per vendor CLI
+    (`claude-code.ts` over the Agent SDK, `agy/` over ACP), so a vendor's changes stay in its module; `agent.ts` runs their turns as durable tasks and records them as entries plus the `tiny.agent`
     live document, which the feed merges into the view. `mcp/` connects the MCP servers of `tiny.yaml` for both engines:
     connections, sign-in (OAuth, logins encrypted with `TINY_MASTER_KEY`; `client-id.ts` picks who tiny is to the login
     server), and apps (MCP Apps), whose pages are other people's code and run only in the sandbox on its own port
     (`mcp/sandbox.ts`, host side in `apps/web/src/lib/mcpHost.ts`). What apps tell the model (`mcp/app-context.ts`) is
     data, never the user's words.
   - `apps/web`: React + Vite + Tailwind client. `apps/tui`: pi-tui client.
+  - `ui.ts` (server) and `packages/core/src/view.ts` (`/tiny.js`): the custom UI, see `docs/custom-ui.md`.
+  - `docs/`: user guides (`getting-started`, `custom-ui`, `tools-and-workflows`, `engines`, `mcp`, `reference`); the
+    README is the front page and links to them. `docs/design/` records decisions. Keep the guides true to the code:
+    `ui.test.ts` runs the custom UI guide's checklist as written.
   - `site/`: published on GitHub Pages; `oauth/client.json` says who tiny is to login servers.
-  - `assistant/`: the user's whole project (settings, secrets, tools, workflows; here with examples). Everything else is
-    the library that runs it, so nothing the user edits may live outside this folder.
+  - `assistant/`: the user's whole project (settings, secrets, tools, workflows, an optional custom UI), out of git.
+    Everything else is the library that runs it, so nothing the user edits may live outside this folder.
+  - `examples/`: assistant folders to copy to `assistant/`. `basic` is the standard chat (its `tiny.example.yaml` lists
+    every setting); `canvas` adds a custom UI (`ui: canvas`, `apps/server/src/ui.ts`, docs/custom-ui.md).
 - Settings: `assistant/tiny.yaml` for everything, `assistant/.env` for secrets only; `apps/server/src/config.ts` is the one
-  place that reads them. A new setting goes into its schema, `Config`, and `assistant/tiny.example.yaml` (a test keeps the example
+  place that reads them. A new setting goes into its schema, `Config`, and `examples/basic/tiny.example.yaml` (a test keeps the example
   equal to the defaults).
 - Every client change to the API goes through `protocol.ts` + `client.ts` first, so the web app and the TUI stay in
   sync. Live state is the pi-durable conversation view, forwarded as Chord delta ops; don't invent parallel state.
-- Server tests use pi-ai's faux provider (`apps/server/test/helpers.ts`), so they cost nothing and need no login.
+- Server tests use pi-ai's faux provider (`apps/server/test/helpers.ts`) and a fake agy (`test/fake-agy.ts`, replaying
+  a recorded turn), so they cost nothing and need no login.
 - Don't call real models in tests. For a manual end-to-end check against a running daemon: `bun scripts/smoke.ts`.

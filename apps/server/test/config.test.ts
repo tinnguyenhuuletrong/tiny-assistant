@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadConfig, parseConfig } from "../src/config.ts";
 
-const example = readFileSync(resolve(import.meta.dir, "../../../assistant/tiny.example.yaml"), "utf8");
+const example = readFileSync(resolve(import.meta.dir, "../../../examples/basic/tiny.example.yaml"), "utf8");
 
 describe("settings", () => {
 	test("tiny.example.yaml is the defaults", () => {
@@ -16,6 +16,14 @@ describe("settings", () => {
 		const { mcpServers } = parseConfig(on, { EXAMPLE_TOKEN: "t", EXAMPLE_SECRET: "s" });
 		expect(Object.values(mcpServers).map((server) => server.kind)).toEqual(["http", "http", "http", "http", "stdio"]);
 		expect(mcpServers["with-a-token"]).toMatchObject({ headers: { Authorization: "Bearer t" } });
+	});
+
+	test("engines: claude-code and agy; tiny's own MCP server names are taken", () => {
+		expect(parseConfig("engines: [agy]").engines).toEqual(["agy"]);
+		expect(() => parseConfig("engines: [codex]")).toThrow("engines[0]");
+		expect(() => parseConfig("mcp: { servers: { tiny: { url: 'https://x.example/mcp' } } }")).toThrow(
+			"tiny's own servers",
+		);
 	});
 
 	test("a section with everything commented out means its defaults", () => {

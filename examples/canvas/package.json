@@ -1,0 +1,7 @@
+{
+	"name": "@tiny/example-canvas",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"description": "An assistant with a custom UI: a canvas of notes beside the chat, which you and the AI both edit. Copy it to assistant/ to start."
+}

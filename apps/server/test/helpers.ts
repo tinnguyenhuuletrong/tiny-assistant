@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { type FauxProviderHandle, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import type { Config } from "../src/config.ts";
-import type { Engine } from "../src/engines/types.ts";
 import type { McpTiming } from "../src/mcp/connection.ts";
 import { AssistantService } from "../src/service.ts";
+import type { Engine } from "../src/vendors/types.ts";
 
 export type Fixture = {
 	root: string;
@@ -30,10 +30,12 @@ export function fixture(): Fixture {
 		dataDir: join(root, "data"),
 		assistantDir: join(root, "assistant"),
 		webDir: undefined,
+		ui: undefined,
 		providers: [],
 		defaultModel: undefined,
 		maxUploadBytes: 5 * 1024 * 1024,
 		engines: [],
+		agy: { command: "agy" },
 		claude: {
 			command: "claude",
 			permissionMode: "bypassPermissions",

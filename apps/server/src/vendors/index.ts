@@ -1,10 +1,12 @@
 /**
- * The engines this daemon offers. `pi` is built in (the Harness runs it); the rest come from `Engine` implementations.
- * New engines (Codex, Antigravity, ...) are added in `createEngines`.
+ * The engines this daemon offers. `pi` is built in (the Harness runs it); the rest are vendor CLIs, one module each:
+ * `claude-code.ts` (the Agent SDK) and `agy/` (ACP). A new one (Codex, Gemini CLI, ...) is added in `createEngines`.
  */
+import { join } from "node:path";
 import type { EngineInfo, MediaSupport } from "@tiny/core/protocol";
 import { INLINE_IMAGE_TYPES } from "../attachments.ts";
 import type { Config } from "../config.ts";
+import { createAgyEngine } from "./agy/index.ts";
 import { createClaudeCodeEngine } from "./claude-code.ts";
 import type { Engine } from "./types.ts";
 
@@ -22,6 +24,14 @@ export function createEngines(config: Config): Engine[] {
 	const engines: Engine[] = [];
 	if (config.engines.includes("claude-code"))
 		engines.push(createClaudeCodeEngine({ ...config.claude, secretNames: config.secretNames }));
+	if (config.engines.includes("agy"))
+		engines.push(
+			createAgyEngine({
+				command: config.agy.command,
+				chatsDir: join(config.dataDir, "agy"),
+				secretNames: config.secretNames,
+			}),
+		);
 	return engines;
 }
 
@@ -84,6 +94,7 @@ export class EngineRegistry {
 				available,
 				...(reason ? { reason } : {}),
 				...(engine.modelProviders ? { modelProviders: engine.modelProviders } : {}),
+				...(engine.models ? { models: engine.models() } : {}),
 				steer: false,
 				compact: true,
 				workflows: false,

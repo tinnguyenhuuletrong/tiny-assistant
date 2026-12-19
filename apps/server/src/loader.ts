@@ -3,6 +3,7 @@
  *
  *   assistant/tools/*.ts       default/named exports: pi-durable tools, arrays of tools, or whole extensions
  *   assistant/workflows/*.ts   default/named exports: `defineWorkflow(...)`
+ *   assistant/<ui>/*.ts         the custom UI's `state.ts`: reloaded by `ui.reload` (files it imports load once, at start)
  *
  * Each tools file becomes one registry extension named `user:<file>`. Installing an extension with a name already
  * installed replaces it in place, so a reload never disturbs running work: calls in flight finish on the old code.
@@ -49,6 +50,8 @@ export class UserCodeLoader {
 		readonly registry: Registry,
 		readonly workflows: WorkflowCatalog,
 		readonly onChange: () => void,
+		/** The custom UI's folder, and what to do when TypeScript in it changes. */
+		readonly ui: { dir: string | undefined; reload: () => Promise<void> } = { dir: undefined, reload: async () => {} },
 	) {}
 
 	tools(): ToolInfo[] {
@@ -72,6 +75,11 @@ export class UserCodeLoader {
 		this.#watcher = watch(this.dir, { recursive: true }, (_event, name) => {
 			if (!name || !SOURCE.test(name)) return;
 			const path = join(this.dir, name);
+			if (this.ui.dir && path.startsWith(`${this.ui.dir}/`)) {
+				// The view's own files (view.js) are served as they are; only the state's code is loaded here.
+				if (/\.tsx?$/.test(name)) this.#debounce("ui", () => this.ui.reload());
+				return;
+			}
 			clearTimeout(this.#timers.get(path));
 			this.#timers.set(
 				path,
@@ -81,6 +89,17 @@ export class UserCodeLoader {
 				}, 150),
 			);
 		});
+	}
+
+	#debounce(key: string, run: () => Promise<void>): void {
+		clearTimeout(this.#timers.get(key));
+		this.#timers.set(
+			key,
+			setTimeout(() => {
+				this.#timers.delete(key);
+				void run();
+			}, 150),
+		);
 	}
 
 	close(): void {

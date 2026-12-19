@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { htmlText } from "../../../assistant/tools/web-fetch.ts";
+import { htmlText } from "../../../examples/basic/tools/web-fetch.ts";
 import { attachmentNote, type PreparedAttachment } from "../src/attachments.ts";
 import { listPrompts, MAX_PROMPT_PAGES } from "../src/mcp/connection.ts";
 import { withoutSecrets } from "../src/mcp/env.ts";

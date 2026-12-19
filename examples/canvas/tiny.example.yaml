@@ -1,0 +1,5 @@
+# The canvas example: the standard settings (see examples/basic/tiny.example.yaml for all of them), plus a custom UI.
+# Copy this folder to assistant/ and this file to tiny.yaml.
+
+# The folder of the UI beside the chat: state.ts (documents and actions) and index.html (the view).
+ui: canvas

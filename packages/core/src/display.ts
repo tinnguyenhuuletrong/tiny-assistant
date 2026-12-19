@@ -562,9 +562,10 @@ export function toolSummary(tool: ToolState): string {
 
 /** The models an engine can run, from the daemon's model list. */
 export function modelsForEngine<M extends { provider: string }>(
-	engine: { modelProviders?: string[] } | undefined,
+	engine: { modelProviders?: string[]; models?: readonly M[] } | undefined,
 	models: readonly M[],
 ): M[] {
+	if (engine?.models) return [...engine.models];
 	const providers = engine?.modelProviders;
 	return providers ? models.filter((model) => providers.includes(model.provider)) : [...models];
 }
@@ -574,7 +575,7 @@ export function modelsForEngine<M extends { provider: string }>(
  * last used with it, else the daemon's default model when that engine runs it, else its first model.
  */
 export function pickEngineDefaults<
-	E extends { id: string; available: boolean; modelProviders?: string[] },
+	E extends { id: string; available: boolean; modelProviders?: string[]; models?: readonly M[] },
 	M extends { provider: string; id: string },
 >(
 	engines: readonly E[],

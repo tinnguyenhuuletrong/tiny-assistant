@@ -946,6 +946,16 @@ async function command(line: string): Promise<void> {
 		case "pin":
 			await client.updateSession(needSession(), { pinned: !current()?.pinned });
 			return;
+		case "open": {
+			const ui = client.state?.ui;
+			if (!ui?.view) {
+				notify("This assistant has no custom UI (ui: in tiny.yaml)", "error");
+				return;
+			}
+			const url = `${baseUrl}/ui/index.html?session=${needSession()}`;
+			if (!openInBrowser(url)) notify(`Open it in a browser: ${url}`, "info", 15_000);
+			return;
+		}
 		case "compact":
 			await client.compact(needSession(), arg || undefined);
 			notify("Compacting…");
@@ -1045,6 +1055,7 @@ const commands: SlashCommand[] = [
 	{ name: "rename", description: "Rename this session", argumentHint: "<title>" },
 	{ name: "pin", description: "Pin / unpin this session" },
 	{ name: "archive", description: "Archive this session" },
+	{ name: "open", description: "Open this chat's custom UI in the browser" },
 	{ name: "compact", description: "Summarize older context", argumentHint: "[instructions]" },
 	{ name: "reset", description: "Start a fresh context in this session" },
 	{ name: "continue", description: "Resume after a failed or stopped run" },

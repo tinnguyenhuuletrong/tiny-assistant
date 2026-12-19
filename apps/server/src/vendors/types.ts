@@ -1,15 +1,16 @@
 /**
  * Engines: what runs a session's turns.
  *
- * `pi` is tiny's own loop (pi-durable runs the model and every tool call). Every other engine wraps an external coding
- * agent (Claude Code now; Codex, Antigravity, ... later) that runs a whole turn itself, in the project folder, with its
- * own tools, skills, MCP servers, and settings. The engine turns that agent's output into the events below; the
+ * `pi` is tiny's own loop (pi-durable runs the model and every tool call). Every other engine is a vendor CLI: an AI
+ * provider's own coding agent (Claude Code, agy) that runs a whole turn itself, in the project folder, with its own
+ * tools, skills, and settings. They change without notice, so each lives in its own module here, and only that module
+ * speaks its wire format. The engine turns that agent's output into the events below; the
  * durable turn task (`../agent.ts`) writes them into the session as entries and live state, so the web app, the TUI,
  * search, and metrics see an engine session exactly like a pi session.
  *
- * To add an engine: implement `Engine` in a file next to this one and list it in `./index.ts`.
+ * To add one: implement `Engine` in a module next to this one and list it in `./index.ts`.
  */
-import type { ThinkingLevel } from "@tiny/core/protocol";
+import type { ModelInfo, ThinkingLevel } from "@tiny/core/protocol";
 import type { PreparedAttachment } from "../attachments.ts";
 import type { McpConnection } from "../mcp/connection.ts";
 
@@ -71,6 +72,8 @@ export type TurnInput = {
 	resume: string | null;
 	/** The MCP servers of tiny.yaml whose tools are known. Calls wait for a server that is not connected yet. */
 	mcp: readonly McpConnection[];
+	/** tiny's own tools for this chat (the custom UI's `ui_*`): give them to the model as MCP tools of a server "tiny". */
+	tools: readonly ChatTool[];
 	/** Aborted when the user stops the turn or the daemon shuts down. The engine must stop its process. */
 	signal: AbortSignal;
 };
@@ -99,6 +102,15 @@ export type TurnEvent =
 
 export type ToolResultMessage = ToolResultMessageData;
 
+/** A tool tiny gives a vendor CLI for one chat. `call` never throws: a failure is a result with `isError`. */
+export type ChatTool = {
+	name: string;
+	description: string;
+	/** JSON Schema of the arguments, an object. */
+	inputSchema: Record<string, unknown>;
+	call(args: unknown): Promise<{ text: string; isError: boolean }>;
+};
+
 export interface Engine {
 	readonly id: string;
 	readonly name: string;
@@ -106,6 +118,8 @@ export interface Engine {
 	readonly note: string;
 	/** Model providers whose models this engine can run; absent: all. */
 	readonly modelProviders?: string[];
+	/** The engine's own models, when it brings them (agy): the only ones its chats can pick. */
+	models?(): ModelInfo[];
 	/**
 	 * File types the engine gives the model natively (`image/*`, `application/pdf`, `video/*`, ...). Every other file
 	 * still reaches it, as a path. `maxFileBytes` defaults to the daemon's upload limit.

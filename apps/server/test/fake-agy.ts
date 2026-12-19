@@ -1,0 +1,133 @@
+// A stand-in for `agy acp` in tests: ACP over stdio, driven by the prompt's text.
+//
+//   echo           replays the recorded turn of vendors/agy/fixtures/echo-turn.jsonl
+//   call <json>    calls tools of tiny's MCP endpoint as agy does: {"server", "tool", "args"}; replies with their text
+//   wait           waits for session/cancel, then ends the turn as cancelled
+//
+// Every message it gets is appended to $FAKE_AGY_LOG, one JSON per line; first a line `_start` with what it can see of
+// $TINY_TEST_SECRET. $FAKE_AGY_SLOW_INIT makes `initialize` take half a second.
+import { appendFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+
+const log = process.env.FAKE_AGY_LOG;
+const fixture = readFileSync(join(import.meta.dir, "../src/vendors/agy/fixtures/echo-turn.jsonl"), "utf8")
+	.trim()
+	.split("\n")
+	.map((line) => JSON.parse(line));
+
+type Server = { name: string; url: string; headers: { name: string; value: string }[] };
+const sessions = new Map<string, Server[]>();
+let cancelled: (() => void) | undefined;
+if (log)
+	appendFileSync(
+		log,
+		`${JSON.stringify({ method: "_start", params: { secret: process.env.TINY_TEST_SECRET ?? null } })}\n`,
+	);
+
+const send = (message: unknown) => process.stdout.write(`${JSON.stringify(message)}\n`);
+const update = (sessionId: string, value: unknown) =>
+	send({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: value } });
+
+async function callTool(server: Server, tool: string, args: unknown): Promise<string> {
+	const headers: Record<string, string> = { "content-type": "application/json" };
+	for (const header of server.headers) headers[header.name] = header.value;
+	const post = (body: unknown) => fetch(server.url, { method: "POST", headers, body: JSON.stringify(body) });
+	await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+	const response = await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: tool, arguments: args } });
+	if (!response.ok) return `HTTP ${response.status}`;
+	const { result } = (await response.json()) as { result: { content: { text: string }[]; isError?: boolean } };
+	return `${result.isError ? "error: " : ""}${result.content.map((block) => block.text).join("")}`;
+}
+
+async function prompt(id: number, sessionId: string, text: string) {
+	if (text.startsWith("echo")) {
+		for (const message of fixture) if (message.method === "session/update") update(sessionId, message.params.update);
+		const recorded = fixture.find((message) => message.result?.stopReason);
+		send({ jsonrpc: "2.0", id, result: recorded.result });
+		return;
+	}
+	if (text.startsWith("call ")) {
+		const calls = JSON.parse(text.slice(5)) as { server: string; tool: string; args: unknown }[];
+		const replies: string[] = [];
+		for (const [index, call] of calls.entries()) {
+			const server = sessions.get(sessionId)?.find((candidate) => candidate.name === call.server);
+			const toolCallId = `call_${index}`;
+			update(sessionId, {
+				sessionUpdate: "tool_call",
+				toolCallId,
+				name: call.tool,
+				status: "in_progress",
+				rawInput: call.args,
+			});
+			const reply = server ? await callTool(server, call.tool, call.args) : `no server ${call.server}`;
+			update(sessionId, {
+				sessionUpdate: "tool_call_update",
+				toolCallId,
+				status: reply.startsWith("error") ? "failed" : "completed",
+				content: [{ type: "content", content: { type: "text", text: reply } }],
+			});
+			replies.push(reply);
+		}
+		update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: replies.join(" | ") } });
+		send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 2 } } });
+		return;
+	}
+	if (text.startsWith("wait")) {
+		update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Working" } });
+		await new Promise<void>((resolve) => {
+			cancelled = resolve;
+		});
+		send({ jsonrpc: "2.0", id, result: { stopReason: "cancelled" } });
+		return;
+	}
+	update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `You said: ${text}` } });
+	send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+}
+
+createInterface({ input: process.stdin }).on("line", (line) => {
+	const message = JSON.parse(line);
+	if (log) appendFileSync(log, `${line}\n`);
+	const { id, method, params } = message;
+	switch (method) {
+		case "initialize":
+			if (process.env.FAKE_AGY_SLOW_INIT) {
+				setTimeout(() => send({ jsonrpc: "2.0", id, result: { protocolVersion: 1 } }), 500);
+				return;
+			}
+			send({ jsonrpc: "2.0", id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+			return;
+		case "session/new": {
+			const sessionId = `fake-${Date.now()}`;
+			sessions.set(sessionId, params.mcpServers);
+			send({
+				jsonrpc: "2.0",
+				id,
+				result: { sessionId, models: { availableModels: [{ modelId: "fake-model", name: "Fake Model" }] } },
+			});
+			return;
+		}
+		case "session/load":
+			if (params.sessionId === "forgotten") {
+				send({ jsonrpc: "2.0", id, error: { code: -32002, message: "session not found" } });
+				return;
+			}
+			sessions.set(params.sessionId, params.mcpServers);
+			// agy replays the session's history before it answers.
+			update(params.sessionId, {
+				sessionUpdate: "agent_message_chunk",
+				content: { type: "text", text: "OLD HISTORY" },
+			});
+			send({ jsonrpc: "2.0", id, result: {} });
+			return;
+		case "session/set_model":
+			send({ jsonrpc: "2.0", id, result: {} });
+			return;
+		case "session/prompt":
+			void prompt(id, params.sessionId, params.prompt[0].text);
+			return;
+		case "session/cancel":
+			cancelled?.();
+			return;
+	}
+});

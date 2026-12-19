@@ -59,7 +59,6 @@ import {
 } from "./attachments.ts";
 import type { Config } from "./config.ts";
 import { AppDb, type IndexedMessage, outsideDurableCommit, type ToolCallRecord } from "./db.ts";
-import { createEngines, type Engine, EngineRegistry, PI_ENGINE } from "./engines/index.ts";
 import { UserCodeLoader } from "./loader.ts";
 import { MAX_APP_CONTEXT, withAppContext } from "./mcp/app-context.ts";
 import type { McpTiming } from "./mcp/connection.ts";
@@ -68,6 +67,9 @@ import { McpLayer } from "./mcp/layer.ts";
 import type { Sandbox } from "./mcp/sandbox.ts";
 import { availableModels, createModelRegistry, parseModelKey, pickDefaultModel } from "./models.ts";
 import { createPromptExtension } from "./prompt.ts";
+import { ActionError, CustomUI } from "./ui.ts";
+import { createEngines, type Engine, EngineRegistry, PI_ENGINE } from "./vendors/index.ts";
+import type { ChatTool } from "./vendors/types.ts";
 import {
 	AnswersDoc,
 	createWorkflowExtension,
@@ -93,6 +95,13 @@ type Feed = {
 	readonly watch: ConversationWatch;
 	agentWatch?: { stop(): Promise<unknown> };
 	agent?: AgentLiveData;
+	/** The custom UI's documents of this chat, by view key (`ui.board`), and their watches. */
+	ui: Record<string, unknown>;
+	uiWatches: { stop(): Promise<unknown> }[];
+	/** (Re)watching the UI's documents, one run at a time. */
+	uiQueue: Promise<void>;
+	/** Set once the feed is let go: a (re)watch still running stops what it started. */
+	released?: boolean;
 	latest: ConversationView;
 	readonly listeners: Set<FeedListener>;
 	busy: boolean;
@@ -139,6 +148,7 @@ export class AssistantService {
 	readonly mcp: McpLayer;
 	readonly uploads: UploadStore;
 	readonly images: ImageProcessor | undefined;
+	readonly ui: CustomUI;
 	readonly #workflowTask: WorkflowTaskDef;
 	readonly #agentTask: AgentTaskDef;
 	modelList: ModelInfo[] = [];
@@ -177,8 +187,10 @@ export class AssistantService {
 			agentTask: AgentTaskDef;
 			uploads: UploadStore;
 			images: ImageProcessor | undefined;
+			ui: CustomUI;
 		},
 	) {
+		this.ui = parts.ui;
 		this.uploads = parts.uploads;
 		this.images = parts.images;
 		this.db = parts.db;
@@ -239,6 +251,7 @@ export class AssistantService {
 			},
 			(sessionId, attachments) => service!.prepareFor(sessionId, attachments),
 			() => service?.mcp.connections() ?? [],
+			(sessionId) => service?.chatTools(sessionId) ?? [],
 		);
 
 		registry.install(CodingTools);
@@ -248,7 +261,25 @@ export class AssistantService {
 		registry.install(createWorkflowExtension(workflowTask));
 		registry.install(createAgentExtension(agentTask));
 
-		const loader = new UserCodeLoader(config.assistantDir, registry, workflows, () => service?.notifyRegistryChanged());
+		const ui = new CustomUI(
+			config.ui ? join(config.assistantDir, config.ui) : undefined,
+			registry,
+			join(config.dataDir, "ui-files"),
+		);
+		await ui.load();
+		const loader = new UserCodeLoader(
+			config.assistantDir,
+			registry,
+			workflows,
+			() => service?.notifyRegistryChanged(),
+			{
+				dir: ui.dir,
+				reload: async () => {
+					await ui.load(true);
+					await service?.reloadUi();
+				},
+			},
+		);
 		await loader.loadAll();
 
 		const mcp = new McpLayer(config, {
@@ -297,6 +328,7 @@ export class AssistantService {
 			agentTask,
 			uploads,
 			images,
+			ui,
 		});
 		await service.refreshModels();
 		loader.watch();
@@ -406,6 +438,7 @@ export class AssistantService {
 			tools: this.tools(),
 			mcp: this.mcp.list(),
 			sandboxPort: this.sandbox?.port ?? null,
+			ui: this.ui.info(),
 			defaults: {
 				model: this.defaultModel,
 				thinking: "medium",
@@ -430,6 +463,7 @@ export class AssistantService {
 	/** The models a session on `engine` may use, as `provider/modelId`. */
 	#modelsFor(engine: string): string[] {
 		const info = this.engineList().find((candidate) => candidate.id === engine);
+		if (info?.models) return info.models.map((model) => `${model.provider}/${model.id}`);
 		const providers = info?.modelProviders;
 		return this.modelList
 			.filter((model) => !providers || providers.includes(model.provider))
@@ -442,7 +476,7 @@ export class AssistantService {
 			description: `Built-in ${name} tool`,
 			source: "builtin",
 		}));
-		return [...builtin, ...this.loader.tools(), ...this.mcp.tools()];
+		return [...builtin, ...this.loader.tools(), ...this.ui.tools(), ...this.mcp.tools()];
 	}
 
 	// ---- projects ----
@@ -979,6 +1013,90 @@ export class AssistantService {
 	// ---- live feeds ----
 
 	/** Follow a session's view. The listener gets ops after the returned value; call the returned function to stop. */
+	/** Run an action of the custom UI in a chat, for you (the view). One commit; the feed brings the change back. */
+	async act(id: number, action: string, args: unknown): Promise<void> {
+		const conversation = await this.#conversation(id);
+		try {
+			const prepared = await this.ui.prepare(action, args, "you");
+			await conversation.commit((tx) => this.ui.run(tx, conversation.id, action, prepared, "you"), context);
+		} catch (error) {
+			if (error instanceof ActionError) throw new HttpError(400, error.message);
+			// The action's own `run` threw: its message is for you ("no such note: a").
+			throw new HttpError(400, error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	/** The custom UI's tools for a vendor CLI's chat: each call is one commit in that chat. */
+	chatTools(id: number): ChatTool[] {
+		return this.ui.chatTools(async (change) => {
+			const conversation = await this.#conversation(id);
+			return conversation.commit((tx) => change(tx, conversation.id), context);
+		});
+	}
+
+	/** After `state.ts` changed: watch the new documents in every open feed, and tell clients. */
+	async reloadUi(): Promise<void> {
+		for (const feed of this.#openFeeds.values()) await this.#watchUi(feed);
+		this.notifyRegistryChanged();
+	}
+
+	/** (Re)watch the custom UI's documents of a feed's chat, one run at a time per feed. */
+	#watchUi(feed: Feed): Promise<void> {
+		const run = feed.uiQueue.then(() => this.#rewatchUi(feed));
+		feed.uiQueue = run.catch(() => {});
+		return run;
+	}
+
+	/** Creates the documents first, so that a watch exists; each one's value goes to clients before its changes do. */
+	async #rewatchUi(feed: Feed): Promise<void> {
+		if (feed.released) return;
+		for (const old of feed.uiWatches.splice(0)) void old.stop();
+		const docs = this.ui.docs();
+		const removed = Object.keys(feed.ui).filter((key) => !docs.some(([viewKey]) => viewKey === key));
+		if (removed.length > 0) {
+			for (const key of removed) delete feed.ui[key];
+			const latestDocs: Record<string, unknown> = { ...feed.latest.docs };
+			for (const key of removed) delete latestDocs[key];
+			feed.latest = { ...feed.latest, docs: latestDocs as ConversationView["docs"] };
+			this.#publishUi(
+				feed,
+				removed.map((key) => ["d", ["docs", key]] as unknown as DeltaOp),
+			);
+		}
+		if (docs.length === 0) return;
+		const conversation = await this.harness.conversation(feed.sessionId as never, context);
+		if (!conversation) return;
+		try {
+			await conversation.commit((tx) => this.ui.touch(tx, conversation.id), context);
+		} catch (error) {
+			// A migrate that throws, or a document of a newer version: the chat works, the UI shows nothing.
+			console.warn(`[ui] session ${feed.sessionId}: ${error instanceof Error ? error.message : error}`);
+			return;
+		}
+		for (const [key, token] of docs) {
+			const docWatch = await this.harness.watchDoc(token as never, conversation.id, context);
+			if (!docWatch) continue;
+			if (feed.released) {
+				void docWatch.stop();
+				return;
+			}
+			feed.ui[key] = docWatch.value;
+			feed.uiWatches.push(docWatch);
+			this.#publishUi(feed, [["s", ["docs", key], docWatch.value] as unknown as DeltaOp]);
+			docWatch.start(async (call) => {
+				if (call.kind !== "value" || call.retired) return;
+				feed.ui[key] = call.value;
+				this.#publishUi(feed, docOps(key, call.ops as unknown as DeltaOp[]));
+			});
+		}
+	}
+
+	#publishUi(feed: Feed, ops: DeltaOp[]): void {
+		feed.latest = withDocs(feed.latest, feed.agent, feed.ui);
+		if (ops.length === 0) return;
+		for (const listener of feed.listeners) listener({ t: "ops", ops });
+	}
+
 	async follow(id: number, listener: FeedListener): Promise<{ value: ConversationViewValue; stop: () => void }> {
 		await this.#conversation(id);
 		const feed = await this.#feed(id);
@@ -1031,7 +1149,10 @@ export class AssistantService {
 			sessionId: id,
 			watch,
 			...(agentWatch ? { agentWatch, agent } : {}),
-			latest: withAgent(watch.value, agent),
+			ui: {},
+			uiWatches: [],
+			uiQueue: Promise.resolve(),
+			latest: withDocs(watch.value, agent, {}),
 			listeners: new Set(),
 			busy: false,
 			runStartedAt: 0,
@@ -1043,24 +1164,30 @@ export class AssistantService {
 		this.#maybeRelease(feed);
 		watch.start(async (call) => {
 			if (call.kind !== "value") return;
-			feed.latest = withAgent(call.value, feed.agent);
+			feed.latest = withDocs(call.value, feed.agent, feed.ui);
 			const ops = call.ops as unknown as DeltaOp[];
-			// A root replacement drops the merged agent document: put it back.
-			if (feed.agent && ops.some((op) => op[0] === "r")) ops.push(["s", ["docs", AGENT_DOC], feed.agent]);
+			// A root replacement drops the merged documents: put them back.
+			if (ops.some((op) => op[0] === "r")) {
+				if (feed.agent) ops.push(["s", ["docs", AGENT_DOC], feed.agent]);
+				for (const [key, value] of Object.entries(feed.ui)) ops.push(["s", ["docs", key], value as never]);
+			}
 			for (const listener of feed.listeners) listener({ t: "ops", ops });
 			this.#observeBusy(feed);
 		});
 		agentWatch?.start(async (call) => {
 			if (call.kind !== "value" || call.retired) return;
 			feed.agent = call.value as AgentLiveData;
-			feed.latest = withAgent(feed.latest, feed.agent);
+			feed.latest = withDocs(feed.latest, feed.agent, feed.ui);
 			const ops = agentDocOps(call.ops as unknown as DeltaOp[]) as DeltaOp[];
 			for (const listener of feed.listeners) listener({ t: "ops", ops });
 			this.#observeBusy(feed);
 		});
+		await this.#watchUi(feed);
 		void watch.closed.then((end) => {
 			clearTimeout(feed.idleTimer);
 			void feed.agentWatch?.stop();
+			feed.released = true;
+			for (const uiWatch of feed.uiWatches) void uiWatch.stop();
 			this.#forget(feed);
 			for (const listener of feed.listeners) listener({ t: "ended", reason: end.kind });
 		});
@@ -1092,6 +1219,8 @@ export class AssistantService {
 			if (feed.listeners.size > 0 || feed.busy) return;
 			this.#forget(feed);
 			void feed.agentWatch?.stop();
+			feed.released = true;
+			for (const uiWatch of feed.uiWatches) void uiWatch.stop();
 			void feed.watch.stop();
 		}, 60_000);
 	}
@@ -1249,8 +1378,24 @@ export class AssistantService {
 	}
 }
 
-/** The view with an engine session's agent document merged in. */
-function withAgent(view: ConversationView, agent: AgentLiveData | undefined): ConversationView {
-	if (!agent) return view;
-	return { ...view, docs: { ...view.docs, [AGENT_DOC]: agent as never } };
+/** The view with the documents pi-durable does not put there merged in: an engine's agent document, the UI's. */
+function withDocs(
+	view: ConversationView,
+	agent: AgentLiveData | undefined,
+	ui: Record<string, unknown>,
+): ConversationView {
+	if (!agent && Object.keys(ui).length === 0) return view;
+	const docs: Record<string, unknown> = { ...view.docs, ...ui };
+	if (agent) docs[AGENT_DOC] = agent;
+	return { ...view, docs: docs as ConversationView["docs"] };
+}
+
+/** A document's own operations, as operations on the view (`docs[key]`). */
+function docOps(key: string, ops: readonly DeltaOp[]): DeltaOp[] {
+	return ops.map((op) => {
+		const [kind, ...rest] = op as unknown as [string, ...unknown[]];
+		if (kind === "r") return ["s", ["docs", key], rest[0]] as unknown as DeltaOp;
+		const [path, ...args] = rest as [readonly (string | number)[], ...unknown[]];
+		return [kind, ["docs", key, ...path], ...args] as unknown as DeltaOp;
+	});
 }

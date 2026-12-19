@@ -1,10 +1,11 @@
 /**
  * The daemon's API: REST under `/api`, the live WebSocket at `/ws`, and the built web app for everything else.
  */
-import { existsSync, readdirSync, statSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import { isViewable } from "@tiny/core/media";
 import {
+	type ActRequest,
 	type AppContext,
 	type ClientMessage,
 	type DirListing,
@@ -23,11 +24,31 @@ import { Sandbox, siteOf } from "./mcp/sandbox.ts";
 import { callbackPage, MCP_CALLBACK_PATH } from "./mcp/sign-in.ts";
 import { type ViewPage, viewMayCall } from "./mcp/views.ts";
 import { type AssistantService, HttpError } from "./service.ts";
+import { FILE_REF } from "./ui.ts";
 
 type Follow = { stop: (() => void) | undefined };
 type SocketData = { follows: Map<number, Follow>; client: string; login: string | undefined };
 
 const ALL = "all";
+
+/** What the custom UI's folder may serve. */
+const UI_TYPES = new Set([".html", ".js", ".css", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".json", ".woff2"]);
+/** tiny's look as CSS variables, for the web app (bundled) and for views (`/tiny.css`). */
+const TINY_CSS = join(import.meta.dir, "../../web/src/tiny.css");
+
+/** The custom UI's paths: behind the login, unlike the web app's own files. */
+function isUiPath(pathname: string): boolean {
+	return (
+		pathname === "/tiny.js" ||
+		pathname === "/tiny.css" ||
+		pathname.startsWith("/ui/") ||
+		pathname.startsWith("/ui-files/")
+	);
+}
+
+function serveFile(path: string, type: string): Response {
+	return new Response(Bun.file(path), { headers: { "content-type": type, "cache-control": "no-cache" } });
+}
 
 function json(value: unknown, status = 200): Response {
 	return new Response(value === undefined ? null : JSON.stringify(value), {
@@ -178,6 +199,14 @@ export function startServer(service: AssistantService): Server<SocketData> {
 		"/api/sessions/:id/abort": {
 			POST: async (_request, _url, [id]) => {
 				await service.abort(intParam(id, "id"));
+				return json({ ok: true });
+			},
+		},
+		"/api/sessions/:id/act": {
+			POST: async (request, _url, [id]) => {
+				const input = await body<ActRequest>(request);
+				if (typeof input?.action !== "string") throw new HttpError(400, "Expected action");
+				await service.act(intParam(id, "id"), input.action, input.args);
 				return json({ ok: true });
 			},
 		},
@@ -377,8 +406,82 @@ export function startServer(service: AssistantService): Server<SocketData> {
 	function webPolicy({ hostname }: URL): string {
 		const port = service.sandbox?.port;
 		const names = [hostname, "*.localhost"];
-		const frames = port ? names.map((name) => `http://${name}:${port} https://${name}:${port}`).join(" ") : "'none'";
+		const sandbox = port ? names.map((name) => `http://${name}:${port} https://${name}:${port}`) : [];
+		// The custom UI's view runs beside the chat, from /ui/ on this origin.
+		const frames = [...(service.ui.dir ? ["'self'"] : []), ...sandbox].join(" ") || "'none'";
 		return `frame-src ${frames}; frame-ancestors 'self'; object-src 'none'; base-uri 'self'`;
+	}
+
+	/**
+	 * The custom UI's files, behind the same login as the API: only files inside its folder, only the types a page
+	 * needs. Never dotfiles, never `.ts` (state.ts is the daemon's code), never `..` or a link out of the folder.
+	 */
+	function serveUi(url: URL): Response {
+		const dir = service.ui.dir;
+		if (!dir || !existsSync(dir)) return json({ error: "This assistant has no custom UI" }, 404);
+		let relative: string;
+		try {
+			relative = decodeURIComponent(url.pathname.slice("/ui/".length)) || "index.html";
+		} catch {
+			return json({ error: "Bad path" }, 400);
+		}
+		const parts = relative.split("/");
+		if (parts.some((part) => part === "" || part.startsWith(".") || part.includes("\\"))) {
+			return json({ error: "Not found" }, 404);
+		}
+		const type = extname(relative).toLowerCase();
+		if (!UI_TYPES.has(type)) return json({ error: "Not found" }, 404);
+		const path = resolve(dir, relative);
+		if (!existsSync(path) || !statSync(path).isFile() || !realpathSync(path).startsWith(`${realpathSync(dir)}${sep}`)) {
+			return json({ error: "Not found" }, 404);
+		}
+		// The view is your own code: it may only be framed by the web app.
+		const page =
+			type === ".html"
+				? { "content-security-policy": "frame-ancestors 'self'; object-src 'none'; base-uri 'self'" }
+				: {};
+		return new Response(Bun.file(path), {
+			headers: { "cache-control": "no-cache", "x-content-type-options": "nosniff", ...page },
+		});
+	}
+
+	/** A file an action stored (an image the AI made): named by its hash, so it never changes. */
+	function serveUiFile(url: URL): Response {
+		const match = FILE_REF.exec(url.pathname);
+		const path = match && join(service.ui.filesDir, match[1]!);
+		if (!path || !existsSync(path)) return json({ error: "Not found" }, 404);
+		const type = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", gif: "image/gif" }[
+			path.slice(path.lastIndexOf(".") + 1) as "png"
+		];
+		return new Response(Bun.file(path), {
+			headers: {
+				"content-type": type,
+				"cache-control": "private, max-age=31536000, immutable",
+				"x-content-type-options": "nosniff",
+			},
+		});
+	}
+
+	/** `/tiny.js`, the library of a custom UI's view, built once from `@tiny/core/view`. */
+	let viewLibrary: Promise<string> | undefined;
+	async function serveViewLibrary(): Promise<Response> {
+		viewLibrary ??= Bun.build({
+			entrypoints: [join(import.meta.dir, "../../../packages/core/src/view.ts")],
+			target: "browser",
+			format: "esm",
+			minify: true,
+		}).then(async (result) => {
+			if (!result.success || !result.outputs[0]) throw new Error(result.logs.map(String).join("\n"));
+			return result.outputs[0].text();
+		});
+		try {
+			return new Response(await viewLibrary, {
+				headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" },
+			});
+		} catch (error) {
+			viewLibrary = undefined;
+			return errorResponse(error);
+		}
 	}
 
 	async function serveStatic(url: URL): Promise<Response> {
@@ -506,6 +609,7 @@ export function startServer(service: AssistantService): Server<SocketData> {
 					!url.pathname.startsWith("/api/") &&
 					url.pathname !== "/ws" &&
 					url.pathname !== "/tui.js" &&
+					!isUiPath(url.pathname) &&
 					!url.searchParams.has("token");
 				return appFile ? serveStatic(url) : json({ error: auth.reason }, auth.status);
 			}
@@ -518,6 +622,10 @@ export function startServer(service: AssistantService): Server<SocketData> {
 			}
 			if (url.pathname.startsWith("/api/")) return handleApi(request, url);
 			if (url.pathname === "/tui.js") return serveTuiBundle();
+			if (url.pathname === "/tiny.js") return serveViewLibrary();
+			if (url.pathname === "/tiny.css") return serveFile(TINY_CSS, "text/css; charset=utf-8");
+			if (url.pathname.startsWith("/ui/")) return serveUi(url);
+			if (url.pathname.startsWith("/ui-files/")) return serveUiFile(url);
 			if (config.token && url.searchParams.get("token") === config.token) {
 				// Opening the web app once with ?token= remembers it in a cookie, so the phone needs no login screen.
 				url.searchParams.delete("token");
@@ -578,6 +686,7 @@ export function startServer(service: AssistantService): Server<SocketData> {
 			mcp: service.mcp.list(),
 			models: service.modelList,
 			engines: service.engineList(),
+			ui: service.ui.info(),
 		};
 		server.publish(ALL, JSON.stringify(message));
 	});
