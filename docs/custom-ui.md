@@ -39,7 +39,7 @@ make start
 ```
 
 Open <http://127.0.0.1:7777>, start a chat, and the canvas shows beside it. Double-click it to add a note, drag notes
-around, and ask the AI: "Group these notes by topic", or "Add three ideas for a game". For the picture above, turn on
+around, zoom (pinch, `+` `-` `0`, or Fit to see every note), click a picture to see it big, and ask the AI: "Group these notes by topic", or "Add three ideas for a game". For the picture above, turn on
 agy (`engines: [claude-code, agy]` in `tiny.yaml`, after `agy login`), start an agy chat, and ask it to draw something
 and put it on the board.
 

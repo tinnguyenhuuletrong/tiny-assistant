@@ -9,8 +9,20 @@
 </head>
 <body>
 <main id="board" aria-label="Canvas">
-	<p id="hint">Double-click to add a note (and a note to edit it), or ask the AI in the chat.</p>
+	<div id="space"><div id="world"></div></div>
 </main>
+<p id="hint">Double-click to add a note (and a note to edit it), or ask the AI in the chat.</p>
+<div id="zoom" role="toolbar" aria-label="Zoom">
+	<button type="button" data-zoom="out" title="Zoom out (-)" aria-label="Zoom out">−</button>
+	<button type="button" data-zoom="reset" id="zoom-level" title="Actual size (0)">100%</button>
+	<button type="button" data-zoom="in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+	<button type="button" data-zoom="fit" title="Fit every note (F)">Fit</button>
+</div>
+<dialog id="lightbox" aria-label="Picture">
+	<img alt="">
+	<p class="caption"></p>
+	<a class="full" target="_blank" rel="noopener">Open full size in a new tab</a>
+</dialog>
 <p id="error" role="alert" hidden></p>
 <script type="module" src="view.js"></script>
 </body>
