@@ -72,7 +72,10 @@ make tailscale-serve  # https://<mac-mini>.<tailnet>.ts.net -> the daemon
 ```
 
 On the phone, open the tailnet URL and use "Add to Home Screen". Only loopback and tailnet addresses may connect; set
-`access.allowedLogins` to restrict it to your Tailscale identity, or `TINY_TOKEN` (in `.env`) for a shared secret.
+`access.allowedLogins` to restrict it to your Tailscale identity (other tailnet clients then need the token), or
+`TINY_TOKEN` (in `.env`, at least 16 characters) for a shared secret. Browsers may only make changes from the daemon's
+own address (or `server.publicUrl`), and only this machine's own names reach it: add another name to
+`access.allowedHosts`. `limits.dailyUsd` stops new messages and workflows once a day's runs cost that much.
 
 ### The TUI from any machine
 

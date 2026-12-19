@@ -42,6 +42,14 @@ export function hiddenFromCommands(secretNames: readonly string[]): Env {
 	return Object.fromEntries(secretNames.map((name) => [name, undefined]));
 }
 
+/** The daemon's environment without `secretNames`: for the commands that workflows run. */
+export function withoutSecrets(secretNames: readonly string[], base: Env = process.env): Record<string, string> {
+	const hidden = new Set(secretNames);
+	const env: Record<string, string> = {};
+	for (const [name, value] of Object.entries(base)) if (value !== undefined && !hidden.has(name)) env[name] = value;
+	return env;
+}
+
 /** The environment of Claude Code: everything but `secretNames`, except those it reads itself. */
 export function claudeCodeEnv(secretNames: readonly string[], base: Env = process.env): Env {
 	const env = { ...base };

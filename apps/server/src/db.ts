@@ -539,6 +539,14 @@ export class AppDb {
 			);
 	}
 
+	/** What the runs that ended at or after `since` (ms) cost, in US dollars. */
+	spentSince(since: number): number {
+		const row = this.#db
+			.query<{ total: number | null }, [number]>("SELECT SUM(cost_usd) AS total FROM app_runs WHERE ended_at >= ?")
+			.get(since);
+		return Number(row?.total ?? 0);
+	}
+
 	runs(sessionId: number | undefined, limit = 200): RunStat[] {
 		type Row = Record<string, number | string | null>;
 		const rows = sessionId

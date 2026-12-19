@@ -143,6 +143,27 @@ describe("workflow rollback", () => {
 });
 
 describe("exec steps", () => {
+	test("commands do not get the daemon's secrets", async () => {
+		fx = fixture();
+		fx.config.secretNames = ["TINY_TEST_SECRET"];
+		process.env.TINY_TEST_SECRET = "leaked";
+		process.env.TINY_TEST_PLAIN = "plain";
+		const out = join(fx.root, "project", "env.txt");
+		writeSaga(
+			"env",
+			`await ctx.exec('echo "\${TINY_TEST_SECRET:-hidden} \${TINY_TEST_PLAIN:-missing}" > ${out}', { step: "env" });`,
+		);
+		try {
+			service = await fx.open();
+			const { sessionId } = await service.runWorkflow({ name: "env" });
+			expect((await finished(sessionId)).data).toMatchObject({ status: "completed" });
+			expect((await Bun.file(out).text()).trim()).toBe("hidden plain");
+		} finally {
+			delete process.env.TINY_TEST_SECRET;
+			delete process.env.TINY_TEST_PLAIN;
+		}
+	});
+
 	test("check: true fails the step itself, and a shell undo reverts it", async () => {
 		fx = fixture();
 		const file = join(fx.root, "project", "made-by-step");

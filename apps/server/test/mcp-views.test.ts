@@ -255,7 +255,9 @@ describe("the sandbox", () => {
 		}
 		expect(isAllowedOrigin(fx.config, "https://mac.tail.ts.net:7778", "mac.tail.ts.net")).toBe(false);
 		expect(isAllowedOrigin(fx.config, "https://mac.tail.ts.net:7778", "127.0.0.1:7777")).toBe(false);
-		expect(isAllowedOrigin(fx.config, "https://mac.tail.ts.net", "127.0.0.1:7777")).toBe(true);
+		// `tailscale serve` keeps the browser's Host, so our own page matches it; another *.ts.net page never does.
+		expect(isAllowedOrigin(fx.config, "https://mac.tail.ts.net", "mac.tail.ts.net")).toBe(true);
+		expect(isAllowedOrigin(fx.config, "https://mac.tail.ts.net", "127.0.0.1:7777")).toBe(false);
 	});
 });
 

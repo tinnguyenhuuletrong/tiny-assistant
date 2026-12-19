@@ -51,6 +51,7 @@ export function fixture(): Fixture {
 		allowedHosts: [],
 		allowedOrigins: [],
 		allowAnyNetwork: false,
+		limits: { dailyUsd: undefined },
 	};
 	const faux = fauxProvider();
 	return {

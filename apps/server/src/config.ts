@@ -76,12 +76,17 @@ export type Config = {
 	token: string | undefined;
 	/** Tailscale logins allowed through `tailscale serve` (the `Tailscale-User-Login` header); empty: any tailnet user. */
 	allowedLogins: string[];
-	/** Extra `Host` names to accept (beyond IPs, localhost, single-label, `.local`, `.ts.net`). */
+	/** Extra `Host` names to accept (beyond IPs, localhost, this machine's own name, `.ts.net`). */
 	allowedHosts: string[];
-	/** Extra browser origins allowed to make changes (the Vite dev server by default). */
+	/** Extra browser origins allowed to make changes, besides the daemon's own (with `server.publicUrl`'s). */
 	allowedOrigins: string[];
 	/** Accept connections from outside loopback and the tailnet (100.64.0.0/10, fd7a:115c:a1e0::/48). Off by default. */
 	allowAnyNetwork: boolean;
+	/** Spending limits (`limits`). */
+	limits: {
+		/** Most US dollars that runs may cost in one day (local time); absent: no limit. */
+		dailyUsd: number | undefined;
+	};
 };
 
 export type McpServer = (({ kind: "stdio" } & McpStdioServerConfig) | ({ kind: "http" } & McpHttpServerConfig)) & {
@@ -129,6 +134,7 @@ const ConfigFile = obj({
 		}),
 	),
 	uploads: opt(obj({ maxMb: opt(num({ exclusiveMinimum: 0 })) })),
+	limits: opt(obj({ dailyUsd: opt(num({ exclusiveMinimum: 0 })) })),
 	projects: opt(obj({ roots: opt(arr(str({ minLength: 1 }))) })),
 	mcp: opt(obj({ clientMetadataUrl: opt(str({ pattern: "^https://[^/]+/." })), servers: opt(map(unknown())) })),
 });
@@ -207,6 +213,9 @@ const serverExtras = compile(obj({ viewTools: opt(arr(str({ minLength: 1 }))) })
 /** Published from `site/` by the project. Anyone's tiny may use it: it says only where logins return on this machine. */
 const CLIENT_METADATA_URL = "https://tinnguyenhuuletrong.github.io/tiny-assistant/oauth/client.json";
 
+/** A shorter token could be guessed. */
+const MIN_TOKEN_LENGTH = 16;
+
 /** Tool names carry the server's name and have 64 characters in all. */
 const MAX_SERVER_NAME = 32;
 
@@ -279,6 +288,11 @@ export function parseConfig(
 		problems.push("server.publicUrl: expected https://<name>, without a path (http only for localhost or 127.0.0.1)");
 	}
 	const masterKey = env.TINY_MASTER_KEY ? parseMasterKey(env.TINY_MASTER_KEY) : undefined;
+	if (env.TINY_TOKEN && env.TINY_TOKEN.length < MIN_TOKEN_LENGTH) {
+		problems.push(
+			`TINY_TOKEN in .env: use at least ${MIN_TOKEN_LENGTH} random characters, as \`openssl rand -base64 24\` prints`,
+		);
+	}
 	if (env.TINY_MASTER_KEY && !masterKey) {
 		problems.push("TINY_MASTER_KEY in .env: expected 32 random bytes in base64, as `openssl rand -base64 32` prints");
 	}
@@ -321,8 +335,10 @@ export function parseConfig(
 			...(file.access?.allowedHosts ?? []).map((host) => host.toLowerCase()),
 			...(publicUrl ? [new URL(publicUrl).hostname] : []),
 		],
-		allowedOrigins: [...(file.access?.allowedOrigins ?? []), "http://localhost:5173", "http://127.0.0.1:5173"],
+		// The Vite dev server needs no entry: it proxies with the browser's own Host, so its origin is the daemon's.
+		allowedOrigins: [...(file.access?.allowedOrigins ?? []), ...(publicUrl ? [publicUrl] : [])],
 		allowAnyNetwork: file.access?.allowAnyNetwork ?? false,
+		limits: { dailyUsd: file.limits?.dailyUsd },
 	};
 }
 

@@ -17,7 +17,7 @@ import {
 	type ServerMessage,
 } from "@tiny/core/protocol";
 import type { Server, ServerWebSocket } from "bun";
-import { authorize } from "./auth.ts";
+import { authorize, TokenGuard } from "./auth.ts";
 import { McpSignInNeeded, serverFingerprint } from "./mcp/connection.ts";
 import { Sandbox, siteOf } from "./mcp/sandbox.ts";
 import { callbackPage, MCP_CALLBACK_PATH } from "./mcp/sign-in.ts";
@@ -81,6 +81,13 @@ function listDir(service: AssistantService, requested: string | null): DirListin
 export function startServer(service: AssistantService): Server<SocketData> {
 	const config = service.config;
 	const webDir = config.webDir && existsSync(join(config.webDir, "index.html")) ? config.webDir : undefined;
+	const guard = new TokenGuard();
+
+	/** Keeps the token in a cookie that no script can read, so browsers never need it in a URL. */
+	function tokenCookie(request: Request, url: URL): string {
+		const secure = url.protocol === "https:" || request.headers.get("x-forwarded-proto") === "https";
+		return `tiny_token=${config.token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict${secure ? "; Secure" : ""}`;
+	}
 
 	/** Where logins of MCP servers return to. One address for all: a login is bound to the one it was made with. */
 	const callbackUrl = () => `${config.publicUrl ?? `http://127.0.0.1:${server.port}`}${MCP_CALLBACK_PATH}`;
@@ -339,6 +346,11 @@ export function startServer(service: AssistantService): Server<SocketData> {
 			},
 		},
 		"/api/health": { GET: async () => json({ ok: true, version: service.state().version }) },
+		// The web app signs in here once (the token in the Authorization header, which `authorize` checked).
+		"/api/login": {
+			POST: async (request, url) =>
+				new Response(null, { status: 204, headers: config.token ? { "set-cookie": tokenCookie(request, url) } : {} }),
+		},
 	};
 
 	const routes = Object.entries(handlers).map(([pattern, methods]) => ({
@@ -385,8 +397,10 @@ export function startServer(service: AssistantService): Server<SocketData> {
 		const path = resolve(webDir, `.${pathname}`);
 		if (path.startsWith(`${webDir}${sep}`) && existsSync(path) && statSync(path).isFile()) {
 			const immutable = url.pathname.startsWith("/assets/");
+			// Every page of the app gets the policy, also /index.html itself, which runs the whole app.
+			const page = /\.html?$/i.test(path) ? { "content-security-policy": webPolicy(url) } : {};
 			return new Response(Bun.file(path), {
-				headers: { "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache" },
+				headers: { "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache", ...page },
 			});
 		}
 		return new Response(Bun.file(join(webDir, "index.html")), {
@@ -483,7 +497,7 @@ export function startServer(service: AssistantService): Server<SocketData> {
 		async fetch(request, server) {
 			const url = new URL(request.url);
 			const address = server.requestIP(request)?.address;
-			const auth = authorize(config, request, address);
+			const auth = authorize(config, request, address, guard);
 			if (!auth.ok) return json({ error: auth.reason }, auth.status);
 
 			if (url.pathname === "/ws") {
@@ -497,13 +511,9 @@ export function startServer(service: AssistantService): Server<SocketData> {
 			if (config.token && url.searchParams.get("token") === config.token) {
 				// Opening the web app once with ?token= remembers it in a cookie, so the phone needs no login screen.
 				url.searchParams.delete("token");
-				const secure = url.protocol === "https:" || request.headers.get("x-forwarded-proto") === "https";
 				return new Response(null, {
 					status: 302,
-					headers: {
-						location: `${url.pathname}${url.search}`,
-						"set-cookie": `tiny_token=${config.token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict${secure ? "; Secure" : ""}`,
-					},
+					headers: { location: `${url.pathname}${url.search}`, "set-cookie": tokenCookie(request, url) },
 				});
 			}
 			return serveStatic(url);

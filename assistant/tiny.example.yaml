@@ -17,8 +17,8 @@ server:
 # Who may connect. For a shared secret, set TINY_TOKEN in .env.
 access:
   allowedLogins: [] # Tailscale identities let through `tailscale serve`; empty: anyone on your tailnet
-  allowedHosts: [] # extra Host names (IPs, localhost, *.local, *.ts.net always work)
-  allowedOrigins: [] # extra browser origins allowed to make changes
+  allowedHosts: [] # extra Host names (IPs, localhost, this machine's name, *.ts.net always work)
+  allowedOrigins: [] # extra browser origins allowed to make changes (server.publicUrl's always works)
   allowAnyNetwork: false # true also accepts addresses outside this machine and your tailnet
 
 models:
@@ -41,6 +41,10 @@ claude:
 
 uploads:
   maxMb: 30 # largest file a message may carry
+
+# Spending. When today's runs (local time) cost this much, new messages and workflows are refused until tomorrow.
+limits:
+  # dailyUsd: 5
 
 projects:
   roots: ["~"] # folders the project picker may browse; keep the quotes, a bare ~ means "nothing" in YAML
