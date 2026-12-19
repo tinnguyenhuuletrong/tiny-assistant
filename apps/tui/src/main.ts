@@ -477,7 +477,7 @@ function render(): void {
 	} else if (live?.busy || workflowBusy) {
 		const spin = c.accent(SPINNER[ui.spinner % SPINNER.length]!);
 		const what = live?.retry
-			? `retrying: ${live.retry.error.slice(0, 60)}`
+			? `retrying: ${terminalSafe(live.retry.error).slice(0, 60)}`
 			: live?.compacting
 				? "compacting…"
 				: workflowBusy
@@ -488,7 +488,8 @@ function render(): void {
 		const queued = live?.queued ? c.dim(` · ${live.queued} queued`) : "";
 		status.setText(`${spin} ${what}${queued} ${c.dim("· esc to stop · messages queue as follow-ups")}`);
 	} else if (live?.failure) {
-		status.setText(c.dim(`last run: ${failureText(live.failure.reason, live.failure.detail)} · /continue to resume`));
+		const failure = terminalSafe(failureText(live.failure.reason, live.failure.detail));
+		status.setText(c.dim(`last run: ${failure} · /continue to resume`));
 	} else status.setText("");
 
 	const usage = view ? sessionUsage(view.value.docs) : undefined;

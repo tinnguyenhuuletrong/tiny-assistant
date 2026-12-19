@@ -290,7 +290,7 @@ export function parseConfig(
 	const masterKey = env.TINY_MASTER_KEY ? parseMasterKey(env.TINY_MASTER_KEY) : undefined;
 	if (env.TINY_TOKEN && env.TINY_TOKEN.length < MIN_TOKEN_LENGTH) {
 		problems.push(
-			`TINY_TOKEN in .env: use at least ${MIN_TOKEN_LENGTH} random characters, as \`openssl rand -base64 24\` prints`,
+			`TINY_TOKEN in .env: use at least ${MIN_TOKEN_LENGTH} random characters, as \`openssl rand -hex 16\` prints`,
 		);
 	}
 	if (env.TINY_MASTER_KEY && !masterKey) {

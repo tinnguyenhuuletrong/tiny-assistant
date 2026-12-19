@@ -16,7 +16,7 @@
  * - Token: with `TINY_TOKEN` set, every request must carry it (Bearer header, `?token=`, or the `tiny_token` cookie),
  *   except an allowed Tailscale login, and the page a browser returns to from the login of an MCP server: coming from
  *   another site, it does not send the cookie. That page needs the one-time `state` of a sign-in instead. Wrong tokens
- *   are counted per client: after `MAX_FAILURES`, that client waits `BLOCK_MS`.
+ *   from clients other than this machine are counted per client: after `MAX_FAILURES`, that client waits `BLOCK_MS`.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { hostname } from "node:os";
@@ -185,14 +185,18 @@ export function authorize(
 			reason: "Only the Tailscale logins of access.allowedLogins may connect (or set TINY_TOKEN for other clients)",
 		};
 	}
+	// Wrong tokens count only for a client other than this machine that sends one, and not for a browser request from
+	// another site: a web page could send those (or none at all) in the owner's name, only to lock the owner out.
 	const client = forwardedFor ?? address ?? "unknown";
-	if (guard.blocked(client)) {
+	if (remote && guard.blocked(client)) {
 		return { ok: false, status: 429, reason: "Too many wrong tokens: wait a minute and try again" };
 	}
-	if (!sameToken(tokenOf(request), config.token)) {
-		guard.failed(client);
+	const given = tokenOf(request);
+	if (!sameToken(given, config.token)) {
+		const guess = remote && given !== undefined && request.headers.get("sec-fetch-site") !== "cross-site";
+		if (guess) guard.failed(client);
 		return { ok: false, status: 401, reason: "Missing or wrong token" };
 	}
-	guard.succeeded(client);
+	if (remote) guard.succeeded(client);
 	return { ok: true, login };
 }
