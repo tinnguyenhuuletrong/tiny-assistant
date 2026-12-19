@@ -74,6 +74,7 @@ import { MAX_APP_CONTEXT, withAppContext } from "./mcp/app-context.ts";
 import type { McpTiming } from "./mcp/connection.ts";
 import { hiddenFromCommands } from "./mcp/env.ts";
 import { McpLayer } from "./mcp/layer.ts";
+import { mcpToolName } from "./mcp/naming.ts";
 import type { Sandbox } from "./mcp/sandbox.ts";
 import { availableModels, createModelRegistry, parseModelKey, pickDefaultModel } from "./models.ts";
 import { createProjectFilesExtension, createPromptExtension, PROJECT_FILES_EXTENSION, projectFile } from "./prompt.ts";
@@ -935,7 +936,10 @@ export class AssistantService {
 		if (session.engine !== PI_ENGINE) {
 			const reported = (await this.harness.snapshot(AgentDoc, conversation.id, context))?.context;
 			if (!reported) return { source: "none", rows: [], total: 0, switches };
-			const rows = reported.rows.length > 0 ? reported.rows : await this.#estimateRows(id, reported.total, switches);
+			const rows =
+				reported.rows.length > 0
+					? this.#withGivenTools(reported.rows, off)
+					: await this.#estimateRows(id, reported.total, switches);
 			return { source: "engine", rows, total: reported.total, window: reported.window, switches };
 		}
 		const view = await conversation.context(context);
@@ -1084,7 +1088,15 @@ export class AssistantService {
 		for (const entry of switches) {
 			if (entry.kind !== "mcp" || !entry.on || !entry.tokens) continue;
 			const tokens = Math.min(entry.tokens, left);
-			rows.push({ label: `MCP: ${entry.name}`, tokens, detail: "Estimated by tiny: its tool names and instructions" });
+			const names = this.#serverToolNames(entry.name);
+			rows.push({ label: `MCP: ${entry.name}`, tokens, detail: `Estimated by tiny: ${toolList(names)}` });
+			left -= tokens;
+		}
+		// The custom UI's tools, which tiny gives every chat (agy lists them by name too).
+		const uiTools = this.ui.tools().map((tool) => tool.name);
+		if (uiTools.length > 0) {
+			const tokens = Math.min(tokensOf(uiTools), left);
+			rows.push({ label: "Custom UI tools", tokens, detail: `Estimated by tiny: ${toolList(uiTools)}` });
 			left -= tokens;
 		}
 		// The messages since the engine's session began: after the last notice that started a new one.
@@ -1113,6 +1125,29 @@ export class AssistantService {
 		}
 		rows.unshift({ label: "The engine's own instructions and tools", tokens: left, detail: "The rest of its total" });
 		return rows;
+	}
+
+	/** An MCP server's tools, by the names the model sees. */
+	#serverToolNames(name: string): string[] {
+		const server = this.mcp.connections().find((candidate) => candidate.name === name);
+		return (server?.modelTools() ?? []).map((tool) => mcpToolName(name, tool.name));
+	}
+
+	/**
+	 * An engine's own rows (Claude Code's `/context`) count tiny's tools among theirs ("MCP tools"): say which they are,
+	 * the custom UI's and those of each MCP server that is on.
+	 */
+	#withGivenTools(rows: ContextReport["rows"], off: Set<string>): ContextReport["rows"] {
+		const given = [
+			...this.ui.tools().map((tool) => tool.name),
+			...Object.keys(this.config.mcpServers)
+				.filter((name) => !off.has(mcpExtensionName(name)))
+				.flatMap((name) => this.#serverToolNames(name)),
+		];
+		if (given.length === 0) return rows;
+		return rows.map((row) =>
+			/mcp tools/i.test(row.label) && !row.detail ? { ...row, detail: `From tiny: ${toolList(given)}` } : row,
+		);
 	}
 
 	async entries(
@@ -1761,6 +1796,11 @@ function tokensOf(value: unknown): number {
 }
 
 /** What the model is sent for a tool. */
+/** Tool names for a row's detail: how many, and which. */
+function toolList(names: readonly string[]): string {
+	return `${names.length} ${names.length === 1 ? "tool" : "tools"}: ${names.join(", ")}`;
+}
+
 function declaration(tool: { name: string; description?: string; parameters?: unknown; inputSchema?: unknown }) {
 	return { name: tool.name, description: tool.description, parameters: tool.parameters ?? tool.inputSchema };
 }

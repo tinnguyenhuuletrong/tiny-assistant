@@ -274,6 +274,15 @@ describe("the custom UI in agy chats", () => {
 		fx.config.ui = "canvas";
 	});
 
+	test("the Context view lists the custom UI's tools tiny gives agy", async () => {
+		await open();
+		const session = await service!.createSession({ engine: "agy", text: "echo" });
+		await finished(session.id);
+		const row = (await service!.contextReport(session.id)).rows.find((entry) => entry.label === "Custom UI tools");
+		expect(row?.detail).toStartWith("Estimated by tiny: 6 tools: ui_read, ui_addNote");
+		expect(row?.tokens).toBeGreaterThan(0);
+	});
+
 	test("agy gets the ui_* tools on a loopback endpoint with its own token, and its writes follow push without pull", async () => {
 		await open();
 		const agyChat = await service!.createSession({ engine: "agy" });
