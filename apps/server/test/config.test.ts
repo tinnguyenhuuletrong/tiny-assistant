@@ -93,6 +93,12 @@ describe("settings", () => {
 		expect(eye("comand: y")).toThrow("mcp.servers.eye.comand");
 		expect(eye("viewTools: run")).toThrow("mcp.servers.eye.viewTools");
 		expect(parseConfig("mcp: { servers: { eye: { command: x, enabled: false } } }").mcpServers).toEqual({});
+		// `default: off`: off in new chats; anything else but on is a mistake.
+		expect(parseConfig("mcp: { servers: { eye: { command: x, default: off } } }").mcpServers.eye?.defaultOn).toBe(
+			false,
+		);
+		expect(parseConfig("mcp: { servers: { eye: { command: x } } }").mcpServers.eye?.defaultOn).toBe(true);
+		expect(eye("default: maybe")).toThrow("mcp.servers.eye.default");
 	});
 
 	test("the address logins return to, and the key that keeps them", () => {

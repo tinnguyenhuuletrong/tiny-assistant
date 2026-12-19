@@ -27,6 +27,9 @@ What differs from a Tiny chat (for Claude Code and agy alike):
 - **Context.** `/compact` asks Claude Code to compact. `/reset` starts a new session of the CLI; the transcript stays.
 - **Workflows.** They run in Tiny chats only.
 
+**Claude in Chrome** (Claude Code's browser tools) is off by default; switch it on in a chat with the plug button
+(web) or `/chrome on` (TUI). `claude.chrome: on` makes it the default.
+
 Settings (`tiny.yaml`): `engines` (default `[claude-code]`; `[]` for Tiny only), `claude.setup` (`minimal`, the
 default, or `full`: as `claude` starts in the folder, with your user settings), `claude.permissionMode` (default
 `bypassPermissions`), `claude.chrome` (`off` by default, `on`, or `settings`), `claude.command`. The CLI uses your

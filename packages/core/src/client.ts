@@ -26,6 +26,7 @@ import type {
 	SendMode,
 	ServerMessage,
 	ServerState,
+	SessionChange,
 	SessionInfo,
 	ThinkingLevel,
 	ViewEntry,
@@ -385,17 +386,7 @@ export class AssistantClient {
 		return this.#post("/api/sessions", input);
 	}
 
-	updateSession(
-		id: number,
-		change: {
-			title?: string;
-			archived?: boolean;
-			pinned?: boolean;
-			projectId?: string | null;
-			model?: string;
-			thinking?: ThinkingLevel;
-		},
-	): Promise<SessionInfo> {
+	updateSession(id: number, change: SessionChange): Promise<SessionInfo> {
 		return this.#request("PATCH", `/api/sessions/${id}`, change);
 	}
 

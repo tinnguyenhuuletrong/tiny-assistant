@@ -104,6 +104,8 @@ export type Config = {
 export type McpServer = (({ kind: "stdio" } & McpStdioServerConfig) | ({ kind: "http" } & McpHttpServerConfig)) & {
 	/** Tools the server's apps may call without asking, besides those it marks as read-only. */
 	viewTools?: string[];
+	/** False: off in new chats (`default: off`); each chat can switch it. */
+	defaultOn?: boolean;
 };
 
 export type ClaudeTelemetry = {
@@ -223,7 +225,9 @@ function resolveValues(value: unknown, env: Env, path: string, problems: string[
 }
 
 /** Fields tiny adds to the usual server entry. */
-const serverExtras = compile(obj({ viewTools: opt(arr(str({ minLength: 1 }))) }));
+const serverExtras = compile(
+	obj({ viewTools: opt(arr(str({ minLength: 1 }))), default: opt(oneOf(["on", "off", true, false])) }),
+);
 
 /** Published from `site/` by the project. Anyone's tiny may use it: it says only where logins return on this machine. */
 const CLIENT_METADATA_URL = "https://tinnguyenhuuletrong.github.io/tiny-assistant/oauth/client.json";
@@ -256,8 +260,15 @@ function mcpServers(entries: Record<string, unknown>, folder: string, problems: 
 		else if (name.length > MAX_SERVER_NAME)
 			problems.push(`mcp.servers.${name}: a name can have at most ${MAX_SERVER_NAME} characters`);
 		else if (result.config.enabled === false) continue;
-		else if (result.kind === "http") servers[name] = { ...result.config, kind: "http" };
-		else servers[name] = { ...result.config, kind: "stdio", cwd: resolvePath(result.config.cwd ?? ".", folder) };
+		else {
+			const { default: chats, ...config } = result.config as typeof result.config & { default?: unknown };
+			const defaultOn = chats !== "off" && chats !== false;
+			if (result.kind === "http") servers[name] = { ...(config as McpHttpServerConfig), kind: "http", defaultOn };
+			else {
+				const stdio = config as McpStdioServerConfig;
+				servers[name] = { ...stdio, kind: "stdio", cwd: resolvePath(stdio.cwd ?? ".", folder), defaultOn };
+			}
+		}
 	}
 	return servers;
 }

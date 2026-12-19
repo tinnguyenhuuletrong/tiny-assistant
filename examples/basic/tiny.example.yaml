@@ -67,6 +67,7 @@ projects:
 #     tiny-eye:
 #       url: http://127.0.0.1:7070/mcp
 #       viewTools: [run_tqs] # its apps may call these without asking, besides its read-only tools
+#       default: off # off in new chats; each chat switches it (the plug button by the message box, /mcp on|off)
 #       oauth: { scope: query } # what a sign-in may do, for a server that wants one; default: all it offers
 #     with-a-client-id: # registered there with the return address http://127.0.0.1:7777/api/mcp/oauth/callback
 #       url: https://example.com/mcp

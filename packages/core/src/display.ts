@@ -595,3 +595,25 @@ export function pickEngineDefaults<
 		null;
 	return { engine, model };
 }
+
+/**
+ * A chat's MCP servers, each on or off. A chat switches a server off by leaving its extension (`mcp:<name>`) out of
+ * its `pi.agent` document, which is in the view: the Tiny loop then never offers its tools, and vendor CLIs never get
+ * the server.
+ */
+export function chatConnectors<S extends { name: string }>(
+	docs: ConversationViewValue["docs"] | undefined,
+	servers: readonly S[],
+): { server: S; on: boolean }[] {
+	const extensions = (docs?.["pi.agent"] as { extensions?: unknown } | undefined)?.extensions;
+	const removed =
+		extensions && typeof extensions === "object" && !Array.isArray(extensions)
+			? ((extensions as { remove?: string[] }).remove ?? [])
+			: [];
+	return servers.map((server) => ({ server, on: !removed.includes(`mcp:${server.name}`) }));
+}
+
+/** Claude in Chrome in a Claude Code chat: what the chat set, else its engine's default. */
+export function chatChrome(docs: ConversationViewValue["docs"] | undefined, engine?: { chrome?: boolean }): boolean {
+	return (docs?.[AGENT_DOC] as AgentLiveData | undefined)?.chrome ?? engine?.chrome ?? false;
+}

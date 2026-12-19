@@ -1,5 +1,5 @@
 import type { EngineInfo, ModelInfo, ProjectInfo, ThinkingLevel } from "@tiny/core";
-import { Bot, Brain, ChevronDown, Folder, FolderPlus } from "lucide-react";
+import { Bot, Brain, ChevronDown, Folder, FolderPlus, Plug } from "lucide-react";
 import { cn, modelKey, modelName } from "../../lib/format.ts";
 import { Menu, type MenuItem, useMenuAnchor } from "../ui/Menu.tsx";
 
@@ -159,6 +159,60 @@ export function EnginePicker({
 							checked: engine.id === value,
 							onSelect: () => onChange(engine.id),
 						})),
+					]}
+				/>
+			)}
+		</>
+	);
+}
+
+/**
+ * The chat's connectors: its MCP servers, each on or off, and Claude in Chrome in a Claude Code chat. A change applies
+ * from the chat's next turn.
+ */
+export function ConnectorsPicker({
+	servers,
+	chrome,
+	onToggle,
+	onChrome,
+}: {
+	servers: readonly { server: { name: string; tools: number; description?: string }; on: boolean }[];
+	/** Shown for Claude Code chats only. */
+	chrome?: boolean | undefined;
+	onToggle: (name: string, on: boolean) => void;
+	onChrome: (on: boolean) => void;
+}) {
+	const menu = useMenuAnchor();
+	if (servers.length === 0 && chrome === undefined) return null;
+	const on = servers.filter((entry) => entry.on).length + (chrome ? 1 : 0);
+	const all = servers.length + (chrome === undefined ? 0 : 1);
+	return (
+		<>
+			<button type="button" onClick={menu.toggle} className={pill} title="Connectors in this chat">
+				<Plug className="size-3.5 shrink-0" />
+				<span>
+					{on}/{all}
+				</span>
+				<ChevronDown className="size-3 shrink-0" />
+			</button>
+			{menu.anchor && (
+				<Menu
+					anchor={menu.anchor}
+					onClose={menu.close}
+					minWidth={240}
+					maxWidth={340}
+					items={[
+						{ kind: "header", label: "Connectors in this chat" },
+						...servers.map(({ server, on }) => ({
+							label: server.name,
+							hint: `${server.tools} tools`,
+							...(server.description ? { description: server.description } : {}),
+							checked: on,
+							onSelect: () => onToggle(server.name, !on),
+						})),
+						...(chrome === undefined
+							? []
+							: [{ label: "Claude in Chrome", hint: "browser", checked: chrome, onSelect: () => onChrome(!chrome) }]),
 					]}
 				/>
 			)}

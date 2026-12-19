@@ -72,6 +72,8 @@ export type TurnInput = {
 	resume: string | null;
 	/** The MCP servers of tiny.yaml whose tools are known. Calls wait for a server that is not connected yet. */
 	mcp: readonly McpConnection[];
+	/** Claude in Chrome, as the chat set it; absent: the engine's setting. */
+	chrome?: boolean;
 	/** tiny's own tools for this chat (the custom UI's `ui_*`): give them to the model as MCP tools of a server "tiny". */
 	tools: readonly ChatTool[];
 	/** Aborted when the user stops the turn or the daemon shuts down. The engine must stop its process. */
@@ -178,6 +180,8 @@ export interface Engine {
 	readonly modelProviders?: string[];
 	/** Takes messages mid-turn, through `TurnInput.steering`. Without it they wait for the next turn. */
 	readonly steer?: boolean;
+	/** Has Claude in Chrome, on by default when true; each chat may switch it (`TurnInput.chrome`). */
+	readonly chrome?: boolean;
 	/** The engine's own models, when it brings them (agy): the only ones its chats can pick. */
 	models?(): ModelInfo[];
 	/**

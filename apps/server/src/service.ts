@@ -9,12 +9,15 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { MutableModels } from "@earendil-works/pi-ai/models";
 import {
+	type AgentState,
 	type Conversation,
 	type ConversationView,
 	type ConversationWatch,
 	createRegistry,
+	defineExtension,
 	Harness,
 	LiveDoc,
+	AgentDoc as PiAgentDoc,
 	type Registry,
 } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -257,7 +260,10 @@ export class AssistantService {
 				);
 			},
 			(sessionId, attachments) => service!.prepareFor(sessionId, attachments),
-			() => service?.mcp.connections() ?? [],
+			async (sessionId) => {
+				const on = (await service?.connectorsOn(sessionId)) ?? new Set();
+				return (service?.mcp.connections() ?? []).filter((connection) => on.has(connection.name));
+			},
 			(sessionId) => service?.chatTools(sessionId) ?? [],
 			{ turns: midTurns, requeue: (sessionId, messages) => service!.requeue(sessionId, messages) },
 		);
@@ -575,6 +581,8 @@ export class AssistantService {
 		if (!model && engine === PI_ENGINE)
 			throw new HttpError(503, "No model available. Is Claude Code installed and logged in?");
 		const thinking = input.thinking ?? "medium";
+		// MCP servers that are off by default start off in the chat (its `pi.agent` leaves out their extensions).
+		const off = Object.entries(this.config.mcpServers).filter(([, server]) => server.defaultOn === false);
 		const conversation = await this.harness.createConversation(
 			{
 				ownership: { kind: "ownerless" },
@@ -582,6 +590,7 @@ export class AssistantService {
 					...(model ? { model: parseModelKey(model) } : {}),
 					thinkingLevel: thinking,
 					...(project ? { cwd: project.path } : {}),
+					...(off.length > 0 ? { extensions: { remove: off.map(([name]) => mcpExtension(name)) } } : {}),
 				},
 			},
 			context,
@@ -628,11 +637,38 @@ export class AssistantService {
 			projectId?: string | null;
 			model?: string;
 			thinking?: ThinkingLevel;
+			connectors?: Record<string, boolean>;
+			chrome?: boolean;
 		},
 	): Promise<SessionInfo> {
 		const conversation = await this.#conversation(id);
 		const session = this.db.session(id)!;
 		const agent: Record<string, unknown> = {};
+		if (change.connectors !== undefined) {
+			for (const name of Object.keys(change.connectors))
+				if (!this.config.mcpServers[name]) throw new HttpError(400, `No MCP server "${name}" in tiny.yaml`);
+			const state = await this.harness.snapshot(PiAgentDoc, conversation.id, context);
+			const off = new Set(removedExtensions(state));
+			for (const [name, on] of Object.entries(change.connectors)) {
+				if (on) off.delete(mcpExtensionName(name));
+				else off.add(mcpExtensionName(name));
+			}
+			const added =
+				typeof state?.extensions === "object" && !Array.isArray(state.extensions) ? state.extensions.add : [];
+			agent.extensions =
+				off.size > 0 || (added?.length ?? 0) > 0
+					? {
+							...(added?.length ? { add: added.map((name) => defineExtension({ name })) } : {}),
+							...(off.size > 0 ? { remove: [...off].map((name) => defineExtension({ name })) } : {}),
+						}
+					: null;
+		}
+		if (change.chrome !== undefined) {
+			if (session.engine !== "claude-code") throw new HttpError(400, "Claude in Chrome is for Claude Code chats");
+			await conversation.commit(async (tx) => {
+				(await tx.doc(AgentDoc, conversation.id)).chrome = change.chrome;
+			}, context);
+		}
 		const row: Parameters<AppDb["updateSession"]>[1] = {};
 		if (change.title !== undefined) row.title = change.title.trim() || "Untitled";
 		if (change.archived !== undefined) row.archived = change.archived;
@@ -784,6 +820,13 @@ export class AssistantService {
 
 	#engineOf(id: number): string {
 		return this.db.session(id)?.engine ?? PI_ENGINE;
+	}
+
+	/** The MCP servers on in a chat: those its `pi.agent` does not leave out. */
+	async connectorsOn(id: number): Promise<Set<string>> {
+		const state = await this.harness.snapshot(PiAgentDoc, id as never, context);
+		const off = new Set(removedExtensions(state));
+		return new Set(Object.keys(this.config.mcpServers).filter((name) => !off.has(mcpExtensionName(name))));
 	}
 
 	/** Messages sent to steer a turn that ended before its engine took them: they run next, in order. */
@@ -1410,6 +1453,21 @@ function withDocs(
 	const docs: Record<string, unknown> = { ...view.docs, ...ui };
 	if (agent) docs[AGENT_DOC] = agent;
 	return { ...view, docs: docs as ConversationView["docs"] };
+}
+
+/** The extension that brings an MCP server's tools (`mcp/tools.ts`): a chat leaves it out to switch the server off. */
+function mcpExtensionName(server: string): string {
+	return `mcp:${server}`;
+}
+
+function mcpExtension(server: string) {
+	return defineExtension({ name: mcpExtensionName(server) });
+}
+
+/** Extensions a chat's `pi.agent` leaves out of the host's selection. */
+function removedExtensions(state: AgentState | undefined): string[] {
+	const extensions = state?.extensions;
+	return extensions && !Array.isArray(extensions) ? (extensions.remove ?? []) : [];
 }
 
 /** A document's own operations, as operations on the view (`docs[key]`). */

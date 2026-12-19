@@ -29,6 +29,8 @@ import {
 	type AssistantPart,
 	type AttachmentInfo,
 	buildDisplay,
+	chatChrome,
+	chatConnectors,
 	chatHash,
 	type DisplayItem,
 	type EngineInfo,
@@ -752,7 +754,7 @@ async function command(line: string): Promise<void> {
 	switch (name) {
 		case "help":
 			notify(
-				"/new /sessions /project [path] /engine /model /mcp /attach /detach /thinking <lvl> /run <wf> [json] /answer /rename /archive /pin /compact /reset /continue /steer /earlier /quit",
+				"/new /sessions /project [path] /engine /model /mcp /chrome /attach /detach /thinking <lvl> /run <wf> [json] /answer /rename /archive /pin /compact /reset /continue /steer /earlier /quit",
 			);
 			return;
 		case "new":
@@ -785,7 +787,11 @@ async function command(line: string): Promise<void> {
 			const line = (server: McpServerInfo) =>
 				`${server.name}: ${server.state}, ${server.tools} tools${server.reason ? ` (${server.reason})` : ""}`;
 			const [server = "", action] = arg.split(/\s+/);
-			if (/^https?:/.test(arg)) notify(line(await client.finishMcpSignIn(arg)));
+			const docs = ui.sessionId !== null ? client.views.get(ui.sessionId)?.value.docs : undefined;
+			if ((server === "on" || server === "off") && action) {
+				await client.updateSession(needSession(), { connectors: { [action]: server === "on" } });
+				notify(`${action} is ${server} in this chat, from its next turn`);
+			} else if (/^https?:/.test(arg)) notify(line(await client.finishMcpSignIn(arg)));
 			else if (action === "json") {
 				const path = join(
 					process.cwd(),
@@ -804,7 +810,21 @@ async function command(line: string): Promise<void> {
 			} else if (arg) {
 				const server = await client.reconnectMcpServer(arg);
 				notify(line(server), server.state === "ready" ? "info" : "error");
-			} else notify(client.mcpServers().map(line).join(" · ") || "No MCP servers in assistant/tiny.yaml");
+			} else
+				notify(
+					chatConnectors(docs, client.mcpServers())
+						.map(({ server, on }) => `${line(server)}${ui.sessionId !== null && !on ? " (off in this chat)" : ""}`)
+						.join(" · ") || "No MCP servers in assistant/tiny.yaml",
+				);
+			return;
+		}
+		case "chrome": {
+			const id = needSession();
+			const engine = client.engines().find((candidate) => candidate.id === current()?.engine);
+			if (engine?.id !== "claude-code") throw new Error("Claude in Chrome is for Claude Code chats");
+			const on = arg ? arg === "on" : !chatChrome(client.views.get(id)?.value.docs, engine);
+			await client.updateSession(id, { chrome: on });
+			notify(`Claude in Chrome is ${on ? "on" : "off"} in this chat, from its next turn`);
 			return;
 		}
 		case "engine": {
@@ -1030,10 +1050,12 @@ const commands: SlashCommand[] = [
 				.map((engine) => ({ value: engine.id, label: engine.name, description: engine.note })),
 	},
 	{ name: "model", description: "Change model" },
+	{ name: "chrome", description: "Claude in Chrome in this Claude Code chat", argumentHint: "[on|off]" },
 	{
 		name: "mcp",
-		description: "MCP servers and their state; with a name: reconnect or sign in; json: save what it offers",
-		argumentHint: "[server] [json]",
+		description:
+			"MCP servers and their state; on|off <server>: switch one in this chat; a name: reconnect or sign in; json: save what it offers",
+		argumentHint: "[on|off] [server] [json]",
 		getArgumentCompletions: (prefix) =>
 			client
 				.mcpServers()

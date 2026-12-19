@@ -96,6 +96,7 @@ export function createClaudeCodeEngine(options: ClaudeCodeEngineOptions): Engine
 		note: `Runs Claude Code itself in the project: ${options.setup === "full" ? "set up like `claude` there, with your skills, plugins, hooks, MCP servers, and CLAUDE.md" : "its own prompt and tools, the project's CLAUDE.md and settings"}, tiny's MCP servers${options.chrome === true ? ", Claude in Chrome" : ""}, with ${permissions}. Its turns are recorded in this session${options.otel ? `, and its OpenTelemetry metrics, events, and traces go to ${options.otel.endpoint}` : ""}.`,
 		modelProviders: ["claude-code"],
 		steer: true,
+		chrome: options.chrome === true,
 		// Claude takes images and PDFs as content; anything else reaches it as a path its Read and Bash tools can open.
 		media: { inline: [...INLINE_IMAGE_TYPES, "application/pdf"] },
 		availability() {
@@ -138,8 +139,9 @@ async function* runTurn(
 		Object.assign(env, telemetryEnv(options.otel, env, tags));
 	}
 	const extraArgs: Record<string, string | null> = {};
-	if (options.chrome === true) extraArgs.chrome = null;
-	if (options.chrome === false) extraArgs["no-chrome"] = null;
+	const chrome = input.chrome ?? options.chrome;
+	if (chrome === true) extraArgs.chrome = null;
+	if (chrome === false) extraArgs["no-chrome"] = null;
 	const stderr: string[] = [];
 	const details = new Map<string, McpToolDetails>();
 	const onResult = (toolCallId: string, value: McpToolDetails) => void details.set(toolCallId, value);

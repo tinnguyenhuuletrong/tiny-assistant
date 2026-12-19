@@ -26,15 +26,15 @@ For the standard chat only, copy `examples/basic` instead.
 
 ## What you get
 
-|                                  |                                                                                                                                                  |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **One folder is your assistant** | settings, secrets, tools, workflows, and an optional custom UI, in `assistant/`. The rest of this repo is the library.                           |
-| **Durable**                      | every model turn, tool call, and workflow step is committed to SQLite before it is shown. Restart mid-answer and the work picks up.              |
-| **Your subscriptions**           | chats run on tiny's own loop with any model, on Claude Code (your Pro/Max plan, with your skills and MCP servers), or on agy (your Google plan). |
-| **Every screen in sync**         | the web app (add it to your phone's home screen) and the terminal client follow the same chats live.                                             |
-| **Custom UI**                    | a page beside the chat drawn from state that both you and the AI change. Plain HTML, no build step.                                              |
-| **Workflows**                    | TypeScript jobs whose steps are saved: they resume after a crash, undo themselves on failure, and can wait days for your answer.                 |
-| **MCP servers**                  | listed once, used by every chat and engine, with sign-in and MCP Apps.                                                                           |
+|                                  |                                                                                                                                     |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| **One folder is your assistant** | settings, secrets, tools, workflows, and an optional custom UI, in `assistant/`. The rest of this repo is the library.              |
+| **Durable**                      | every model turn, tool call, and workflow step is committed to SQLite before it is shown. Restart mid-answer and the work picks up. |
+| **Your subscriptions**           | chats run on tiny's own loop with any model, on Claude Code (your Pro/Max plan), or on agy (your Google plan); steer them mid-turn. |
+| **Every screen in sync**         | the web app (add it to your phone's home screen) and the terminal client follow the same chats live.                                |
+| **Custom UI**                    | a page beside the chat drawn from state that both you and the AI change. Plain HTML, no build step.                                 |
+| **Workflows**                    | TypeScript jobs whose steps are saved: they resume after a crash, undo themselves on failure, and can wait days for your answer.    |
+| **MCP servers**                  | listed once, used by every chat and engine, with sign-in and MCP Apps.                                                              |
 
 **Same chat, two clients:** a question typed in the terminal streams to the phone, and the reply sent from the phone
 shows in the terminal.

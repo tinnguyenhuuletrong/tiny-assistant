@@ -1,6 +1,8 @@
 import {
 	type AttachmentInfo,
 	buildDisplay,
+	chatChrome,
+	chatConnectors,
 	modelsForEngine,
 	type SendMode,
 	sessionUsage,
@@ -29,7 +31,7 @@ import { Menu, useMenuAnchor } from "../ui/Menu.tsx";
 import { Spinner } from "../ui/Spinner.tsx";
 import { Composer, type SlashCommand } from "./Composer.tsx";
 import { MessageList } from "./MessageList.tsx";
-import { ModelPicker, ThinkingPicker } from "./Pickers.tsx";
+import { ConnectorsPicker, ModelPicker, ThinkingPicker } from "./Pickers.tsx";
 import { QuestionBox } from "./WorkflowRunCard.tsx";
 
 export const CHAT_COMMANDS: SlashCommand[] = [
@@ -315,6 +317,14 @@ export function ChatView({ sessionId }: { sessionId: number }) {
 									onChange={(level) => void attempt(() => client.updateSession(sessionId, { thinking: level }))}
 								/>
 							)}
+							<ConnectorsPicker
+								servers={chatConnectors(docs, state?.mcp ?? [])}
+								chrome={engine?.id === "claude-code" ? chatChrome(docs, engine) : undefined}
+								onToggle={(name, on) =>
+									void attempt(() => client.updateSession(sessionId, { connectors: { [name]: on } }))
+								}
+								onChrome={(on) => void attempt(() => client.updateSession(sessionId, { chrome: on }))}
+							/>
 							{engine && engine.id !== "pi" && (
 								<span className="truncate px-2 py-1 text-faint text-xs" title={engine.note}>
 									{engine.name}

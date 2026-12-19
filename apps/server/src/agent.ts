@@ -141,7 +141,8 @@ export function createAgentTask(
 	engines: EngineRegistry,
 	sessionOf: (sessionId: number) => AgentSession | undefined,
 	prepare: PrepareAttachments,
-	mcpServers: () => readonly McpConnection[],
+	/** The MCP servers on in a chat. */
+	mcpServers: (sessionId: number) => Promise<readonly McpConnection[]>,
 	/** tiny's own tools for a chat (the custom UI's), given to the engine as MCP tools. */
 	chatTools: (sessionId: number) => readonly ChatTool[] = () => [],
 	midTurn: MidTurn = { turns: new Map(), requeue: async () => {} },
@@ -295,7 +296,8 @@ export function createAgentTask(
 				model,
 				thinking: session.thinking,
 				resume,
-				mcp: mcpServers().filter((server) => server.modelTools().length > 0),
+				mcp: (await mcpServers(sessionId)).filter((server) => server.modelTools().length > 0),
+				...(state?.chrome !== undefined ? { chrome: state.chrome } : {}),
 				tools: chatTools(sessionId),
 				signal: runtime.signal,
 				steering,

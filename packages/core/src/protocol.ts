@@ -141,6 +141,8 @@ export type EngineInfo = {
 	models?: ModelInfo[];
 	/** Steering a running turn is supported; otherwise a message sent mid-turn waits for the next turn. */
 	steer: boolean;
+	/** Claude Code: Claude in Chrome is on in its chats unless a chat switches it (`chatChrome`). */
+	chrome?: boolean;
 	/** `/compact` is supported. */
 	compact: boolean;
 	/** Workflows can run in its sessions. */
@@ -163,6 +165,8 @@ export type McpServerInfo = {
 	/** Why it failed. */
 	reason?: string;
 	tools: number;
+	/** On in new chats (`default` in tiny.yaml); each chat switches it in its `pi.agent` (see `chatConnectors`). */
+	defaultOn: boolean;
 	/** It is connected, but a tool asked for a login, or for more rights than the login has. */
 	wantsSignIn?: true;
 	/** There is a login for it: kept (encrypted), or forgotten when the daemon stops (no `TINY_MASTER_KEY`). */
@@ -398,6 +402,22 @@ export type AgentLiveData = {
 	costSeen: number;
 	/** Recent request IDs, so a resent message is not run twice. */
 	requests: string[];
+	/** Claude in Chrome in this Claude Code chat; absent: the `claude.chrome` setting. */
+	chrome?: boolean;
+};
+
+/** A change to a session (`PATCH /api/sessions/:id`). */
+export type SessionChange = {
+	title?: string;
+	archived?: boolean;
+	pinned?: boolean;
+	projectId?: string | null;
+	model?: string;
+	thinking?: ThinkingLevel;
+	/** MCP servers to switch on or off in this chat, by name, from its next turn. */
+	connectors?: Record<string, boolean>;
+	/** Claude in Chrome, for a Claude Code chat, from its next turn. */
+	chrome?: boolean;
 };
 
 export type WorkflowStartedData = { runId: number; name: string; input: JsonLike };

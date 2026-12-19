@@ -96,6 +96,7 @@ export class EngineRegistry {
 				...(engine.modelProviders ? { modelProviders: engine.modelProviders } : {}),
 				...(engine.models ? { models: engine.models() } : {}),
 				steer: engine.steer ?? false,
+				...(engine.chrome !== undefined ? { chrome: engine.chrome } : {}),
 				compact: true,
 				workflows: false,
 				media: this.media(engine.id),

@@ -171,6 +171,7 @@ export class McpConnection {
 			address: addressOf(this.server),
 			state: this.#state,
 			tools: this.modelTools().length,
+			defaultOn: this.server.defaultOn !== false,
 			...(this.server.description ? { description: this.server.description } : {}),
 			...(this.#reason ? { reason: this.#reason } : {}),
 			...(this.#wantsSignIn && this.#state === "ready" ? { wantsSignIn: true as const } : {}),
