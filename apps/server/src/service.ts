@@ -28,6 +28,7 @@ import { CodingTools, type ImageProcessor } from "@earendil-works/pi-durable/too
 import {
 	type AccountsReport,
 	AGENT_DOC,
+	AGENT_ENTRY_KINDS,
 	type AgentLiveData,
 	type AppContext,
 	type AttachmentInfo,
@@ -882,12 +883,17 @@ export class AssistantService {
 		const off = await this.switchedOff(id);
 		const file = projectFile(session.cwd ?? undefined);
 		const servers = this.mcp.connections();
-		// Counted as the tool rows below count them, one declaration at a time.
-		const serverTokens = (name: string) =>
-			(servers.find((server) => server.name === name)?.modelTools() ?? []).reduce(
-				(sum, tool) => sum + tokensOf(declaration(tool)),
-				0,
-			);
+		// Counted as the tool rows below count them, one declaration at a time. agy lists a server's tools by name only
+		// (it reads a tool's schema when it calls it), so for agy: the names and the server's instructions.
+		const serverTokens = (name: string) => {
+			const server = servers.find((candidate) => candidate.name === name);
+			const tools = server?.modelTools() ?? [];
+			if (session.engine === "agy")
+				return tools.length === 0
+					? 0
+					: tokensOf({ name, tools: tools.map((tool) => tool.name), instructions: server?.catalog.instructions });
+			return tools.reduce((sum, tool) => sum + tokensOf(declaration(tool)), 0);
+		};
 		const switches: ContextSwitch[] = Object.keys(this.config.mcpServers).map((name) => ({
 			kind: "mcp",
 			name,
@@ -904,9 +910,9 @@ export class AssistantService {
 			});
 		if (session.engine !== PI_ENGINE) {
 			const reported = (await this.harness.snapshot(AgentDoc, conversation.id, context))?.context;
-			return reported
-				? { source: "engine", rows: reported.rows, total: reported.total, window: reported.window, switches }
-				: { source: "none", rows: [], total: 0, switches };
+			if (!reported) return { source: "none", rows: [], total: 0, switches };
+			const rows = reported.rows.length > 0 ? reported.rows : await this.#estimateRows(id, reported.total, switches);
+			return { source: "engine", rows, total: reported.total, window: reported.window, switches };
 		}
 		const view = await conversation.context(context);
 		const agent = await conversation.agent(context);
@@ -1042,6 +1048,47 @@ export class AssistantService {
 			return;
 		}
 		await conversation.reset(undefined, context);
+	}
+
+	/**
+	 * Rows for an engine that reports only its total (agy): its MCP servers and the messages since its session began,
+	 * as tiny counts them, and the rest, the engine's own instructions and tools.
+	 */
+	async #estimateRows(id: number, total: number, switches: ContextSwitch[]): Promise<ContextReport["rows"]> {
+		const rows: ContextReport["rows"] = [];
+		let left = total;
+		for (const entry of switches) {
+			if (entry.kind !== "mcp" || !entry.on || !entry.tokens) continue;
+			const tokens = Math.min(entry.tokens, left);
+			rows.push({ label: `MCP: ${entry.name}`, tokens, detail: "Estimated by tiny: its tool names and instructions" });
+			left -= tokens;
+		}
+		// The messages since the engine's session began: after the last notice that started a new one.
+		const messages = { count: 0, tokens: 0 };
+		let before: number | undefined;
+		walk: for (;;) {
+			const page = await this.entries(id, before, 200);
+			for (const entry of [...page.items].reverse()) {
+				if (entry.kind === AgentNotice.kind) {
+					const text = (entry as { data?: { text?: string } }).data?.text ?? "";
+					if (text.endsWith("starts a new engine session")) break walk;
+					continue;
+				}
+				if (!Object.values(AGENT_ENTRY_KINDS).includes(entry.kind as never)) continue;
+				messages.count++;
+				messages.tokens += tokensOf((entry as { model?: unknown }).model);
+			}
+			if (!page.hasMore || page.items.length === 0) break;
+			before = page.items[0]!.id as number;
+		}
+		if (messages.count > 0) {
+			// The engine may have compacted them: never more than what is left.
+			const tokens = Math.min(messages.tokens, left);
+			rows.push({ label: "Messages", tokens, detail: `Estimated by tiny: ${messages.count} messages` });
+			left -= tokens;
+		}
+		rows.unshift({ label: "The engine's own instructions and tools", tokens: left, detail: "The rest of its total" });
+		return rows;
 	}
 
 	async entries(

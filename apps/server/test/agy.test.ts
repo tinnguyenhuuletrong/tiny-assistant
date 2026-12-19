@@ -186,7 +186,11 @@ describe("agy chats", () => {
 		const session = await service!.createSession({ engine: "agy", text: "echo", thinking: "high" });
 		expect(session.model).toBe("agy/fake-model");
 		const doc = await finished(session.id);
-		expect(await service!.contextReport(session.id)).toMatchObject({ source: "engine", total: 11598, window: 1048576 });
+		// agy reports a total only: tiny counts the messages, and the rest is agy's own.
+		const report = await service!.contextReport(session.id);
+		expect(report).toMatchObject({ source: "engine", total: 11598, window: 1048576 });
+		expect(report.rows.map((row) => row.label)).toEqual(["The engine's own instructions and tools", "Messages"]);
+		expect(report.rows.reduce((sum, row) => sum + row.tokens, 0)).toBe(11598);
 		const { items } = await service!.entries(session.id, undefined, 50);
 		expect(items.map((entry) => entry.kind)).toEqual([
 			AGENT_ENTRY_KINDS.user,
@@ -380,6 +384,11 @@ export default defineUI({
 			expect(details?.mcp).toEqual({ server: "fake", tool: "echo", view: expect.any(String) });
 			// The model hears that the user sees it, as with the other engines.
 			expect(JSON.stringify(result?.content)).toContain("The web app shows this result");
+			// agy lists the server's tools by name: that is what its row and switch count, not their schemas.
+			const report = await service!.contextReport(session.id);
+			const names = report.switches.find((entry) => entry.name === "fake")?.tokens ?? 0;
+			expect(names).toBeGreaterThan(0);
+			expect(names).toBeLessThan(40);
 		} finally {
 			await mcp.stop();
 		}

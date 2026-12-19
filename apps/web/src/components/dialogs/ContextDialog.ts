@@ -67,13 +67,7 @@ export function openContextDialog(sessionId: number): DialogHandle {
 						h("span", { class: "muted small" }, `${Math.round((current.total / current.window) * 100)}%`),
 				),
 				bar(current.total / scale, "total"),
-				h(
-					"p",
-					{ class: "faint small context-source" },
-					current.source === "engine" && current.rows.length === 0
-						? "As the engine reported it after its last turn: a total only, it gives no breakdown."
-						: SOURCES[current.source],
-				),
+				h("p", { class: "faint small context-source" }, SOURCES[current.source]),
 			),
 			current.rows.length > 0 &&
 				h(
