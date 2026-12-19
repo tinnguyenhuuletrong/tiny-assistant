@@ -50,6 +50,7 @@ import {
 	type WorkflowStepStatus,
 } from "@tiny/core";
 import { type LocalFile, pastedPaths, readClipboardFiles, readLocalFiles } from "./attach.ts";
+import { terminalSafe, terminalSafeDeep } from "./safe.ts";
 import { c, editorTheme, markdownTheme, selectListTheme } from "./theme.ts";
 
 // ---- arguments ----
@@ -268,7 +269,8 @@ class ItemView {
 	readonly container = new Container();
 	readonly markdowns: Markdown[] = [];
 
-	update(item: DisplayItem, expanded: boolean): void {
+	update(daemonItem: DisplayItem, expanded: boolean): void {
+		const item = terminalSafeDeep(daemonItem);
 		const running =
 			(item.type === "assistant" &&
 				item.parts.some(
@@ -446,8 +448,8 @@ function render(): void {
 		? (session.model ?? (session.engine === "pi" ? "no model" : "default model"))
 		: (draftChoice().model ?? "default model");
 	const engine = currentEngine();
-	const project = projectName(session ? session.projectId : ui.draftProject);
-	const title = session ? session.title : "New chat";
+	const project = terminalSafe(projectName(session ? session.projectId : ui.draftProject) ?? "");
+	const title = session ? terminalSafe(session.title) : "New chat";
 	const conn = client.status === "open" ? c.green("●") : client.status === "connecting" ? c.yellow("●") : c.red("●");
 	header.setText(
 		truncateToWidth(
@@ -559,7 +561,7 @@ function openInBrowser(url: string): boolean {
 }
 
 function notify(text: string, level: "info" | "error" = "info", ms = 4000): void {
-	ui.notice = { text, level };
+	ui.notice = { text: terminalSafe(text), level };
 	clearTimeout(noticeTimer);
 	noticeTimer = setTimeout(() => {
 		ui.notice = null;
@@ -690,7 +692,8 @@ function pick(items: SelectItem[], onSelect: (item: SelectItem) => void | Promis
 		notify("Nothing to pick from");
 		return;
 	}
-	const list = new SelectList(items, Math.min(14, items.length), selectListTheme);
+	// Labels hold titles and names from the daemon.
+	const list = new SelectList(terminalSafeDeep(items), Math.min(14, items.length), selectListTheme);
 	const box = new Container();
 	if (title) box.addChild(new Text(c.bold(title), 1, 0));
 	box.addChild(list);

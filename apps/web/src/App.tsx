@@ -11,7 +11,7 @@ import { Sidebar } from "./components/sidebar/Sidebar.tsx";
 import { Button, IconButton } from "./components/ui/Button.tsx";
 import { Spinner } from "./components/ui/Spinner.tsx";
 import { Toasts } from "./components/ui/Toasts.tsx";
-import { client, setToken } from "./lib/client.ts";
+import { client, signIn } from "./lib/client.ts";
 import { cn } from "./lib/format.ts";
 import { useIsDesktop } from "./lib/media.ts";
 import { navigate, useRoute } from "./lib/router.ts";
@@ -57,6 +57,7 @@ function useBoot(): BootError | null {
 
 function BootScreen({ error }: { error: BootError | null }) {
 	const [token, setTokenInput] = useState("");
+	const [wrong, setWrong] = useState(false);
 	return (
 		<div className="pt-safe flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
 			{!error ? (
@@ -66,7 +67,9 @@ function BootScreen({ error }: { error: BootError | null }) {
 					className="flex w-full max-w-sm flex-col gap-3"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (token.trim()) setToken(token.trim());
+						const value = token.trim();
+						if (!value) return;
+						void signIn(value).then((ok) => (ok ? location.reload() : setWrong(true)));
 					}}
 				>
 					<h1 className="font-semibold text-lg">Sign in</h1>
@@ -74,11 +77,15 @@ function BootScreen({ error }: { error: BootError | null }) {
 					<input
 						type="password"
 						value={token}
-						onChange={(event) => setTokenInput(event.target.value)}
+						onChange={(event) => {
+							setTokenInput(event.target.value);
+							setWrong(false);
+						}}
 						placeholder="Token"
 						autoComplete="current-password"
 						className="rounded-lg border border-border bg-surface px-3 py-2 text-base outline-none focus:border-border-strong"
 					/>
+					{wrong && <p className="text-danger text-sm">That token is not right, or too many tries: wait a minute.</p>}
 					<Button type="submit" variant="primary" disabled={!token.trim()}>
 						Continue
 					</Button>

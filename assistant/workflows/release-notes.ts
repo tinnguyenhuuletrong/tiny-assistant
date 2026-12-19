@@ -1,4 +1,4 @@
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, lstatSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defineWorkflow, int, obj, opt, shellQuote, str } from "tiny-assistant/define";
 
@@ -60,9 +60,16 @@ export default defineWorkflow({
 		await ctx.step(
 			"publish",
 			() => {
-				const existed = existsSync(file);
-				writeFileSync(file, `${draft.trim()}\n`);
-				return { file, existed };
+				// The repository may hold RELEASE_NOTES.md as a link to a file elsewhere: never write through one.
+				const existing = lstatSync(file, { throwIfNoEntry: false });
+				if (existing?.isSymbolicLink()) throw new Error(`${file} is a symbolic link; refusing to write through it`);
+				const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW);
+				try {
+					writeFileSync(fd, `${draft.trim()}\n`);
+				} finally {
+					closeSync(fd);
+				}
+				return { file, existed: existing !== undefined };
 			},
 			// Only remove a file this run created; never delete one that was there before.
 			{

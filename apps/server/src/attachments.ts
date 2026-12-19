@@ -294,11 +294,24 @@ export function attachmentNote(attachments: readonly PreparedAttachment[]): stri
 			`- ${attachment.name} (${attachment.mimeType}, ${formatBytes(attachment.size)}): ${attachment.path}${how}`,
 		);
 		if (attachment.text !== undefined) {
-			lines.push(`<file name="${attachment.name}">`, attachment.text.replace(/\n$/, ""), "</file>");
+			lines.push(`<file name="${attribute(attachment.name)}">`, framed(attachment.text.replace(/\n$/, "")), "</file>");
 		}
 	}
 	lines.push("</attachments>");
 	return lines.join("\n");
+}
+
+/** A name as an attribute value: it cannot end the attribute or the tag. */
+function attribute(value: string): string {
+	return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/**
+ * A file's text inside the frame: it cannot close `<file>` or `<attachments>`, so nothing in it reads as the user's own
+ * words after the frame. The rest stays as it is, so code and markup read as they are.
+ */
+function framed(text: string): string {
+	return text.replace(/<(\/?)(file|attachments)\b/gi, "<$1\u200b$2");
 }
 
 /** The message text the model sees: what the user typed, then the note. */

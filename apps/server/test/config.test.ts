@@ -29,8 +29,24 @@ describe("settings", () => {
 	});
 
 	test("the token comes from the environment, never from the file", () => {
-		expect(parseConfig("", { TINY_TOKEN: "s" }).token).toBe("s");
+		expect(parseConfig("", { TINY_TOKEN: "a-long-enough-token" }).token).toBe("a-long-enough-token");
 		expect(() => parseConfig("access: { token: s }")).toThrow("access.token: unknown field");
+		// A short token could be guessed.
+		expect(() => parseConfig("", { TINY_TOKEN: "change-me" })).toThrow("TINY_TOKEN in .env: use at least 16");
+	});
+
+	test("browser origins: only the listed ones and server.publicUrl's, never the Vite dev server by default", () => {
+		expect(parseConfig("").allowedOrigins).toEqual([]);
+		const config = parseConfig(
+			"server: { publicUrl: https://mac.tail.ts.net }\naccess: { allowedOrigins: [https://x.example] }",
+		);
+		expect(config.allowedOrigins).toEqual(["https://x.example", "https://mac.tail.ts.net"]);
+	});
+
+	test("limits: a daily spending limit, off by default", () => {
+		expect(parseConfig("").limits).toEqual({ dailyUsd: undefined });
+		expect(parseConfig("limits: { dailyUsd: 2.5 }").limits).toEqual({ dailyUsd: 2.5 });
+		expect(() => parseConfig("limits: { dailyUsd: 0 }")).toThrow("limits.dailyUsd");
 	});
 
 	test("chrome: on, off, or your Claude Code settings", () => {
@@ -99,8 +115,12 @@ describe("settings", () => {
 			const env: Record<string, string | undefined> = { TINY_ASSISTANT_DIR: folder, SET: "environment" };
 			expect(loadConfig(env)).toEqual({ ...parseConfig(""), assistantDir: folder });
 			writeFileSync(join(folder, "tiny.yaml"), "server: { port: 8123 }\ndataDir: data\n");
-			writeFileSync(join(folder, ".env"), "TINY_TOKEN=from-file\nSET=file\nOPENAI_API_KEY=k\n");
-			expect(loadConfig(env)).toMatchObject({ port: 8123, dataDir: join(folder, "data"), token: "from-file" });
+			writeFileSync(join(folder, ".env"), "TINY_TOKEN=from-file-0123456789\nSET=file\nOPENAI_API_KEY=k\n");
+			expect(loadConfig(env)).toMatchObject({
+				port: 8123,
+				dataDir: join(folder, "data"),
+				token: "from-file-0123456789",
+			});
 			// Model providers read their keys from the environment; what was already set there wins.
 			expect(env).toMatchObject({ OPENAI_API_KEY: "k", SET: "environment" });
 		} finally {

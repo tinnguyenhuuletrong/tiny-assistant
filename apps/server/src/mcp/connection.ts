@@ -471,16 +471,23 @@ export class McpConnection {
 
 const METHOD_NOT_FOUND = -32601;
 
-async function listPrompts(client: McpClient): Promise<object[]> {
+/** A server that lists more than this is not answered: it would keep the export (and the daemon's memory) growing. */
+export const MAX_PROMPT_PAGES = 100;
+export const MAX_PROMPTS = 10_000;
+
+export async function listPrompts(client: Pick<McpClient, "request">): Promise<object[]> {
 	const prompts: object[] = [];
 	let cursor: string | undefined;
 	const seen = new Set<string>();
+	let pages = 0;
 	do {
+		if (++pages > MAX_PROMPT_PAGES) throw new Error(`the server lists more than ${MAX_PROMPT_PAGES} pages of prompts`);
 		const page = await client.request<{ prompts?: object[]; nextCursor?: string }>(
 			"prompts/list",
 			cursor ? { cursor } : {},
 		);
 		prompts.push(...(page.prompts ?? []));
+		if (prompts.length > MAX_PROMPTS) throw new Error(`the server lists more than ${MAX_PROMPTS} prompts`);
 		cursor = page.nextCursor;
 		if (cursor && seen.has(cursor)) throw new Error("the server repeats its list of prompts without end");
 		if (cursor) seen.add(cursor);

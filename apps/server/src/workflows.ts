@@ -38,6 +38,7 @@ import {
 	type WorkflowStartedData,
 	type WorkflowStepData,
 } from "@tiny/core/protocol";
+import { withoutSecrets } from "./mcp/env.ts";
 
 export const WorkflowStarted = defineEntry<WorkflowStartedData & { input: JsonValue }>(ENTRY_KINDS.workflowStarted);
 export const WorkflowStep = defineEntry<WorkflowStepData>(ENTRY_KINDS.workflowStep);
@@ -107,6 +108,8 @@ export const QuestionTask = defineTask<QuestionInput, QuestionState, { expired: 
 export type QuestionHooks = {
 	/** A run started (or stopped) waiting for an answer. */
 	waiting(sessionId: number, runId: number, key: string, open: boolean): void;
+	/** Variables that hold secrets: the commands of `exec` (and their undo) do not get them. */
+	secretNames?: readonly string[];
 };
 
 type RunInput = { name: string; input: JsonValue };
@@ -193,9 +196,16 @@ function messageOf(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
-async function runCommand(command: string, cwd: string | undefined, timeoutMs: number, signal: AbortSignal) {
+async function runCommand(
+	command: string,
+	cwd: string | undefined,
+	timeoutMs: number,
+	signal: AbortSignal,
+	secretNames: readonly string[],
+) {
 	const child = Bun.spawn(["bash", "-lc", command], {
 		cwd,
+		env: withoutSecrets(secretNames),
 		stdout: "pipe",
 		stderr: "pipe",
 		signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
@@ -350,6 +360,7 @@ function createContext(
 							directory,
 							options?.timeoutMs ?? 10 * 60_000,
 							runtime.signal,
+							hooks.secretNames ?? [],
 						);
 						if (reverted.exitCode !== 0)
 							throw new Error(`undo exited ${reverted.exitCode}: ${reverted.output.slice(-300)}`);
@@ -358,7 +369,13 @@ function createContext(
 			return step(
 				name,
 				async () => {
-					const result = await runCommand(command, directory, options?.timeoutMs ?? 10 * 60_000, runtime.signal);
+					const result = await runCommand(
+						command,
+						directory,
+						options?.timeoutMs ?? 10 * 60_000,
+						runtime.signal,
+						hooks.secretNames ?? [],
+					);
 					if (options?.check && result.exitCode !== 0) {
 						const tail = result.output.trim().split("\n").slice(-5).join("\n");
 						throw new Error(`\`${command}\` exited ${result.exitCode}${tail ? `: ${tail}` : ""}`);

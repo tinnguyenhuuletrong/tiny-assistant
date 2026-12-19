@@ -479,7 +479,10 @@ export class AssistantClient {
 		return this.#post("/api/uploads", form);
 	}
 
-	/** Where to show or download an uploaded file (carries the token, so it works in `<img src>` and links). */
+	/**
+	 * Where to show or download an uploaded file. A client with a token puts it in the URL; the web app has none (its
+	 * cookie works for `<img src>` and links), so its URLs never carry the token.
+	 */
 	uploadUrl(id: string, options: { download?: boolean } = {}): string {
 		const params = new URLSearchParams();
 		if (this.#token) params.set("token", this.#token);

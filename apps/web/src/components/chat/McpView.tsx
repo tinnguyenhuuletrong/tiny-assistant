@@ -158,16 +158,18 @@ export function McpView({ tool, sessionId }: { tool: ToolState; sessionId: numbe
 	);
 }
 
+/** What an app may only get when the user says yes. Writing the clipboard is one: an app could swap what you paste. */
 const DEVICES: Partial<Record<McpAppPermission, string>> = {
 	camera: "your camera",
 	microphone: "your microphone",
 	geolocation: "your location",
+	clipboardWrite: "your clipboard (to write to it)",
 };
 
 /** The user's answers until the page is reloaded. The browser asks only once for all apps, so tiny asks for each server. */
 const permitted = new Map<string, boolean>();
 
-/** Asks before an app gets the camera, the microphone, or the location. */
+/** Asks before an app gets the camera, the microphone, the location, or the clipboard. */
 function Permitted({ app, children }: { app: McpApp; children: (app: McpApp) => ReactNode }) {
 	const devices = app.page.permissions.filter((name) => DEVICES[name]);
 	const key = `${app.server}:${devices.join()}`;
@@ -218,6 +220,32 @@ function Card({
 	children?: ReactNode;
 	onAnswer: (allowed: boolean) => void;
 }) {
+	// The app decides when a card appears and how tall it is, so it could put a button under the pointer just before a
+	// click it expects. The buttons take clicks only after a moment, and only clicks that also started after it.
+	const [armed, setArmed] = useState(false);
+	const armedAt = useRef(Number.POSITIVE_INFINITY);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new question (another title, detail, or button) re-arms.
+	useEffect(() => {
+		setArmed(false);
+		armedAt.current = Number.POSITIVE_INFINITY;
+		const timer = setTimeout(() => {
+			armedAt.current = performance.now();
+			setArmed(true);
+		}, ARM_DELAY_MS);
+		return () => clearTimeout(timer);
+	}, [title, detail, yes]);
+	const pressed = useRef(0);
+	const guard = (action: () => void) => ({
+		disabled: !armed,
+		onPointerDown: (event: { timeStamp: number }) => {
+			pressed.current = event.timeStamp;
+		},
+		onClick: (event: { detail: number }) => {
+			// A pointer click whose press began before the buttons were ready is not an answer (keyboard: detail 0).
+			if (event.detail > 0 && pressed.current < armedAt.current) return;
+			action();
+		},
+	});
 	return (
 		<div className="sticky top-2 z-10 mb-2 rounded-lg border border-warn/40 bg-surface p-3 text-sm shadow-md">
 			<div>{title}</div>
@@ -228,24 +256,27 @@ function Card({
 			)}
 			{children}
 			<div className="mt-2 flex flex-wrap gap-2">
-				<Button variant={children ? "secondary" : "primary"} onClick={() => onAnswer(true)}>
+				<Button variant={children ? "secondary" : "primary"} {...guard(() => onAnswer(true))}>
 					{yes}
 				</Button>
 				{onAlways && (
 					<Button
-						onClick={() => {
+						{...guard(() => {
 							onAlways();
 							onAnswer(true);
-						}}
+						})}
 					>
 						Always, while this app is open
 					</Button>
 				)}
-				<Button onClick={() => onAnswer(false)}>{no}</Button>
+				<Button {...guard(() => onAnswer(false))}>{no}</Button>
 			</div>
 		</div>
 	);
 }
+
+/** How long the buttons of a card wait before they take a click. */
+const ARM_DELAY_MS = 600;
 
 /** Puts the app that is full screen or floating back into its chat: there is room for one. */
 let putBack: (() => void) | undefined;

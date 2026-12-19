@@ -217,6 +217,7 @@ export class AssistantService {
 		let service: AssistantService | undefined;
 		const workflowTask = createWorkflowTask(workflows, cwdOf, {
 			waiting: (sessionId, runId, key, open) => service?.setWaiting(sessionId, `${runId}:${key}`, open),
+			secretNames: config.secretNames,
 		});
 
 		const engines = new EngineRegistry(options.engines ?? createEngines(config), config.maxUploadBytes);
@@ -690,6 +691,7 @@ export class AssistantService {
 		const content = text.trim();
 		const attachments = this.#resolveUploads(attachmentIds);
 		if (!content && attachments.length === 0) throw new HttpError(400, "Empty message");
+		this.#checkSpending();
 		const conversation = await this.#conversation(id);
 		await this.#feed(id); // follow it, so busy state and indexing track the run
 		const engine = this.#engineOf(id);
@@ -824,6 +826,21 @@ export class AssistantService {
 
 	// ---- workflows ----
 
+	/** Refuses new work once today's runs cost `limits.dailyUsd`. A run that has started finishes. */
+	#checkSpending(): void {
+		const limit = this.config.limits.dailyUsd;
+		if (limit === undefined) return;
+		const today = new Date();
+		today.setHours(0, 0, 0, 0);
+		const spent = this.db.spentSince(today.getTime());
+		if (spent >= limit) {
+			throw new HttpError(
+				429,
+				`Today's spending limit is reached: $${spent.toFixed(2)} of $${limit.toFixed(2)} (limits.dailyUsd in tiny.yaml)`,
+			);
+		}
+	}
+
 	async runWorkflow(input: {
 		name: string;
 		input?: unknown;
@@ -832,6 +849,7 @@ export class AssistantService {
 	}): Promise<{ sessionId: number; runId: number }> {
 		const def = this.workflows.get(input.name);
 		if (!def) throw new HttpError(404, `No workflow "${input.name}"`);
+		this.#checkSpending();
 		if (input.sessionId !== undefined && this.#engineOf(input.sessionId) !== PI_ENGINE)
 			throw new HttpError(400, "Workflows run in Tiny sessions; start one from a new chat instead");
 		let validated: JsonValue;
