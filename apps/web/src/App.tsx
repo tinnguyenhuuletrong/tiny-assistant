@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChatView } from "./components/chat/ChatView.tsx";
 import { CustomView } from "./components/chat/CustomView.tsx";
 import { NewChat } from "./components/chat/NewChat.tsx";
+import { AccountsDialog } from "./components/dialogs/AccountsDialog.tsx";
 import { AddProjectDialog } from "./components/dialogs/AddProjectDialog.tsx";
 import { McpDialog } from "./components/dialogs/McpDialog.tsx";
 import { SearchDialog } from "./components/dialogs/SearchDialog.tsx";
@@ -26,6 +27,7 @@ type DialogState =
 	| { kind: "workflow"; options: WorkflowDialogOptions }
 	| { kind: "addProject" }
 	| { kind: "mcp" }
+	| { kind: "accounts" }
 	| null;
 
 type BootError = { message: string; unauthorized: boolean };
@@ -161,6 +163,7 @@ export function App() {
 			openWorkflows: (options = {}) => openDialog({ kind: "workflow", options }),
 			openAddProject: () => openDialog({ kind: "addProject" }),
 			openMcp: () => openDialog({ kind: "mcp" }),
+			openAccounts: () => openDialog({ kind: "accounts" }),
 			newChat: (projectId) => {
 				setNewChat((current) => ({ projectId, nonce: current.nonce + 1 }));
 				setDrawer(false);
@@ -277,6 +280,7 @@ export function App() {
 			</div>
 
 			{dialog?.kind === "mcp" && <McpDialog onClose={closeDialog} />}
+			{dialog?.kind === "accounts" && <AccountsDialog onClose={closeDialog} />}
 			{dialog?.kind === "search" && <SearchDialog onClose={closeDialog} />}
 			{dialog?.kind === "workflow" && (
 				<WorkflowDialog options={dialog.options} onClose={closeDialog} onAddProject={ui.openAddProject} />

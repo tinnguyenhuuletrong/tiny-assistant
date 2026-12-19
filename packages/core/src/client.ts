@@ -5,6 +5,7 @@
  */
 import { applyImmutable, type Op } from "@earendil-works/chord/delta";
 import type {
+	AccountsReport,
 	ActRequest,
 	AppContext,
 	AttachmentInfo,
@@ -389,6 +390,11 @@ export class AssistantClient {
 
 	updateSession(id: number, change: SessionChange): Promise<SessionInfo> {
 		return this.#request("PATCH", `/api/sessions/${id}`, change);
+	}
+
+	/** The accounts the engines' CLIs are signed in to. It runs the CLIs, so it takes a moment. */
+	accounts(): Promise<AccountsReport> {
+		return this.#request("GET", "/api/accounts");
 	}
 
 	/** What the chat's model sees, row by row, and what the chat can switch. */

@@ -617,3 +617,21 @@ export function chatConnectors<S extends { name: string }>(
 export function chatChrome(docs: ConversationViewValue["docs"] | undefined, engine?: { chrome?: boolean }): boolean {
 	return (docs?.[AGENT_DOC] as AgentLiveData | undefined)?.chrome ?? engine?.chrome ?? false;
 }
+
+/**
+ * How a model provider is named to people. `claude-code` runs Claude models on your Claude subscription (through the
+ * `claude` CLI, in tiny's own loop or as the Claude Code engine): "Claude (subscription)", not to be confused with the
+ * Claude Code engine itself.
+ */
+export function providerName(provider: string): string {
+	return PROVIDER_NAMES[provider] ?? provider;
+}
+
+const PROVIDER_NAMES: Record<string, string> = {
+	"claude-code": "Claude (subscription)",
+	agy: "agy (Google subscription)",
+	anthropic: "Anthropic API",
+	openai: "OpenAI API",
+	google: "Google API",
+	openrouter: "OpenRouter",
+};

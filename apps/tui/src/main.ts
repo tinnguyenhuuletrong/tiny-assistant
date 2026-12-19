@@ -42,6 +42,7 @@ import {
 	modelsForEngine,
 	type ProjectInfo,
 	pickEngineDefaults,
+	providerName,
 	type SessionInfo,
 	sessionUsage,
 	summarizeLive,
@@ -754,7 +755,7 @@ async function command(line: string): Promise<void> {
 	switch (name) {
 		case "help":
 			notify(
-				"/new /sessions /project [path] /engine /model /mcp /chrome /context /attach /detach /thinking <lvl> /run <wf> [json] /answer /rename /archive /pin /compact /reset /continue /steer /earlier /quit",
+				"/new /sessions /project [path] /engine /model /mcp /chrome /context /accounts /attach /detach /thinking <lvl> /run <wf> [json] /answer /rename /archive /pin /compact /reset /continue /steer /earlier /quit",
 			);
 			return;
 		case "new":
@@ -783,6 +784,29 @@ async function command(line: string): Promise<void> {
 				render();
 			});
 			return;
+		case "accounts": {
+			notify("Asking the CLIs…");
+			const report = await client.accounts();
+			const lines: string[] = [];
+			for (const engine of report.engines) {
+				const account = engine.account;
+				const state = !engine.available
+					? `not available: ${engine.reason ?? "unknown reason"}`
+					: account?.signedIn
+						? [account.who, account.plan && `${account.plan} plan`].filter(Boolean).join(", ") || "signed in"
+						: `not signed in${account?.error ? ` (${account.error})` : ""}`;
+				lines.push(`${engine.name}: ${state}`);
+				for (const detail of account?.details ?? []) lines.push(`  ${detail.label}: ${detail.value}`);
+				if (account) lines.push(`  ${account.signedIn ? "Switch accounts" : "Sign in"}: run \`${account.signIn}\``);
+			}
+			for (const server of client.mcpServers())
+				if (server.signedIn || server.state === "sign-in" || server.wantsSignIn)
+					lines.push(
+						`MCP ${server.name}: ${server.signedIn ? `signed in${server.signedIn === "kept" ? "" : " until tiny restarts"}` : "needs a sign-in (/mcp <server>)"}`,
+					);
+			notify(lines.join("\n") || "Nothing to sign in to", "info", 60_000);
+			return;
+		}
 		case "mcp": {
 			const line = (server: McpServerInfo) =>
 				`${server.name}: ${server.state}, ${server.tools} tools${server.reason ? ` (${server.reason})` : ""}`;
@@ -863,7 +887,7 @@ async function command(line: string): Promise<void> {
 				modelsForEngine(currentEngine(), client.models()).map((model) => ({
 					value: `${model.provider}/${model.id}`,
 					label: model.name,
-					description: `${model.provider}${model.contextWindow ? ` · ${Math.round(model.contextWindow / 1000)}k` : ""}`,
+					description: `${providerName(model.provider)}${model.contextWindow ? ` · ${Math.round(model.contextWindow / 1000)}k` : ""}`,
 				})),
 				async (item) => {
 					if (id !== null) await client.updateSession(id, { model: item.value });
@@ -1086,6 +1110,7 @@ const commands: SlashCommand[] = [
 	},
 	{ name: "model", description: "Change model" },
 	{ name: "chrome", description: "Claude in Chrome in this Claude Code chat", argumentHint: "[on|off]" },
+	{ name: "accounts", description: "The accounts the engines' CLIs and the MCP servers are signed in to" },
 	{
 		name: "mcp",
 		description:

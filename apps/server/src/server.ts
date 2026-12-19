@@ -140,6 +140,7 @@ export function startServer(service: AssistantService): Server<SocketData> {
 		Record<string, (request: Request, url: URL, params: string[]) => Promise<Response>>
 	> = {
 		"/api/state": { GET: async () => json(service.state()) },
+		"/api/accounts": { GET: async () => json(await service.accounts()) },
 		"/api/models/refresh": {
 			POST: async () => {
 				await service.refreshModels();

@@ -39,6 +39,7 @@ All clients use `@tiny/core`'s `AssistantClient`. Raw endpoints:
 | `POST /api/sessions` `{ projectId?, engine?, model?, thinking?, text?, attachments? }`    | new session, optionally with its first message; remembers its engine and model           |
 | `PATCH /api/sessions/:id` `{ title?, model?, thinking?, projectId?, pinned?, archived? }` | also `connectors: { <server>: bool }`, `projectFiles`, `chrome`: switches for this chat  |
 | `GET /api/sessions/:id/context`                                                           | what the model sees, row by row with sizes, and what the chat can switch                 |
+| `GET /api/accounts`                                                                       | each engine's account, as its CLI reports it (`claude auth status`, `agy usage`)         |
 | `POST /api/sessions/:id/messages` `{ text, mode?, attachments? }`                         | `mode`: `followUp` (default) or `steer`; `attachments`: upload IDs                       |
 | `POST /api/uploads` (multipart, `file` fields)                                            | upload files to attach; returns `{ id, name, mimeType, size }[]`                         |
 | `GET /api/uploads/:id`                                                                    | the file (plain images and PDFs inline, anything else as a download)                     |

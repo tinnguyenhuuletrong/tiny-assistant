@@ -8,10 +8,10 @@
  */
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { ModelInfo } from "@tiny/core/protocol";
+import type { AccountInfo, ModelInfo } from "@tiny/core/protocol";
 import { INLINE_IMAGE_TYPES, promptWithAttachments } from "../../attachments.ts";
 import { withoutSecrets } from "../../mcp/env.ts";
-import type { Engine, TurnEvent, TurnInput } from "../types.ts";
+import { type Engine, runStatus, type TurnEvent, type TurnInput } from "../types.ts";
 import { AcpClient, AcpError } from "./acp.ts";
 import { startAgyMcp } from "./mcp.ts";
 import { type AcpPromptResult, type AcpUpdate, AgyTranslator } from "./translate.ts";
@@ -65,11 +65,30 @@ export function createAgyEngine(options: AgyEngineOptions): Engine {
 				reason: `\`${options.command}\` is not on the PATH. Install the Antigravity CLI and run \`agy login\`.`,
 			};
 		},
+		account: () => account(options),
 		run: (input) =>
 			runTurn(options, input, (list) => {
 				if (list.length > 0) models = list.map((model) => modelInfo(model.modelId, model.name));
 			}),
 	};
+}
+
+/** What `agy usage` says: the quotas left on the account agy chats run on (one line each, tab-separated). */
+async function account(options: AgyEngineOptions): Promise<AccountInfo> {
+	const signIn = "agy login";
+	const command = resolveCommand(options.command);
+	if (!command) return { signedIn: false, details: [], signIn, error: `\`${options.command}\` is not on the PATH` };
+	const { ok, out, err } = await runStatus(command, ["usage"], withoutSecrets(options.secretNames));
+	const details = out
+		.split("\n")
+		.map((line) => line.split("\t").map((cell) => cell.trim()))
+		.filter((cells) => cells.length >= 3 && cells[2])
+		.map(([group, limit, left, resets]) => ({
+			label: `${group}, ${limit?.replace(/ Remaining$/, "").toLowerCase()}`,
+			value: `${left} left${resets ? `, resets ${resets.slice(0, 16).replace("T", " ")} UTC` : ""}`,
+		}));
+	if (ok && details.length > 0) return { signedIn: true, details, signIn };
+	return { signedIn: false, details: [], signIn, error: err || "`agy usage` said nothing tiny can read" };
 }
 
 async function* runTurn(

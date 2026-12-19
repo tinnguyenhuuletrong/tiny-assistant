@@ -16,6 +16,7 @@ export type UiActions = {
 	openWorkflows: (options?: WorkflowDialogOptions) => void;
 	openAddProject: () => void;
 	openMcp: () => void;
+	openAccounts: () => void;
 	/** Go to the new chat screen, optionally preselecting a project (`null` = no project). */
 	newChat: (projectId?: string | null) => void;
 };

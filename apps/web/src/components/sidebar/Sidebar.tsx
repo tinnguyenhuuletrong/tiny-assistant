@@ -5,6 +5,7 @@ import {
 	Folder,
 	FolderOpen,
 	FolderPlus,
+	KeyRound,
 	PanelLeftClose,
 	Pencil,
 	Plug,
@@ -238,6 +239,7 @@ export function Sidebar({ activeId, onNavigate, onHide, mobile }: Props) {
 						onClick={ui.openMcp}
 					/>
 				)}
+				<NavButton icon={<KeyRound className="size-4" />} label="Accounts" onClick={ui.openAccounts} />
 			</nav>
 
 			<div className="scrollbar-thin min-h-0 flex-1 space-y-3 overflow-y-auto px-2 pb-4">

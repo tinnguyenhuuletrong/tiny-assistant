@@ -17,7 +17,7 @@ const STATES: Record<McpServerState, { label: string; dot: string }> = {
 	failed: { label: "Not connected, trying again", dot: "bg-danger" },
 };
 
-function Server({ server }: { server: McpServerInfo }) {
+export function McpServerRow({ server }: { server: McpServerInfo }) {
 	const [busy, setBusy] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const reconnect = async () => {
@@ -87,7 +87,7 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
 		<Dialog title="MCP servers" onClose={onClose}>
 			<ul className="divide-y divide-border/70">
 				{servers.map((server) => (
-					<Server key={server.name} server={server} />
+					<McpServerRow key={server.name} server={server} />
 				))}
 			</ul>
 		</Dialog>

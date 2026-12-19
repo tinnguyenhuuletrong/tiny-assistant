@@ -26,6 +26,7 @@ import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { CodingTools, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 import {
+	type AccountsReport,
 	AGENT_DOC,
 	type AgentLiveData,
 	type AppContext,
@@ -473,6 +474,19 @@ export class AssistantService {
 
 	engineList(): EngineInfo[] {
 		return this.engines.list(this.modelList.length > 0);
+	}
+
+	/** The accounts the engines' CLIs are signed in to, asked of each CLI now. */
+	async accounts(): Promise<AccountsReport> {
+		const engines = this.engineList().filter((info) => info.id !== PI_ENGINE);
+		return {
+			engines: await Promise.all(
+				engines.map(async ({ id, name, available, reason }) => {
+					const account = available ? await this.engines.get(id)?.account?.() : undefined;
+					return { id, name, available, ...(reason ? { reason } : {}), ...(account ? { account } : {}) };
+				}),
+			),
+		};
 	}
 
 	/** The engine new chats start with: the last one picked, while it can still run here; else pi. */

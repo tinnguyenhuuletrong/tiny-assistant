@@ -106,14 +106,28 @@ worker before it flushes, so Tiny chats' numbers can be incomplete.
 Claude Code dashboard for this: cost and tokens per engine and tiny session, tool calls by tool, model latency, the
 slowest steps as traces, and the events.
 
+## Accounts
+
+**Accounts** in the web app's sidebar (or `/accounts` in the TUI) shows every login tiny runs on, in one place:
+
+- **Claude Code**: who is signed in, the plan, and until when, from `claude auth status`. Sign in or switch with
+  `claude auth login` in a terminal on the daemon's computer.
+- **agy**: the quotas left on your Google plan, from `agy usage`. Sign in with `agy login`.
+- **MCP servers** that take a sign-in: signed in or not, with Sign in and Sign out.
+
+The names keep two things apart: **Claude (subscription)** is a model provider, Claude models on your Claude plan, in
+the model picker of any chat, Tiny chats included. **Claude Code** is an engine: Claude Code's own agent runs the turn.
+Both run on the login above.
+
 ## Adding an engine
 
 Each vendor CLI is one module in [`apps/server/src/vendors/`](../apps/server/src/vendors/), and only that module speaks
-its wire format: `claude-code.ts` (the Agent SDK), `agy/` (ACP). To add one (Codex, Gemini CLI, ...): implement `Engine`
+its wire format: `claude-code/` (the Agent SDK), `agy/` (ACP). To add one (Codex, Gemini CLI, ...): implement `Engine`
 from [`vendors/types.ts`](../apps/server/src/vendors/types.ts) and list it in `createEngines`
 ([`vendors/index.ts`](../apps/server/src/vendors/index.ts)). An engine has an id, a name, a note, the models it runs (a
-provider's, or its own), an availability check, and `run(turn)`, which streams `session`, `partial`, `assistant`,
-`toolResult`, `retry`, `notice`, and `done` events. A turn brings the chat's tools (`turn.tools`) and MCP servers
+provider's, or its own), an availability check, optionally `account()` (what its CLI says about its login), and
+`run(turn)`, which streams `session`, `partial`, `assistant`, `toolResult`, `steered`, `context`, `retry`, `notice`,
+and `done` events. A turn brings the chat's tools (`turn.tools`) and MCP servers
 for the engine to hand to its CLI. The durable turn task ([`agent.ts`](../apps/server/src/agent.ts)) and the clients do
 the rest. Record a real session as a fixture and test the translation on it, as `agy/` does.
 

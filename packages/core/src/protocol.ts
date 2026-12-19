@@ -408,6 +408,26 @@ export type AgentLiveData = {
 	context?: EngineContext;
 };
 
+/** The account an engine's CLI is signed in to, as the CLI reports it (`claude auth status`, `agy usage`). */
+export type AccountInfo = {
+	signedIn: boolean;
+	/** Who: the email or name the CLI reports. */
+	who?: string;
+	/** The plan, when the CLI says. */
+	plan?: string;
+	/** Anything else worth knowing: the sign-in method, quotas left, when the login ends. */
+	details: { label: string; value: string }[];
+	/** How to sign in or switch accounts: a command for a terminal on the daemon's computer. */
+	signIn: string;
+	/** Why the CLI could not say. */
+	error?: string;
+};
+
+/** `GET /api/accounts`: each engine's account. MCP logins are in the live state (`McpServerInfo.signedIn`). */
+export type AccountsReport = {
+	engines: { id: string; name: string; available: boolean; reason?: string; account?: AccountInfo }[];
+};
+
 /** An engine's own report of its context: the rows of Claude Code's `/context`. */
 export type EngineContext = { total: number; window: number; rows: { label: string; tokens: number }[]; at: number };
 

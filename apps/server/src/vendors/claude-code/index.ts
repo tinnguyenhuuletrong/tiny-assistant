@@ -25,7 +25,7 @@ import {
 	type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { isImage } from "@tiny/core/media";
-import type { EngineContext, McpToolDetails, ThinkingLevel } from "@tiny/core/protocol";
+import type { AccountInfo, EngineContext, McpToolDetails, ThinkingLevel } from "@tiny/core/protocol";
 import { INLINE_IMAGE_TYPES, promptWithAttachments } from "../../attachments.ts";
 import type { ClaudeTelemetry } from "../../config.ts";
 import {
@@ -42,6 +42,7 @@ import {
 	type AssistantMessageData,
 	type Engine,
 	emptyUsage,
+	runStatus,
 	type TextBlock,
 	type ThinkingBlock,
 	type ToolCallBlock,
@@ -107,6 +108,7 @@ export function createClaudeCodeEngine(options: ClaudeCodeEngineOptions): Engine
 				reason: `\`${options.command}\` is not on the PATH. Install Claude Code and run \`claude auth login\`.`,
 			};
 		},
+		account: () => account(options),
 		run: (input) => runTurn(options, input, warned),
 	};
 }
@@ -184,20 +186,6 @@ async function* runTurn(
 				announced.add(id);
 				return { type: "steered", id } as const;
 			});
-	/** Claude Code's own `/context` rows, in short: what uses the window. Nothing when it cannot say in time. */
-	async function contextOf(turn: { getContextUsage?: Query["getContextUsage"] }): Promise<EngineContext | undefined> {
-		if (!turn.getContextUsage) return undefined;
-		try {
-			const usage = await Promise.race([turn.getContextUsage({ detail: "summary" }), Bun.sleep(3000)]);
-			if (!usage) return undefined;
-			const rows = usage.categories
-				.filter((row) => row.kind === "used" && row.tokens > 0)
-				.map((row) => ({ label: row.name, tokens: row.tokens }));
-			return { total: usage.totalTokens, window: usage.rawMaxTokens, rows, at: Date.now() };
-		} catch {
-			return undefined;
-		}
-	}
 
 	/** Usage of results that did not end the turn: a message sent mid-turn came too late for them. */
 	let earlier = emptyUsage();
@@ -639,4 +627,51 @@ function initNotice(message: Extract<SDKMessage, { type: "system"; subtype: "ini
 		level: failed.length > 0 ? ("warn" as const) : ("info" as const),
 		text: parts.join(" · "),
 	};
+}
+
+/** What `claude auth status` says: the login Claude Code chats run on. */
+async function account(options: ClaudeCodeEngineOptions): Promise<AccountInfo> {
+	const signIn = "claude auth login";
+	const executable = resolveCommand(options.command);
+	if (!executable) return { signedIn: false, details: [], signIn, error: `\`${options.command}\` is not on the PATH` };
+	const env = { ...claudeCodeEnv(options.secretNames), ...(options.useApiKey ? {} : { ANTHROPIC_API_KEY: undefined }) };
+	const { out, err } = await runStatus(executable, ["auth", "status", "--json"], env);
+	let status: Record<string, unknown>;
+	try {
+		status = JSON.parse(out);
+	} catch {
+		return { signedIn: false, details: [], signIn, error: err || "`claude auth status` said nothing tiny can read" };
+	}
+	const text = (key: string) => (typeof status[key] === "string" && status[key] ? String(status[key]) : undefined);
+	const details: AccountInfo["details"] = [];
+	const method = text("authMethod");
+	if (method) details.push({ label: "Signed in with", value: method === "claude.ai" ? "Claude account" : method });
+	const org = text("orgName");
+	if (org) details.push({ label: "Organization", value: org });
+	const expires = text("loginExpiresAt");
+	if (expires) details.push({ label: "Login until", value: expires.slice(0, 10) });
+	const who = text("email");
+	const plan = text("subscriptionType");
+	return {
+		signedIn: status.loggedIn === true,
+		...(who ? { who } : {}),
+		...(plan ? { plan } : {}),
+		details,
+		signIn,
+	};
+}
+
+/** Claude Code's own `/context` rows, in short: what uses the window. Nothing when it cannot say in time. */
+async function contextOf(turn: { getContextUsage?: Query["getContextUsage"] }): Promise<EngineContext | undefined> {
+	if (!turn.getContextUsage) return undefined;
+	try {
+		const usage = await Promise.race([turn.getContextUsage({ detail: "summary" }), Bun.sleep(3000)]);
+		if (!usage) return undefined;
+		const rows = usage.categories
+			.filter((row) => row.kind === "used" && row.tokens > 0)
+			.map((row) => ({ label: row.name, tokens: row.tokens }));
+		return { total: usage.totalTokens, window: usage.rawMaxTokens, rows, at: Date.now() };
+	} catch {
+		return undefined;
+	}
 }

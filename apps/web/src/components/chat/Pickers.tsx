@@ -1,4 +1,4 @@
-import type { EngineInfo, ModelInfo, ProjectInfo, ThinkingLevel } from "@tiny/core";
+import { type EngineInfo, type ModelInfo, type ProjectInfo, providerName, type ThinkingLevel } from "@tiny/core";
 import { Bot, Brain, ChevronDown, Folder, FolderPlus, Plug } from "lucide-react";
 import { cn, modelKey, modelName } from "../../lib/format.ts";
 import { Menu, type MenuItem, useMenuAnchor } from "../ui/Menu.tsx";
@@ -21,7 +21,7 @@ export function ModelPicker({
 	for (const model of models) {
 		if (model.provider !== provider) {
 			provider = model.provider;
-			items.push({ kind: "header", label: provider });
+			items.push({ kind: "header", label: providerName(provider) });
 		}
 		const key = modelKey(model);
 		items.push({

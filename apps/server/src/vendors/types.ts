@@ -10,7 +10,29 @@
  *
  * To add one: implement `Engine` in a module next to this one and list it in `./index.ts`.
  */
-import type { EngineContext, ModelInfo, ThinkingLevel } from "@tiny/core/protocol";
+import type { AccountInfo, EngineContext, ModelInfo, ThinkingLevel } from "@tiny/core/protocol";
+
+/** Runs a CLI's status command: its output, or why it failed. Ten seconds at most. */
+export async function runStatus(
+	command: string,
+	args: string[],
+	env: Record<string, string | undefined>,
+): Promise<{ ok: boolean; out: string; err: string }> {
+	try {
+		const child = Bun.spawn([command, ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", cwd: "/" });
+		const timer = setTimeout(() => child.kill(), 10_000);
+		const [out, err, code] = await Promise.all([
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
+			child.exited,
+		]);
+		clearTimeout(timer);
+		return { ok: code === 0, out, err: err.trim() || (code === 0 ? "" : out.trim() || `exited with ${code}`) };
+	} catch (error) {
+		return { ok: false, out: "", err: error instanceof Error ? error.message : String(error) };
+	}
+}
+
 import type { PreparedAttachment } from "../attachments.ts";
 import type { McpConnection } from "../mcp/connection.ts";
 
@@ -184,6 +206,8 @@ export interface Engine {
 	readonly modelProviders?: string[];
 	/** Takes messages mid-turn, through `TurnInput.steering`. Without it they wait for the next turn. */
 	readonly steer?: boolean;
+	/** The account its CLI is signed in to. */
+	account?(): Promise<AccountInfo>;
 	/** Has Claude in Chrome, on by default when true; each chat may switch it (`TurnInput.chrome`). */
 	readonly chrome?: boolean;
 	/** The engine's own models, when it brings them (agy): the only ones its chats can pick. */
