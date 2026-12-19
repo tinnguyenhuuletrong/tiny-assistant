@@ -62,6 +62,11 @@ export type Config = {
 		/** `claude` executable, a name on the PATH or a path. */
 		command: string;
 		permissionMode: "default" | "acceptEdits" | "bypassPermissions" | "plan" | "dontAsk" | "auto";
+		/**
+		 * `minimal`: Claude Code's own prompt and tools, the project's CLAUDE.md and settings, tiny's MCP servers.
+		 * `full`: also your user settings (skills, plugins, hooks, MCP servers), as `claude` starts.
+		 */
+		setup: "minimal" | "full";
 		/** Claude in Chrome: on, off, or undefined to follow your Claude Code settings. */
 		chrome: boolean | undefined;
 		/** Let the CLI use `ANTHROPIC_API_KEY` (API billing) instead of your Claude login. */
@@ -137,6 +142,7 @@ const ConfigFile = obj({
 		obj({
 			command: opt(str({ minLength: 1 })),
 			permissionMode: opt(oneOf(["default", "acceptEdits", "bypassPermissions", "plan", "dontAsk", "auto"])),
+			setup: opt(oneOf(["minimal", "full"])),
 			chrome: opt(oneOf(["on", "off", "settings", true, false])),
 			useApiKey: opt(bool()),
 			telemetry: opt(obj({ endpoint: str({ pattern: "^https?://[^/]" }), content: opt(bool()) })),
@@ -327,7 +333,7 @@ export function parseConfig(
 	if (problems.length > 0) throw new ConfigError(source, problems);
 
 	const path = (value: string) => resolvePath(value, folder);
-	const chrome = file.claude?.chrome ?? "on";
+	const chrome = file.claude?.chrome ?? "off";
 	const telemetry = file.claude?.telemetry;
 	const port = file.server?.port ?? 7777;
 	return {
@@ -347,6 +353,7 @@ export function parseConfig(
 		claude: {
 			command: file.claude?.command ?? (env.PI_CLAUDE_CODE_COMMAND || "claude"),
 			permissionMode: file.claude?.permissionMode ?? "bypassPermissions",
+			setup: file.claude?.setup ?? "minimal",
 			chrome: chrome === "settings" ? undefined : chrome === "on" || chrome === true,
 			useApiKey: file.claude?.useApiKey ?? false,
 			otel: telemetry && {

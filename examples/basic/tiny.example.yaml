@@ -41,7 +41,8 @@ agy:
 claude:
   command: claude # a name on the PATH or a path
   permissionMode: bypassPermissions # or default, acceptEdits, auto, plan, dontAsk
-  chrome: on # Claude in Chrome: on, off, or settings (follow your Claude Code settings)
+  setup: minimal # its own prompt and tools + the project's CLAUDE.md and settings; full: also your skills, plugins, hooks, MCP servers
+  chrome: off # Claude in Chrome: on, off, or settings (follow your Claude Code settings)
   useApiKey: false # true: use ANTHROPIC_API_KEY instead of your Claude login
   # telemetry:                       # send Claude Code's OpenTelemetry to an OTLP/HTTP endpoint
   #   endpoint: http://127.0.0.1:7070

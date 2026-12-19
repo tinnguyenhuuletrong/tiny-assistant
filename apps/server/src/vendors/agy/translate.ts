@@ -50,7 +50,27 @@ export class AgyTranslator {
 	/** Tool calls whose message was already sent, waiting for their result. */
 	readonly #sent = new Map<string, ToolCallBlock>();
 
+	/** Usage of prompts that a later one replaced (a message sent mid-turn), added to the turn's. */
+	#earlier: UsageData = emptyUsage();
+
 	constructor(readonly model: string) {}
+
+	/** A message sent mid-turn goes in now: end the message being written, so the user's comes after it. */
+	cut(): TurnEvent[] {
+		if (!this.#message || this.#message.content.length === 0) return [];
+		return this.#send(this.#open.size > 0 ? "toolUse" : "stop");
+	}
+
+	/** A prompt that a later one replaced ended: keep its usage for the turn. */
+	absorb(result: AcpPromptResult): void {
+		const usage = usageOf(result.usage);
+		const sum = this.#earlier;
+		sum.input += usage.input;
+		sum.output += usage.output;
+		sum.cacheRead += usage.cacheRead;
+		sum.cacheWrite += usage.cacheWrite;
+		sum.totalTokens += usage.totalTokens;
+	}
 
 	push(update: AcpUpdate): TurnEvent[] {
 		switch (update.sessionUpdate) {
@@ -90,7 +110,8 @@ export class AgyTranslator {
 
 	/** The turn ended with `result`: send what is left, then `done`. */
 	finish(result: AcpPromptResult): TurnEvent[] {
-		const usage = usageOf(result.usage);
+		this.absorb(result);
+		const usage = this.#earlier;
 		const events: TurnEvent[] = [];
 		const message = this.#message;
 		if (message && message.content.length > 0) {

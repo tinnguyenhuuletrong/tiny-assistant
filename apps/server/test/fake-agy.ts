@@ -2,7 +2,7 @@
 //
 //   echo           replays the recorded turn of vendors/agy/fixtures/echo-turn.jsonl
 //   call <json>    calls tools of tiny's MCP endpoint as agy does: {"server", "tool", "args"}; replies with their text
-//   wait           waits for session/cancel, then ends the turn as cancelled
+//   wait           waits for session/cancel or another prompt, then ends the turn as cancelled
 //
 // Every message it gets is appended to $FAKE_AGY_LOG, one JSON per line; first a line `_start` with what it can see of
 // $TINY_TEST_SECRET. $FAKE_AGY_SLOW_INIT makes `initialize` take half a second.
@@ -124,6 +124,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 			send({ jsonrpc: "2.0", id, result: {} });
 			return;
 		case "session/prompt":
+			// A prompt during a prompt ends the running one, as agy does.
+			cancelled?.();
+			cancelled = undefined;
 			void prompt(id, params.sessionId, params.prompt[0].text);
 			return;
 		case "session/cancel":

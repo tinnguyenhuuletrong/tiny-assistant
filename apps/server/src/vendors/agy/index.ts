@@ -56,6 +56,7 @@ export function createAgyEngine(options: AgyEngineOptions): Engine {
 		name: "agy",
 		note: "Runs agy, Google's Antigravity CLI, in the project, on your Google plan: its own tools (shell, files, browser, images) and models (Gemini, Claude), allowed without asking. Its turns are recorded in this session.",
 		media: { inline: INLINE_IMAGE_TYPES },
+		steer: true,
 		models: () => models,
 		availability() {
 			if (resolveCommand(options.command)) return { available: true };
@@ -169,12 +170,43 @@ async function* runTurn(
 		}
 		if (stopped()) return;
 		live = true;
-		const prompt: unknown[] = [{ type: "text", text: promptWithAttachments(input.prompt, input.attachments) }];
-		for (const attachment of input.attachments) {
-			if (attachment.inline)
-				prompt.push({ type: "image", data: attachment.inline.data, mimeType: attachment.inline.mimeType });
+		const send = (text: string, attachments: TurnInput["attachments"]) => {
+			const prompt: unknown[] = [{ type: "text", text: promptWithAttachments(text, attachments) }];
+			for (const attachment of attachments) {
+				if (attachment.inline)
+					prompt.push({ type: "image", data: attachment.inline.data, mimeType: attachment.inline.mimeType });
+			}
+			return acp.request<AcpPromptResult>("session/prompt", { sessionId, prompt });
+		};
+		// A message sent mid-turn is one more prompt: agy ends the running one and goes on with both asks.
+		let latest = send(input.prompt, input.attachments);
+		const steer = (async () => {
+			for (;;) {
+				const message = await input.steering.next();
+				if (!message) return;
+				push(...translator.cut(), { type: "steered", id: message.id });
+				latest = send(message.prompt, message.attachments);
+			}
+		})();
+		let result: AcpPromptResult;
+		for (;;) {
+			const awaited = latest;
+			const answer = await awaited.catch((error: unknown) => {
+				if (awaited !== latest) return { stopReason: "cancelled" } as AcpPromptResult;
+				throw error;
+			});
+			// The turn ends with the answer to the last prompt; no more come once steering is closed.
+			if (awaited === latest) {
+				input.steering.close();
+				await steer;
+			}
+			if (awaited !== latest) {
+				translator.absorb(answer);
+				continue;
+			}
+			result = answer;
+			break;
 		}
-		const result = await acp.request<AcpPromptResult>("session/prompt", { sessionId, prompt });
 		live = false;
 		push(...translator.finish(result));
 	})();
@@ -205,6 +237,7 @@ async function* runTurn(
 		}
 	} finally {
 		input.signal.removeEventListener("abort", stop);
+		input.steering.close();
 		acp.kill();
 		mcp.stop();
 	}

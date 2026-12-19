@@ -2,7 +2,8 @@
  * Engine turns as pi-durable tasks. A session run by an engine other than `pi` (Claude Code, ...) has no pi-durable
  * generation: each message the user sends becomes one `tiny.agent.turn` task owned by the session's conversation.
  *
- * - `wait`: a message sent while a turn runs queues behind it (the task waits on the previous turn's task).
+ * - `wait`: a message sent while a turn runs queues behind it (the task waits on the previous turn's task). Sent to
+ *   steer, it goes into the running turn instead, if the engine takes messages mid-turn (`MidTurn` below).
  * - `start`: one commit places the user message in the transcript and marks the turn running.
  * - `run`: runs the engine and records what it reports as it comes: finished assistant messages and tool results as
  *   entries (in pi-ai's message shapes, so display, search, and metrics need nothing new), the message being written
@@ -41,9 +42,25 @@ import {
 	type AssistantMessageData,
 	type ChatTool,
 	emptyUsage,
+	Inbox,
+	type Steering,
+	type SteerMessage,
 	type ToolResultMessageData,
 	type UsageData,
 } from "./vendors/types.ts";
+
+/** A message sent to steer a running turn, as the user sent it. */
+export type SteerInput = { id: string; prompt: string; attachments: Attachment[]; apps: AppContext[] };
+
+/**
+ * Messages sent mid-turn. `turns` holds the inbox of each session's running turn, if its engine steers; what the
+ * engine never took is handed to `requeue`, to run as the next turn. In memory only: a daemon that dies mid-turn ends
+ * the turn `interrupted`, and a message not yet in the transcript is lost with it.
+ */
+export type MidTurn = {
+	turns: Map<number, Inbox<SteerInput>>;
+	requeue: (sessionId: number, messages: SteerInput[]) => Promise<void>;
+};
 
 export const AgentDoc = defineDoc<AgentLiveData>({
 	kind: AGENT_DOC,
@@ -127,6 +144,7 @@ export function createAgentTask(
 	mcpServers: () => readonly McpConnection[],
 	/** tiny's own tools for a chat (the custom UI's), given to the engine as MCP tools. */
 	chatTools: (sessionId: number) => readonly ChatTool[] = () => [],
+	midTurn: MidTurn = { turns: new Map(), requeue: async () => {} },
 ) {
 	/** End the turn. A failed or stopped turn keeps the message it was writing, marked as such. */
 	const finish = async (task: Task, runtime: Runtime, context: Context, outcome: Outcome) => {
@@ -248,6 +266,25 @@ export function createAgentTask(
 			}, context);
 		};
 
+		// Messages sent mid-turn: the engine takes them from `steering`; `taken` keeps them for the transcript.
+		const inbox = new Inbox<SteerInput>();
+		if (engine.steer) midTurn.turns.set(sessionId, inbox);
+		else inbox.close();
+		const taken = new Map<string, { input: SteerInput; prepared: Awaited<ReturnType<PrepareAttachments>> }>();
+		const leftovers: SteerInput[] = [];
+		const steering: Steering = {
+			async next(): Promise<SteerMessage | null> {
+				const input = await inbox.next();
+				if (!input) return null;
+				const prepared = await prepare(sessionId, input.attachments);
+				taken.set(input.id, { input, prepared });
+				return { id: input.id, prompt: withAppContext(input.prompt, input.apps), attachments: prepared };
+			},
+			close() {
+				leftovers.push(...inbox.close());
+			},
+		};
+
 		try {
 			const attachments = await prepare(sessionId, task.input.attachments ?? []);
 			for await (const event of engine.run({
@@ -261,6 +298,7 @@ export function createAgentTask(
 				mcp: mcpServers().filter((server) => server.modelTools().length > 0),
 				tools: chatTools(sessionId),
 				signal: runtime.signal,
+				steering,
 			})) {
 				switch (event.type) {
 					case "session": {
@@ -304,6 +342,26 @@ export function createAgentTask(
 							{ persistence: { kind: "deferred" } },
 						);
 						break;
+					case "steered": {
+						const message = taken.get(event.id);
+						if (!message) break;
+						taken.delete(event.id);
+						const { input, prepared } = message;
+						await commitHeld(async (tx) => {
+							await tx.appendEntry(conversationId, {
+								kind: AgentUser.kind,
+								model: asModel({
+									role: "user",
+									content: userContent(withAppContext(input.prompt, input.apps), prepared) as never,
+									timestamp: runtime.now(),
+								}),
+								...(input.attachments.length > 0 || input.apps.length > 0
+									? { data: userEntryData(input.prompt, input.attachments, input.apps) }
+									: {}),
+							});
+						});
+						break;
+					}
 					case "notice":
 						await runtime.commit(async (tx) => {
 							await tx.appendEntry(conversationId, {
@@ -360,6 +418,12 @@ export function createAgentTask(
 			await settlePartials().catch(() => undefined);
 			if (held) await commitHeld().catch(() => undefined);
 			await finish(task, runtime, context, { status: "failed", reason: "model_error", detail: messageOf(error) });
+		} finally {
+			steering.close();
+			if (midTurn.turns.get(sessionId) === inbox) midTurn.turns.delete(sessionId);
+			// Sent mid-turn but never part of it: they run next, unless the turn was stopped.
+			const unsent = [...leftovers, ...[...taken.values()].map(({ input }) => input)];
+			if (unsent.length > 0 && !runtime.signal.aborted) await midTurn.requeue(sessionId, unsent).catch(() => undefined);
 		}
 	};
 

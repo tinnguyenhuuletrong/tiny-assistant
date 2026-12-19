@@ -9,6 +9,9 @@ What tiny relies on, and what we saw. Tested with **agy 1.6.1** (`agy --version`
 - `session/load` replays the whole history as `session/update`s before it answers: tiny ignores updates until the
   prompt is sent.
 - Permissions: agy asks with `session/request_permission`; tiny always allows once (a vendor CLI runs itself).
+- Mid-turn messages: one more `session/prompt` while one runs. agy ends the running prompt (its answer comes back,
+  often `cancelled`) and goes on with both asks; the tiny turn ends with the answer to the last prompt. Chunks of the
+  first prompt that arrive after the second was sent join the next message.
 - Tools for agy: `session/new` and `session/load` take MCP servers over HTTP. tiny opens a loopback server per turn
   with a fresh token (`mcp.ts`), because agy stores each session's MCP headers in its own database
   (`~/.gemini/antigravity-cli/conversations/`). The daemon's `TINY_TOKEN` never goes there.

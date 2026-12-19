@@ -7,7 +7,7 @@ import type { EngineInfo, MediaSupport } from "@tiny/core/protocol";
 import { INLINE_IMAGE_TYPES } from "../attachments.ts";
 import type { Config } from "../config.ts";
 import { createAgyEngine } from "./agy/index.ts";
-import { createClaudeCodeEngine } from "./claude-code.ts";
+import { createClaudeCodeEngine } from "./claude-code/index.ts";
 import type { Engine } from "./types.ts";
 
 export type { Engine } from "./types.ts";
@@ -95,7 +95,7 @@ export class EngineRegistry {
 				...(reason ? { reason } : {}),
 				...(engine.modelProviders ? { modelProviders: engine.modelProviders } : {}),
 				...(engine.models ? { models: engine.models() } : {}),
-				steer: false,
+				steer: engine.steer ?? false,
 				compact: true,
 				workflows: false,
 				media: this.media(engine.id),

@@ -14,7 +14,7 @@ import { parseConfig } from "../src/config.ts";
 import { startServer } from "../src/server.ts";
 import type { AssistantService } from "../src/service.ts";
 import { enableDaemonTelemetry, telemetryEnv } from "../src/telemetry.ts";
-import { ClaudeTranslator } from "../src/vendors/claude-code.ts";
+import { ClaudeTranslator } from "../src/vendors/claude-code/index.ts";
 import {
 	type AssistantMessageData,
 	type Engine,

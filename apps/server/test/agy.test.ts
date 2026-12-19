@@ -212,6 +212,20 @@ describe("agy chats", () => {
 		expect(sent().some((message) => message.method === "session/prompt")).toBe(false);
 	});
 
+	test("a message sent mid-turn goes into agy's running turn, as one more prompt", async () => {
+		await open();
+		expect(service!.state().engines.find((engine) => engine.id === "agy")?.steer).toBe(true);
+		const session = await service!.createSession({ engine: "agy", text: "wait" });
+		await until("agy to be writing", async () => {
+			const doc = await service!.harness.snapshot(AgentDoc, session.id as never, BACKGROUND);
+			return JSON.stringify(doc?.message ?? null).includes("Working");
+		});
+		await service!.send(session.id, "also this", "steer", "r2");
+		await finished(session.id);
+		expect(sent().filter((message) => message.method === "session/prompt")).toHaveLength(2);
+		expect(await texts(session.id)).toEqual(["wait", "Working", "also this", "You said: also this"]);
+	});
+
 	test("Stop cancels agy's turn", async () => {
 		await open();
 		const session = await service!.createSession({ engine: "agy", text: "wait" });

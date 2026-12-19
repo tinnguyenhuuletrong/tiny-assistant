@@ -1,8 +1,13 @@
 /**
  * Claude Code as an engine, through the Claude Agent SDK. Each turn runs the `claude` CLI on the PATH, in the session's
- * project folder, the way `claude` itself starts there: user, project, and local settings, so CLAUDE.md, skills,
- * plugins, hooks, MCP servers, and permission rules all load; Claude in Chrome on; permissions bypassed by default.
- * Claude Code keeps its own session (resumed by id on every turn); tiny records the turn into the pi-durable session.
+ * project folder. `setup: minimal` (the default) gives it its own prompt and tools, the project's CLAUDE.md and
+ * settings, and only tiny's MCP servers; `full` adds your user settings (skills, plugins, hooks, MCP servers), as
+ * `claude` starts there. Permissions are bypassed by default. Claude Code keeps its own session (resumed by id on every
+ * turn); tiny records the turn into the pi-durable session.
+ *
+ * Input is streamed: the message, then any sent mid-turn (steering), each with a uuid. A result lists the uuids it
+ * answered, so the turn goes on until every message sent is answered. Recorded sessions in `fixtures/` (made by
+ * `record.ts`) replay in the tests. Notes: `NOTES.md`.
  *
  * Unlike the `claude-code` model provider (pi-claude-code), which uses Claude Code only to reach the model, here Claude
  * Code runs the whole turn: its own tools, its own context management.
@@ -20,8 +25,8 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { isImage } from "@tiny/core/media";
 import type { McpToolDetails, ThinkingLevel } from "@tiny/core/protocol";
-import { INLINE_IMAGE_TYPES, promptWithAttachments } from "../attachments.ts";
-import type { ClaudeTelemetry } from "../config.ts";
+import { INLINE_IMAGE_TYPES, promptWithAttachments } from "../../attachments.ts";
+import type { ClaudeTelemetry } from "../../config.ts";
 import {
 	CHAT_TOOLS_SERVER,
 	createChatToolsBridge,
@@ -29,9 +34,9 @@ import {
 	type DuplicateServer,
 	duplicateServers,
 	duplicateWarning,
-} from "../mcp/bridge.ts";
-import { claudeCodeEnv } from "../mcp/env.ts";
-import { telemetryEnv } from "../telemetry.ts";
+} from "../../mcp/bridge.ts";
+import { claudeCodeEnv } from "../../mcp/env.ts";
+import { telemetryEnv } from "../../telemetry.ts";
 import {
 	type AssistantMessageData,
 	type Engine,
@@ -43,13 +48,17 @@ import {
 	type TurnEvent,
 	type TurnInput,
 	type UsageData,
-} from "./types.ts";
+} from "../types.ts";
 
 export type ClaudeCodeEngineOptions = {
 	/** The `claude` executable: a name on the PATH or a path. */
 	command: string;
 	/** Claude Code's permission mode; `bypassPermissions` is what `claude --dangerously-skip-permissions` does. */
 	permissionMode: NonNullable<Options["permissionMode"]>;
+	/** `minimal`: the project's settings only. `full`: your user settings too (skills, plugins, hooks, MCP servers). */
+	setup: "minimal" | "full";
+	/** Runs Claude Code; tests pass one that replays a recorded session (`fixtures/`). */
+	query?: typeof query;
 	/** Claude in Chrome: true `--chrome`, false `--no-chrome`, undefined whatever your settings say. */
 	chrome: boolean | undefined;
 	/** Keep `ANTHROPIC_API_KEY` for the CLI (API billing). Off: it uses your Claude login, like pi-claude-code. */
@@ -84,8 +93,9 @@ export function createClaudeCodeEngine(options: ClaudeCodeEngineOptions): Engine
 	return {
 		id: "claude-code",
 		name: "Claude Code",
-		note: `Runs Claude Code itself in the project, set up like \`claude\` there: your skills, plugins, hooks, MCP servers, CLAUDE.md${options.chrome === false ? "" : ", and Claude in Chrome"}, with ${permissions}. Its turns are recorded in this session${options.otel ? `, and its OpenTelemetry metrics, events, and traces go to ${options.otel.endpoint}` : ""}.`,
+		note: `Runs Claude Code itself in the project: ${options.setup === "full" ? "set up like `claude` there, with your skills, plugins, hooks, MCP servers, and CLAUDE.md" : "its own prompt and tools, the project's CLAUDE.md and settings"}, tiny's MCP servers${options.chrome === true ? ", Claude in Chrome" : ""}, with ${permissions}. Its turns are recorded in this session${options.otel ? `, and its OpenTelemetry metrics, events, and traces go to ${options.otel.endpoint}` : ""}.`,
 		modelProviders: ["claude-code"],
+		steer: true,
 		// Claude takes images and PDFs as content; anything else reaches it as a path its Read and Bash tools can open.
 		media: { inline: [...INLINE_IMAGE_TYPES, "application/pdf"] },
 		availability() {
@@ -134,8 +144,48 @@ async function* runTurn(
 	const details = new Map<string, McpToolDetails>();
 	const onResult = (toolCallId: string, value: McpToolDetails) => void details.set(toolCallId, value);
 
-	const turn = query({
-		prompt: input.attachments.length > 0 ? userMessage(input) : input.prompt,
+	// Streaming input: the message, then any sent mid-turn, each tagged so the results say which ones they answered.
+	const sent: string[] = [];
+	const consumed = new Set<string>();
+	const announced = new Set<string>();
+	let tagged = false;
+	let steeringEnded!: () => void;
+	const steeringDone = new Promise<void>((resolve) => {
+		steeringEnded = resolve;
+	});
+	async function* messages(): AsyncGenerator<SDKUserMessage> {
+		try {
+			yield userMessage(input.prompt, input.attachments, randomUUID());
+			for (;;) {
+				const message = await input.steering.next();
+				if (!message) return;
+				sent.push(message.id);
+				yield userMessage(message.prompt, message.attachments, message.id);
+			}
+		} finally {
+			steeringEnded();
+		}
+	}
+	/** Mid-turn messages that a frame says the turn has taken in, in the order sent. */
+	const steered = (frame: Record<string, unknown>): TurnEvent[] => {
+		const uuids = frame.user_message_uuids;
+		if (!Array.isArray(uuids)) return [];
+		tagged = true;
+		for (const uuid of uuids) consumed.add(String(uuid));
+		return announce(sent.filter((id) => consumed.has(id)));
+	};
+	const announce = (ids: string[]): TurnEvent[] =>
+		ids
+			.filter((id) => !announced.has(id))
+			.map((id) => {
+				announced.add(id);
+				return { type: "steered", id } as const;
+			});
+	/** Usage of results that did not end the turn: a message sent mid-turn came too late for them. */
+	let earlier = emptyUsage();
+
+	const turn = (options.query ?? query)({
+		prompt: messages(),
 		options: {
 			abortController,
 			cwd: input.cwd ?? homedir(),
@@ -146,7 +196,9 @@ async function* runTurn(
 			pathToClaudeCodeExecutable: executable,
 			env,
 			extraArgs,
-			settingSources: ["user", "project", "local"],
+			// Minimal: the project's settings, and only tiny's MCP servers (none of the account's or the plugins').
+			settingSources: options.setup === "full" ? ["user", "project", "local"] : ["project", "local"],
+			...(options.setup === "minimal" ? { strictMcpConfig: true } : {}),
 			...(input.mcp.length > 0 || input.tools.length > 0
 				? {
 						mcpServers: {
@@ -201,8 +253,21 @@ async function* runTurn(
 				warned.add(key);
 				yield { type: "notice", level: "warn", text: duplicateWarning(duplicate) };
 			}
+			yield* steered(message as unknown as Record<string, unknown>);
 			for (const event of translator.push(message)) {
-				if (event.type === "done") finished = true;
+				if (event.type === "done") {
+					// No more mid-turn messages; any that the CLI has but did not answer yet make it go on.
+					input.steering.close();
+					await Promise.race([steeringDone, Bun.sleep(2000)]);
+					if (tagged && sent.some((id) => !consumed.has(id))) {
+						earlier = sumUsage(earlier, event.usage ?? emptyUsage());
+						continue;
+					}
+					yield* announce(sent);
+					finished = true;
+					yield { ...event, usage: sumUsage(earlier, event.usage ?? emptyUsage()) };
+					continue;
+				}
 				if (event.type === "toolResult") {
 					const known = details.get(event.message.toolCallId);
 					if (known) event.message.details = known;
@@ -217,7 +282,9 @@ async function* runTurn(
 		throw new Error(`${error instanceof Error ? error.message : String(error)}${tail ? `\n${tail}` : ""}`);
 	} finally {
 		input.signal.removeEventListener("abort", stop);
-		if (!finished) turn.close();
+		input.steering.close();
+		// Streaming input keeps the CLI waiting for more: end it.
+		turn.close();
 	}
 	if (!finished) {
 		for (const event of translator.flush()) yield event;
@@ -226,13 +293,27 @@ async function* runTurn(
 	}
 }
 
-/**
- * The turn's message as content blocks: the text (with every file's path), then images and PDFs as Claude takes them.
- * Sent as streaming input, which ends after this one message, so Claude Code exits when the turn is done.
- */
-async function* userMessage(input: TurnInput): AsyncGenerator<SDKUserMessage> {
-	const content: unknown[] = [{ type: "text", text: promptWithAttachments(input.prompt, input.attachments) }];
-	for (const attachment of input.attachments) {
+function sumUsage(a: UsageData, b: UsageData): UsageData {
+	return {
+		input: a.input + b.input,
+		output: a.output + b.output,
+		cacheRead: a.cacheRead + b.cacheRead,
+		cacheWrite: a.cacheWrite + b.cacheWrite,
+		totalTokens: a.totalTokens + b.totalTokens,
+		cost: {
+			input: a.cost.input + b.cost.input,
+			output: a.cost.output + b.cost.output,
+			cacheRead: a.cost.cacheRead + b.cost.cacheRead,
+			cacheWrite: a.cost.cacheWrite + b.cost.cacheWrite,
+			total: a.cost.total + b.cost.total,
+		},
+	};
+}
+
+/** A message as content blocks: the text (with every file's path), then images and PDFs as Claude takes them. */
+function userMessage(prompt: string, attachments: TurnInput["attachments"], uuid: string): SDKUserMessage {
+	const content: unknown[] = [{ type: "text", text: promptWithAttachments(prompt, attachments) }];
+	for (const attachment of attachments) {
 		const inline = attachment.inline;
 		if (!inline) continue;
 		if (isImage(inline.mimeType)) {
@@ -245,11 +326,12 @@ async function* userMessage(input: TurnInput): AsyncGenerator<SDKUserMessage> {
 			});
 		}
 	}
-	yield {
+	return {
 		type: "user",
 		message: { role: "user", content: content as SDKUserMessage["message"]["content"] },
 		parent_tool_use_id: null,
 		origin: { kind: "human" },
+		uuid: uuid as SDKUserMessage["uuid"] & string,
 	};
 }
 
@@ -500,11 +582,13 @@ function parsePartialJson(text: string): Record<string, unknown> | undefined {
  * normal and not a warning).
  */
 function initNotice(message: Extract<SDKMessage, { type: "system"; subtype: "init" }>, firstTurn: boolean) {
-	const failed = message.mcp_servers.filter((server) => server.status === "failed");
+	const failed = (message.mcp_servers ?? []).filter((server) => server.status === "failed");
 	if (!firstTurn && failed.length === 0) return undefined;
-	const connected = message.mcp_servers.filter((server) => server.status === "connected").map((server) => server.name);
+	const connected = (message.mcp_servers ?? [])
+		.filter((server) => server.status === "connected")
+		.map((server) => server.name);
 	const others = new Map<string, number>();
-	for (const server of message.mcp_servers) {
+	for (const server of message.mcp_servers ?? []) {
 		if (server.status === "connected" || server.status === "failed") continue;
 		others.set(server.status, (others.get(server.status) ?? 0) + 1);
 	}
@@ -520,10 +604,10 @@ function initNotice(message: Extract<SDKMessage, { type: "system"; subtype: "ini
 		`Claude Code ${message.claude_code_version}`,
 		message.model,
 		message.permissionMode,
-		`${message.tools.length} tools`,
+		`${(message.tools ?? []).length} tools`,
 		mcp.length > 0 ? `MCP: ${mcp.join("; ")}` : "no MCP servers",
-		`${message.skills.length} skills`,
-		...(message.plugins.length > 0 ? [`${message.plugins.length} plugins`] : []),
+		`${(message.skills ?? []).length} skills`,
+		...((message.plugins ?? []).length > 0 ? [`${(message.plugins ?? []).length} plugins`] : []),
 	];
 	return {
 		type: "notice" as const,

@@ -46,7 +46,9 @@ import {
 	agentDocOps,
 	createAgentExtension,
 	createAgentTask,
+	type MidTurn,
 	newAgentData,
+	type SteerInput,
 } from "./agent.ts";
 import {
 	type Attachment,
@@ -151,6 +153,8 @@ export class AssistantService {
 	readonly ui: CustomUI;
 	readonly #workflowTask: WorkflowTaskDef;
 	readonly #agentTask: AgentTaskDef;
+	/** The running turn of each vendor chat whose engine takes messages mid-turn. */
+	readonly #midTurns: MidTurn["turns"];
 	modelList: ModelInfo[] = [];
 	defaultModel: string | null = null;
 	/** Where the apps of MCP servers run, once the server has started it. */
@@ -185,6 +189,7 @@ export class AssistantService {
 			engines: EngineRegistry;
 			mcp: McpLayer;
 			agentTask: AgentTaskDef;
+			midTurns: MidTurn["turns"];
 			uploads: UploadStore;
 			images: ImageProcessor | undefined;
 			ui: CustomUI;
@@ -203,6 +208,7 @@ export class AssistantService {
 		this.mcp = parts.mcp;
 		this.#workflowTask = parts.workflowTask;
 		this.#agentTask = parts.agentTask;
+		this.#midTurns = parts.midTurns;
 	}
 
 	/**
@@ -227,6 +233,7 @@ export class AssistantService {
 		const workflows = new WorkflowCatalog();
 		const cwdOf = (sessionId: number) => db.session(sessionId)?.cwd ?? undefined;
 		let service: AssistantService | undefined;
+		const midTurns: MidTurn["turns"] = new Map();
 		const workflowTask = createWorkflowTask(workflows, cwdOf, {
 			waiting: (sessionId, runId, key, open) => service?.setWaiting(sessionId, `${runId}:${key}`, open),
 			secretNames: config.secretNames,
@@ -252,6 +259,7 @@ export class AssistantService {
 			(sessionId, attachments) => service!.prepareFor(sessionId, attachments),
 			() => service?.mcp.connections() ?? [],
 			(sessionId) => service?.chatTools(sessionId) ?? [],
+			{ turns: midTurns, requeue: (sessionId, messages) => service!.requeue(sessionId, messages) },
 		);
 
 		registry.install(CodingTools);
@@ -326,6 +334,7 @@ export class AssistantService {
 			engines,
 			mcp,
 			agentTask,
+			midTurns,
 			uploads,
 			images,
 			ui,
@@ -731,8 +740,13 @@ export class AssistantService {
 		const engine = this.#engineOf(id);
 		// A slash command is for the engine, and would take the note for its arguments.
 		const apps = engine !== PI_ENGINE && content.startsWith("/") ? [] : this.db.appContexts(id);
-		if (engine !== PI_ENGINE) await this.#sendToEngine(conversation, content, requestId, attachments, apps);
-		else {
+		if (engine !== PI_ENGINE) {
+			// Steer: into the running turn, if its engine takes messages mid-turn; otherwise it runs next.
+			const steered =
+				mode === "steer" &&
+				this.#midTurns.get(id)?.push({ id: crypto.randomUUID(), prompt: content, attachments, apps }) === true;
+			if (!steered) await this.#sendToEngine(conversation, content, requestId, attachments, apps);
+		} else {
 			const prepared = await this.prepareFor(id, attachments);
 			await conversation.submit(
 				{
@@ -772,9 +786,17 @@ export class AssistantService {
 		return this.db.session(id)?.engine ?? PI_ENGINE;
 	}
 
+	/** Messages sent to steer a turn that ended before its engine took them: they run next, in order. */
+	async requeue(id: number, messages: SteerInput[]): Promise<void> {
+		const conversation = await this.#conversation(id);
+		for (const message of messages) {
+			await this.#sendToEngine(conversation, message.prompt, message.id, message.attachments, message.apps);
+		}
+	}
+
 	/**
 	 * One engine turn per message, as a task owned by the conversation. A message sent while a turn runs queues behind
-	 * the last queued turn (engines take no steering yet). A resent request ID is ignored.
+	 * the last queued turn. A resent request ID is ignored.
 	 */
 	async #sendToEngine(
 		conversation: Conversation,
