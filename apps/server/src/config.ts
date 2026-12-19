@@ -52,6 +52,11 @@ export type Config = {
 	maxUploadBytes: number;
 	/** Engines offered for new sessions besides `pi` (always on): `claude-code` by default. */
 	engines: string[];
+	/** The agy engine (`agy`, Google's Antigravity CLI). */
+	agy: {
+		/** `agy` executable, a name on the PATH or a path. */
+		command: string;
+	};
 	/** The Claude Code engine (`claude-code`). */
 	claude: {
 		/** `claude` executable, a name on the PATH or a path. */
@@ -126,7 +131,8 @@ const ConfigFile = obj({
 		}),
 	),
 	models: opt(obj({ providers: opt(arr(str())), default: opt(str()) })),
-	engines: opt(arr(str())),
+	engines: opt(arr(oneOf(["claude-code", "agy"]))),
+	agy: opt(obj({ command: opt(str({ minLength: 1 })) })),
 	claude: opt(
 		obj({
 			command: opt(str({ minLength: 1 })),
@@ -239,6 +245,8 @@ function mcpServers(entries: Record<string, unknown>, folder: string, problems: 
 					problems.push(`mcp.servers.${name}.oauth.${key}: not used here; logins return to server.publicUrl`);
 		}
 		if (result.kind === "invalid") problems.push(`mcp.servers.${name}: ${result.error}`);
+		else if (/^tiny(-\d+)?$/.test(name))
+			problems.push(`mcp.servers.${name}: tiny and tiny-<number> are tiny's own servers; pick another name`);
 		else if (name.length > MAX_SERVER_NAME)
 			problems.push(`mcp.servers.${name}: a name can have at most ${MAX_SERVER_NAME} characters`);
 		else if (result.config.enabled === false) continue;
@@ -335,6 +343,7 @@ export function parseConfig(
 		defaultModel: file.models?.default || undefined,
 		maxUploadBytes: Math.round((file.uploads?.maxMb ?? 30) * 1024 * 1024),
 		engines: file.engines ?? ["claude-code"],
+		agy: { command: file.agy?.command ?? "agy" },
 		claude: {
 			command: file.claude?.command ?? (env.PI_CLAUDE_CODE_COMMAND || "claude"),
 			permissionMode: file.claude?.permissionMode ?? "bypassPermissions",

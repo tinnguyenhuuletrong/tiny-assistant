@@ -9,6 +9,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { McpToolDetails } from "@tiny/core/protocol";
 import type { McpServer } from "../config.ts";
+import type { ChatTool } from "../vendors/types.ts";
 import type { McpConnection } from "./connection.ts";
 import { mcpToolPart } from "./naming.ts";
 import { shownNote, signInResult, toolDescription } from "./tools.ts";
@@ -59,6 +60,29 @@ export function createMcpBridge(
 	// The SDK types ask for its high-level `McpServer`; it only connects the instance, which `Server` does too.
 	return { type: "sdk", name, instance: server as never };
 }
+
+/** tiny's own tools for a chat (the custom UI's) in a Claude Code chat: one in-process server, `tiny`. */
+export function createChatToolsBridge(tools: readonly ChatTool[]): McpSdkServerConfigWithInstance {
+	const byName = new Map(tools.map((tool) => [tool.name, tool]));
+	const server = new Server({ name: CHAT_TOOLS_SERVER, version: "1" }, { capabilities: { tools: {} } });
+	server.setRequestHandler(ListToolsRequestSchema, async () => ({
+		tools: tools.map((tool) => ({
+			name: tool.name,
+			description: tool.description,
+			inputSchema: { ...tool.inputSchema, type: "object" as const },
+		})),
+	}));
+	server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+		const tool = byName.get(params.name);
+		if (!tool) throw new Error(`No tool "${params.name}"`);
+		const result = await tool.call(params.arguments ?? {});
+		return { content: [{ type: "text", text: result.text }], isError: result.isError } as never;
+	});
+	return { type: "sdk", name: CHAT_TOOLS_SERVER, instance: server as never };
+}
+
+/** The name of the MCP server that carries tiny's own tools for a chat. */
+export const CHAT_TOOLS_SERVER = "tiny";
 
 /** A server Claude Code loaded itself that is also in tiny.yaml. */
 export type DuplicateServer = { ours: string; theirs: string; source: string };

@@ -1,8 +1,9 @@
 /**
  * The canvas's state: one board of notes per chat. You drag and edit notes in the view; the AI adds, edits, and
- * arranges them with the `ui_*` tools. Both go through these actions, so every change is one durable commit.
+ * arranges them with the `ui_*` tools, and can put images it made on it. Both go through these actions, so every
+ * change is one durable commit.
  */
-import { action, defineUI, doc, num, obj, opt, str } from "tiny-assistant/define";
+import { action, defineUI, doc, file, num, obj, opt, str } from "tiny-assistant/define";
 
 export type Note = { text: string; x: number; y: number; color: string; image?: string };
 export type Board = { notes: Record<string, Note> };
@@ -18,6 +19,15 @@ export default defineUI({
 			run: ({ board }, a) => {
 				if (board.notes[a.id]) throw new Error(`a note "${a.id}" already exists`);
 				board.notes[a.id] = { text: a.text, x: a.x, y: a.y, color: color(a.color) };
+			},
+		}),
+		addImage: action({
+			args: obj({ id: str({ minLength: 1 }), image: file(), text: opt(str()), x: num(), y: num() }),
+			model:
+				"Put an image on the canvas as a note at (x, y), with an optional caption. `image` is the absolute path of a PNG, JPEG, WebP, or GIF file on this machine, such as one you generated.",
+			run: ({ board }, a) => {
+				if (board.notes[a.id]) throw new Error(`a note "${a.id}" already exists`);
+				board.notes[a.id] = { text: a.text ?? "", x: a.x, y: a.y, color: "yellow", image: a.image };
 			},
 		}),
 		editNote: action({

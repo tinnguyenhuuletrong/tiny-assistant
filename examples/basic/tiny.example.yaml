@@ -31,7 +31,11 @@ models:
   providers: [claude-code]
   # default: claude-code/claude-sonnet-5-5
 # Engines new chats can pick besides tiny's own. []: only Tiny.
-engines: [claude-code]
+engines: [claude-code] # add agy for Google's Antigravity CLI: [claude-code, agy]
+
+# agy chats (when engines lists agy). Log in once with `agy login`.
+agy:
+  command: agy # a name on the PATH or a path
 
 # Claude Code chats.
 claude:

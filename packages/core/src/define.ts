@@ -8,7 +8,7 @@
  * restart resumes after its last finished step.
  */
 import type { JsonValue } from "@earendil-works/chord/json";
-import type { Schema, Static } from "@earendil-works/pi-schema";
+import { type Schema, type Static, str } from "@earendil-works/pi-schema";
 
 export type { JsonValue } from "@earendil-works/chord/json";
 export {
@@ -202,6 +202,26 @@ export function defineUI<D extends Record<string, UIDoc<any>>>(definition: {
 	}
 	if (Object.keys(definition.docs).length === 0) throw new Error("A UI needs at least one document");
 	return { kind: "tiny.ui", ...definition };
+}
+
+const FILES = new WeakSet<object>();
+
+/**
+ * An action argument that is an image file. The AI passes a path on this machine; before the action runs, tiny checks
+ * the bytes are a PNG, JPEG, WebP, or GIF of at most 20 MB, copies it into the assistant's files, and `run` gets the
+ * copy's address (`/ui-files/<hash>.png`), which the view can show as it is. The view passes such addresses too.
+ */
+export function file(): Schema<string> {
+	const schema = str({
+		minLength: 1,
+		description: "Absolute path of an image file (PNG, JPEG, WebP, or GIF) on this machine",
+	});
+	FILES.add(schema);
+	return schema;
+}
+
+export function isFile(schema: unknown): boolean {
+	return typeof schema === "object" && schema !== null && FILES.has(schema);
 }
 
 export function isUI(value: unknown): value is UIDefinition {

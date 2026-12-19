@@ -24,6 +24,7 @@ import { Sandbox, siteOf } from "./mcp/sandbox.ts";
 import { callbackPage, MCP_CALLBACK_PATH } from "./mcp/sign-in.ts";
 import { type ViewPage, viewMayCall } from "./mcp/views.ts";
 import { type AssistantService, HttpError } from "./service.ts";
+import { FILE_REF } from "./ui.ts";
 
 type Follow = { stop: (() => void) | undefined };
 type SocketData = { follows: Map<number, Follow>; client: string; login: string | undefined };
@@ -37,7 +38,12 @@ const TINY_CSS = join(import.meta.dir, "../../web/src/tiny.css");
 
 /** The custom UI's paths: behind the login, unlike the web app's own files. */
 function isUiPath(pathname: string): boolean {
-	return pathname === "/tiny.js" || pathname === "/tiny.css" || pathname.startsWith("/ui/");
+	return (
+		pathname === "/tiny.js" ||
+		pathname === "/tiny.css" ||
+		pathname.startsWith("/ui/") ||
+		pathname.startsWith("/ui-files/")
+	);
 }
 
 function serveFile(path: string, type: string): Response {
@@ -439,6 +445,23 @@ export function startServer(service: AssistantService): Server<SocketData> {
 		});
 	}
 
+	/** A file an action stored (an image the AI made): named by its hash, so it never changes. */
+	function serveUiFile(url: URL): Response {
+		const match = FILE_REF.exec(url.pathname);
+		const path = match && join(service.ui.filesDir, match[1]!);
+		if (!path || !existsSync(path)) return json({ error: "Not found" }, 404);
+		const type = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", gif: "image/gif" }[
+			path.slice(path.lastIndexOf(".") + 1) as "png"
+		];
+		return new Response(Bun.file(path), {
+			headers: {
+				"content-type": type,
+				"cache-control": "private, max-age=31536000, immutable",
+				"x-content-type-options": "nosniff",
+			},
+		});
+	}
+
 	/** `/tiny.js`, the library of a custom UI's view, built once from `@tiny/core/view`. */
 	let viewLibrary: Promise<string> | undefined;
 	async function serveViewLibrary(): Promise<Response> {
@@ -602,6 +625,7 @@ export function startServer(service: AssistantService): Server<SocketData> {
 			if (url.pathname === "/tiny.js") return serveViewLibrary();
 			if (url.pathname === "/tiny.css") return serveFile(TINY_CSS, "text/css; charset=utf-8");
 			if (url.pathname.startsWith("/ui/")) return serveUi(url);
+			if (url.pathname.startsWith("/ui-files/")) return serveUiFile(url);
 			if (config.token && url.searchParams.get("token") === config.token) {
 				// Opening the web app once with ?token= remembers it in a cookie, so the phone needs no login screen.
 				url.searchParams.delete("token");

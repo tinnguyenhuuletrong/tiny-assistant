@@ -1,0 +1,212 @@
+/**
+ * agy's ACP updates (`session/update`) as tiny's turn events. Text and thinking chunks build the assistant message;
+ * a tool call adds a block to it; the call's result ends the message (`toolUse`) and follows it; the prompt's answer
+ * ends the turn. Recorded streams in `fixtures/` replay through this in tests.
+ */
+import {
+	type AssistantMessageData,
+	emptyUsage,
+	type TextBlock,
+	type ThinkingBlock,
+	type ToolCallBlock,
+	type ToolResultMessageData,
+	type TurnEvent,
+	type UsageData,
+} from "../types.ts";
+
+/** What tiny reads of an ACP `session/update`. */
+export type AcpUpdate = {
+	sessionUpdate: string;
+	content?: unknown;
+	toolCallId?: string;
+	name?: string;
+	title?: string;
+	kind?: string;
+	status?: string;
+	rawInput?: unknown;
+	args?: unknown;
+	rawOutput?: unknown;
+};
+
+/** The answer to `session/prompt`. */
+export type AcpPromptResult = {
+	stopReason: "end_turn" | "max_tokens" | "max_turn_requests" | "refusal" | "cancelled" | string;
+	usage?: {
+		inputTokens?: number;
+		outputTokens?: number;
+		cachedReadTokens?: number;
+		cachedWriteTokens?: number;
+		totalTokens?: number;
+	};
+};
+
+/** Longest tool result text kept in the transcript. */
+const MAX_RESULT_TEXT = 100_000;
+
+export class AgyTranslator {
+	#message: AssistantMessageData | undefined;
+	/** Tool calls of the current message still waiting for their result, by id. */
+	readonly #open = new Map<string, ToolCallBlock>();
+	/** Tool calls whose message was already sent, waiting for their result. */
+	readonly #sent = new Map<string, ToolCallBlock>();
+
+	constructor(readonly model: string) {}
+
+	push(update: AcpUpdate): TurnEvent[] {
+		switch (update.sessionUpdate) {
+			case "agent_message_chunk":
+			case "agent_thought_chunk": {
+				const text = textOf(update.content);
+				if (!text) return [];
+				const events = this.#closeIfCalled();
+				const message = this.#current();
+				const thinking = update.sessionUpdate === "agent_thought_chunk";
+				const last = message.content.at(-1);
+				if (thinking && last?.type === "thinking") last.thinking += text;
+				else if (!thinking && last?.type === "text") last.text += text;
+				else
+					message.content.push(
+						thinking
+							? ({ type: "thinking", thinking: text } satisfies ThinkingBlock)
+							: ({ type: "text", text } satisfies TextBlock),
+					);
+				return [...events, { type: "partial", message: copy(message) }];
+			}
+			case "tool_call": {
+				const id = update.toolCallId;
+				if (!id || this.#open.has(id) || this.#sent.has(id)) return this.#result(update);
+				const call: ToolCallBlock = {
+					type: "toolCall",
+					id,
+					name: update.name ?? update.title ?? update.kind ?? "tool",
+					arguments: asObject(update.rawInput ?? update.args),
+				};
+				this.#current().content.push(call);
+				this.#open.set(id, call);
+				return [...this.#result(update)];
+			}
+			case "tool_call_update":
+				return this.#result(update);
+			default:
+				// usage_update, session_info_update, available_commands_update, plan, ...: nothing to record.
+				return [];
+		}
+	}
+
+	/** The turn ended with `result`: send what is left, then `done`. */
+	finish(result: AcpPromptResult): TurnEvent[] {
+		const usage = usageOf(result.usage);
+		const events: TurnEvent[] = [];
+		const message = this.#message;
+		if (message && message.content.length > 0) {
+			message.stopReason =
+				result.stopReason === "cancelled" ? "aborted" : result.stopReason === "max_tokens" ? "length" : "stop";
+			events.push({ type: "assistant", message: copy(message) });
+		}
+		this.#message = undefined;
+		const error =
+			result.stopReason === "refusal"
+				? "agy refused to go on"
+				: result.stopReason === "max_turn_requests"
+					? "agy stopped: too many steps in one turn"
+					: undefined;
+		events.push({ type: "done", usage, ...(error ? { error } : {}) });
+		return events;
+	}
+
+	/** A finished tool call: send its message first if it is still open, then the result. */
+	#result(update: AcpUpdate): TurnEvent[] {
+		const id = update.toolCallId;
+		if (!id || (update.status !== "completed" && update.status !== "failed")) return [];
+		const events: TurnEvent[] = [];
+		let call = this.#sent.get(id);
+		if (!call && this.#open.has(id)) {
+			events.push(...this.#send("toolUse"));
+			call = this.#sent.get(id);
+		}
+		if (!call) return events;
+		this.#sent.delete(id);
+		const result: ToolResultMessageData = {
+			role: "toolResult",
+			toolCallId: id,
+			toolName: call.name,
+			content: resultContent(update),
+			isError: update.status === "failed",
+			timestamp: Date.now(),
+		};
+		events.push({ type: "toolResult", message: result });
+		return events;
+	}
+
+	/** Text after tool calls starts a new message: send the one with the calls first. */
+	#closeIfCalled(): TurnEvent[] {
+		return this.#open.size > 0 ? this.#send("toolUse") : [];
+	}
+
+	#send(stopReason: AssistantMessageData["stopReason"]): TurnEvent[] {
+		const message = this.#message;
+		if (!message) return [];
+		message.stopReason = stopReason;
+		for (const [id, call] of this.#open) this.#sent.set(id, call);
+		this.#open.clear();
+		this.#message = undefined;
+		return [{ type: "assistant", message: copy(message) }];
+	}
+
+	#current(): AssistantMessageData {
+		this.#message ??= {
+			role: "assistant",
+			content: [],
+			api: "acp",
+			provider: "agy",
+			model: this.model,
+			usage: emptyUsage(),
+			stopReason: "stop",
+			timestamp: Date.now(),
+		};
+		return this.#message;
+	}
+}
+
+function textOf(content: unknown): string {
+	const block = content as { type?: string; text?: unknown } | undefined;
+	return block?.type === "text" && typeof block.text === "string" ? block.text : "";
+}
+
+function asObject(value: unknown): Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function resultContent(update: AcpUpdate): ToolResultMessageData["content"] {
+	const blocks: ToolResultMessageData["content"] = [];
+	for (const item of Array.isArray(update.content) ? update.content : []) {
+		const { type, content, path } = item as { type?: string; content?: Record<string, unknown>; path?: string };
+		if (type === "content" && content?.type === "text" && typeof content.text === "string") {
+			blocks.push({ type: "text", text: content.text.slice(0, MAX_RESULT_TEXT) });
+		} else if (type === "content" && content?.type === "image" && typeof content.data === "string") {
+			blocks.push({ type: "image", data: content.data, mimeType: String(content.mimeType ?? "image/png") });
+		} else if (type === "diff" && path) {
+			blocks.push({ type: "text", text: `Changed ${path}` });
+		}
+	}
+	if (blocks.length === 0 && update.rawOutput !== undefined) {
+		const text = typeof update.rawOutput === "string" ? update.rawOutput : JSON.stringify(update.rawOutput);
+		blocks.push({ type: "text", text: text.slice(0, MAX_RESULT_TEXT) });
+	}
+	return blocks;
+}
+
+function usageOf(usage: AcpPromptResult["usage"]): UsageData {
+	const result = emptyUsage();
+	if (!usage) return result;
+	result.input = usage.inputTokens ?? 0;
+	result.output = usage.outputTokens ?? 0;
+	result.cacheRead = usage.cachedReadTokens ?? 0;
+	result.cacheWrite = usage.cachedWriteTokens ?? 0;
+	result.totalTokens = usage.totalTokens ?? result.input + result.output + result.cacheRead + result.cacheWrite;
+	return result;
+}
+
+function copy<T>(value: T): T {
+	return structuredClone(value);
+}

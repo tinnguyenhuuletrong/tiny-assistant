@@ -59,7 +59,6 @@ import {
 } from "./attachments.ts";
 import type { Config } from "./config.ts";
 import { AppDb, type IndexedMessage, outsideDurableCommit, type ToolCallRecord } from "./db.ts";
-import { createEngines, type Engine, EngineRegistry, PI_ENGINE } from "./engines/index.ts";
 import { UserCodeLoader } from "./loader.ts";
 import { MAX_APP_CONTEXT, withAppContext } from "./mcp/app-context.ts";
 import type { McpTiming } from "./mcp/connection.ts";
@@ -69,6 +68,8 @@ import type { Sandbox } from "./mcp/sandbox.ts";
 import { availableModels, createModelRegistry, parseModelKey, pickDefaultModel } from "./models.ts";
 import { createPromptExtension } from "./prompt.ts";
 import { ActionError, CustomUI } from "./ui.ts";
+import { createEngines, type Engine, EngineRegistry, PI_ENGINE } from "./vendors/index.ts";
+import type { ChatTool } from "./vendors/types.ts";
 import {
 	AnswersDoc,
 	createWorkflowExtension,
@@ -246,6 +247,7 @@ export class AssistantService {
 			},
 			(sessionId, attachments) => service!.prepareFor(sessionId, attachments),
 			() => service?.mcp.connections() ?? [],
+			(sessionId) => service?.chatTools(sessionId) ?? [],
 		);
 
 		registry.install(CodingTools);
@@ -255,7 +257,11 @@ export class AssistantService {
 		registry.install(createWorkflowExtension(workflowTask));
 		registry.install(createAgentExtension(agentTask));
 
-		const ui = new CustomUI(config.ui ? join(config.assistantDir, config.ui) : undefined, registry);
+		const ui = new CustomUI(
+			config.ui ? join(config.assistantDir, config.ui) : undefined,
+			registry,
+			join(config.dataDir, "ui-files"),
+		);
 		await ui.load();
 		const loader = new UserCodeLoader(
 			config.assistantDir,
@@ -453,6 +459,7 @@ export class AssistantService {
 	/** The models a session on `engine` may use, as `provider/modelId`. */
 	#modelsFor(engine: string): string[] {
 		const info = this.engineList().find((candidate) => candidate.id === engine);
+		if (info?.models) return info.models.map((model) => `${model.provider}/${model.id}`);
 		const providers = info?.modelProviders;
 		return this.modelList
 			.filter((model) => !providers || providers.includes(model.provider))
@@ -1006,12 +1013,21 @@ export class AssistantService {
 	async act(id: number, action: string, args: unknown): Promise<void> {
 		const conversation = await this.#conversation(id);
 		try {
-			await conversation.commit((tx) => this.ui.run(tx, conversation.id, action, args, "you"), context);
+			const prepared = await this.ui.prepare(action, args, "you");
+			await conversation.commit((tx) => this.ui.run(tx, conversation.id, action, prepared, "you"), context);
 		} catch (error) {
 			if (error instanceof ActionError) throw new HttpError(400, error.message);
 			// The action's own `run` threw: its message is for you ("no such note: a").
 			throw new HttpError(400, error instanceof Error ? error.message : String(error));
 		}
+	}
+
+	/** The custom UI's tools for a vendor CLI's chat: each call is one commit in that chat. */
+	chatTools(id: number): ChatTool[] {
+		return this.ui.chatTools(async (change) => {
+			const conversation = await this.#conversation(id);
+			return conversation.commit((tx) => change(tx, conversation.id), context);
+		});
 	}
 
 	/** After `state.ts` changed: watch the new documents in every open feed, and tell clients. */

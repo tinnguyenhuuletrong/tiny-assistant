@@ -34,10 +34,16 @@ import {
 	type ThinkingLevel,
 } from "@tiny/core/protocol";
 import { type Attachment, type PreparedAttachment, userContent, userEntryData } from "./attachments.ts";
-import type { EngineRegistry } from "./engines/index.ts";
-import { type AssistantMessageData, emptyUsage, type ToolResultMessageData, type UsageData } from "./engines/types.ts";
 import { withAppContext } from "./mcp/app-context.ts";
 import type { McpConnection } from "./mcp/connection.ts";
+import type { EngineRegistry } from "./vendors/index.ts";
+import {
+	type AssistantMessageData,
+	type ChatTool,
+	emptyUsage,
+	type ToolResultMessageData,
+	type UsageData,
+} from "./vendors/types.ts";
 
 export const AgentDoc = defineDoc<AgentLiveData>({
 	kind: AGENT_DOC,
@@ -119,6 +125,8 @@ export function createAgentTask(
 	sessionOf: (sessionId: number) => AgentSession | undefined,
 	prepare: PrepareAttachments,
 	mcpServers: () => readonly McpConnection[],
+	/** tiny's own tools for a chat (the custom UI's), given to the engine as MCP tools. */
+	chatTools: (sessionId: number) => readonly ChatTool[] = () => [],
 ) {
 	/** End the turn. A failed or stopped turn keeps the message it was writing, marked as such. */
 	const finish = async (task: Task, runtime: Runtime, context: Context, outcome: Outcome) => {
@@ -251,6 +259,7 @@ export function createAgentTask(
 				thinking: session.thinking,
 				resume,
 				mcp: mcpServers().filter((server) => server.modelTools().length > 0),
+				tools: chatTools(sessionId),
 				signal: runtime.signal,
 			})) {
 				switch (event.type) {

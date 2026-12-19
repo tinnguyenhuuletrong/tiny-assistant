@@ -18,6 +18,14 @@ describe("settings", () => {
 		expect(mcpServers["with-a-token"]).toMatchObject({ headers: { Authorization: "Bearer t" } });
 	});
 
+	test("engines: claude-code and agy; tiny's own MCP server names are taken", () => {
+		expect(parseConfig("engines: [agy]").engines).toEqual(["agy"]);
+		expect(() => parseConfig("engines: [codex]")).toThrow("engines[0]");
+		expect(() => parseConfig("mcp: { servers: { tiny: { url: 'https://x.example/mcp' } } }")).toThrow(
+			"tiny's own servers",
+		);
+	});
+
 	test("a section with everything commented out means its defaults", () => {
 		expect(parseConfig("server:\n  # port: 1\nmcp:\n  servers:\n")).toEqual(parseConfig(""));
 	});

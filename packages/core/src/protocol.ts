@@ -137,6 +137,8 @@ export type EngineInfo = {
 	reason?: string;
 	/** Model providers whose models this engine runs; absent: every provider. */
 	modelProviders?: string[];
+	/** The engine's own models (agy brings its own); when set, the only ones its chats can pick. */
+	models?: ModelInfo[];
 	/** Steering a running turn is supported; otherwise a message sent mid-turn waits for the next turn. */
 	steer: boolean;
 	/** `/compact` is supported. */

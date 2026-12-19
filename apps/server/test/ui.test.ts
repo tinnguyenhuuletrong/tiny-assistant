@@ -4,10 +4,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cpSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { AssistantClient } from "@tiny/core";
 import type { DeltaOp } from "@tiny/core/protocol";
 import { connect, type UIDocs } from "@tiny/core/view";
 import { parseConfig } from "../src/config.ts";
+import { createChatToolsBridge } from "../src/mcp/bridge.ts";
 import { startServer } from "../src/server.ts";
 import type { AssistantService } from "../src/service.ts";
 import { type Fixture, fixture, until } from "./helpers.ts";
@@ -56,7 +59,7 @@ describe("the custom UI", () => {
 		expect(service.state().ui).toEqual({
 			folder: "canvas",
 			docs: ["ui.board"],
-			actions: ["addNote", "editNote", "moveNote", "removeNote"].map((name) => ({ name, model: true })),
+			actions: ["addNote", "addImage", "editNote", "moveNote", "removeNote"].map((name) => ({ name, model: true })),
 			view: true,
 			problem: null,
 		});
@@ -204,6 +207,30 @@ export default defineUI({
 		expect(service.state().ui?.problem).toContain("defineUI");
 		const session = await service.createSession({});
 		await expect(service.act(session.id, "addNote", {})).rejects.toThrow("The UI is not loaded");
+	});
+
+	test("Claude Code chats get the same tools, as the in-process server `tiny`", async () => {
+		service = await fx.open();
+		const session = await service.createSession({});
+		const bridge = createChatToolsBridge(service.chatTools(session.id));
+		expect(bridge.name).toBe("tiny");
+		const [near, far] = InMemoryTransport.createLinkedPair();
+		await (bridge.instance as unknown as { connect(transport: unknown): Promise<void> }).connect(far);
+		const client = new Client({ name: "claude", version: "1" });
+		await client.connect(near);
+		expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
+			"ui_read",
+			"ui_addNote",
+			"ui_addImage",
+			"ui_editNote",
+			"ui_moveNote",
+			"ui_removeNote",
+		]);
+		await client.callTool({ name: "ui_addNote", arguments: { id: "c", text: "from Claude Code", x: 0, y: 0 } });
+		expect((await board(session.id)).notes.c?.text).toBe("from Claude Code");
+		const refused = await client.callTool({ name: "ui_moveNote", arguments: { id: "nope", x: 0, y: 0 } });
+		expect(refused).toMatchObject({ isError: true, content: [{ text: 'no note "nope"' }] });
+		await client.close();
 	});
 
 	test("over HTTP: POST /api/sessions/:id/act", async () => {

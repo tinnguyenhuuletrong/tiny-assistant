@@ -22,7 +22,14 @@ import { isImage } from "@tiny/core/media";
 import type { McpToolDetails, ThinkingLevel } from "@tiny/core/protocol";
 import { INLINE_IMAGE_TYPES, promptWithAttachments } from "../attachments.ts";
 import type { ClaudeTelemetry } from "../config.ts";
-import { createMcpBridge, type DuplicateServer, duplicateServers, duplicateWarning } from "../mcp/bridge.ts";
+import {
+	CHAT_TOOLS_SERVER,
+	createChatToolsBridge,
+	createMcpBridge,
+	type DuplicateServer,
+	duplicateServers,
+	duplicateWarning,
+} from "../mcp/bridge.ts";
 import { claudeCodeEnv } from "../mcp/env.ts";
 import { telemetryEnv } from "../telemetry.ts";
 import {
@@ -140,9 +147,12 @@ async function* runTurn(
 			env,
 			extraArgs,
 			settingSources: ["user", "project", "local"],
-			...(input.mcp.length > 0
+			...(input.mcp.length > 0 || input.tools.length > 0
 				? {
-						mcpServers: Object.fromEntries(input.mcp.map((server) => [server.name, createMcpBridge(server, onResult)])),
+						mcpServers: {
+							...Object.fromEntries(input.mcp.map((server) => [server.name, createMcpBridge(server, onResult)])),
+							...(input.tools.length > 0 ? { [CHAT_TOOLS_SERVER]: createChatToolsBridge(input.tools) } : {}),
+						},
 					}
 				: {}),
 			systemPrompt: { type: "preset", preset: "claude_code" },

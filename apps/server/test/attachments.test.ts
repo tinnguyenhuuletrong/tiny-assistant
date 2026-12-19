@@ -7,9 +7,9 @@ import { AssistantClient, buildDisplay, USER_ENTRY_KIND } from "@tiny/core";
 import { AgentDoc } from "../src/agent.ts";
 import { pdfText } from "../src/attachments.ts";
 import { parseConfig } from "../src/config.ts";
-import type { Engine, TurnInput } from "../src/engines/types.ts";
 import { startServer } from "../src/server.ts";
 import type { AssistantService } from "../src/service.ts";
+import type { Engine, TurnInput } from "../src/vendors/types.ts";
 import { type Fixture, fixture, until } from "./helpers.ts";
 import { makePdf } from "./pdf.ts";
 

@@ -11,17 +11,17 @@ import {
 } from "@tiny/core";
 import { AgentDoc } from "../src/agent.ts";
 import { parseConfig } from "../src/config.ts";
-import { ClaudeTranslator } from "../src/engines/claude-code.ts";
+import { startServer } from "../src/server.ts";
+import type { AssistantService } from "../src/service.ts";
+import { enableDaemonTelemetry, telemetryEnv } from "../src/telemetry.ts";
+import { ClaudeTranslator } from "../src/vendors/claude-code.ts";
 import {
 	type AssistantMessageData,
 	type Engine,
 	emptyUsage,
 	type TurnEvent,
 	type TurnInput,
-} from "../src/engines/types.ts";
-import { startServer } from "../src/server.ts";
-import type { AssistantService } from "../src/service.ts";
-import { enableDaemonTelemetry, telemetryEnv } from "../src/telemetry.ts";
+} from "../src/vendors/types.ts";
 import { type Fixture, fixture, until } from "./helpers.ts";
 
 let fx: Fixture;
