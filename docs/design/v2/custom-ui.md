@@ -208,7 +208,7 @@ transcript entry for your own actions.
    snapshot every 100 changes, `act`, `ui_read`, last-seen), `loader.ts` (reload), `service.ts` (feed merge, tools per
    chat), `protocol.ts` / `client.ts` / `server.ts` (`POST /act`).
 2. **The view:** `/ui/*`, `/tiny.css`, `/tiny.js`, `frame-src 'self'`, the frame beside the chat in `apps/web`, an
-   example `assistant/canvas/`.
+   example in `examples/canvas/`. Done with step 1 (`apps/server/src/ui.ts`, `packages/core/src/view.ts`).
 3. **agy over ACP** as an engine (always allow; Stop kills the process).
 4. **UI tools for vendor CLIs:** the agy MCP endpoint and the Claude Code in-process server; file arguments.
 5. **The demo:** a canvas with images made by agy.

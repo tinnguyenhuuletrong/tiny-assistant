@@ -2,6 +2,7 @@ import { ApiError } from "@tiny/core";
 import { CircleAlert, PanelLeft, Search, SquarePen, Workflow } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ChatView } from "./components/chat/ChatView.tsx";
+import { CustomView } from "./components/chat/CustomView.tsx";
 import { NewChat } from "./components/chat/NewChat.tsx";
 import { AddProjectDialog } from "./components/dialogs/AddProjectDialog.tsx";
 import { McpDialog } from "./components/dialogs/McpDialog.tsx";
@@ -132,6 +133,7 @@ export function App() {
 	const isDesktop = useIsDesktop();
 	const [collapsed, setCollapsed] = useState(() => load(KEYS.sidebarCollapsed, false));
 	const [drawer, setDrawer] = useState(false);
+	const [mobileTab, setMobileTab] = useState<"chat" | "view">("chat");
 	const [dialog, setDialog] = useState<DialogState>(null);
 	const [newChat, setNewChat] = useState<{ projectId?: string | null; nonce: number }>({ nonce: 0 });
 
@@ -198,6 +200,9 @@ export function App() {
 	}
 
 	const closeDialog = () => setDialog(null);
+	// The custom UI shows beside an open chat; a new chat has no documents yet.
+	const custom = state.ui?.view && sessionId !== null ? state.ui : null;
+	const viewName = custom ? custom.folder.charAt(0).toUpperCase() + custom.folder.slice(1) : "";
 	const sidebar = (mobile: boolean) => (
 		<Sidebar
 			activeId={sessionId}
@@ -223,13 +228,29 @@ export function App() {
 						<div className="w-72 shrink-0 border-border/70 border-r">{sidebar(false)}</div>
 					))}
 
-				<main className="flex min-w-0 flex-1 flex-col">
+				<main
+					className={cn(
+						"flex min-w-0 flex-col",
+						custom && isDesktop ? "w-[28rem] shrink-0" : "flex-1",
+						custom && !isDesktop && mobileTab === "view" && "hidden",
+					)}
+				>
+					{custom && !isDesktop && <MobileTabs tab={mobileTab} onTab={setMobileTab} viewName={viewName} />}
 					{sessionId !== null ? (
 						<ChatView key={sessionId} sessionId={sessionId} />
 					) : (
 						<NewChat key={newChat.nonce} initialProject={newChat.projectId} />
 					)}
 				</main>
+
+				{custom && sessionId !== null && (isDesktop || mobileTab === "view") && (
+					<section className="flex min-w-0 flex-1 flex-col border-border/70 md:border-l">
+						{!isDesktop && <MobileTabs tab={mobileTab} onTab={setMobileTab} viewName={viewName} />}
+						<div className="min-h-0 flex-1">
+							<CustomView sessionId={sessionId} title={viewName} />
+						</div>
+					</section>
+				)}
 
 				{!isDesktop && (
 					<div className={cn("fixed inset-0 z-50", !drawer && "pointer-events-none")} aria-hidden={!drawer}>
@@ -271,5 +292,36 @@ export function App() {
 			)}
 			<Toasts />
 		</UiContext.Provider>
+	);
+}
+
+/** On a phone the chat and the custom UI take turns. */
+function MobileTabs({
+	tab,
+	onTab,
+	viewName,
+}: {
+	tab: "chat" | "view";
+	onTab: (tab: "chat" | "view") => void;
+	viewName: string;
+}) {
+	return (
+		<div className="flex shrink-0 gap-1 border-border/70 border-b p-1.5" role="tablist">
+			{(["chat", "view"] as const).map((name) => (
+				<button
+					key={name}
+					type="button"
+					role="tab"
+					aria-selected={tab === name}
+					onClick={() => onTab(name)}
+					className={cn(
+						"flex-1 rounded-lg px-3 py-1.5 text-sm",
+						tab === name ? "bg-surface-2 text-fg" : "text-muted hover:text-fg",
+					)}
+				>
+					{name === "chat" ? "Chat" : viewName}
+				</button>
+			))}
+		</div>
 	);
 }

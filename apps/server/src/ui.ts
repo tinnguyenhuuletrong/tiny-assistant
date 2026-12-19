@@ -19,7 +19,6 @@ import {
 	defineDoc,
 	defineExtension,
 	defineTool,
-	type Extension,
 	type Registry,
 	section,
 	type Tx,
@@ -58,7 +57,6 @@ export class ActionError extends Error {}
 
 export class CustomUI {
 	#loaded: Loaded | undefined;
-	#extension: Extension | undefined;
 	#problem: string | undefined;
 
 	constructor(
@@ -162,7 +160,6 @@ export class CustomUI {
 		});
 		// Installing under the same name replaces it in place: calls in flight finish on the old code.
 		this.registry.install(extension);
-		this.#extension = extension;
 	}
 
 	/** The documents of one chat, as plain values. */

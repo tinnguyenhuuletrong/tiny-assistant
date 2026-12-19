@@ -343,6 +343,7 @@ export type ServerMessage =
 			mcp: McpServerInfo[];
 			models: ModelInfo[];
 			engines: EngineInfo[];
+			ui: UIInfo | null;
 	  }
 	| { t: "pong" };
 

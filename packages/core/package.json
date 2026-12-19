@@ -9,7 +9,8 @@
 		"./display": "./src/display.ts",
 		"./media": "./src/media.ts",
 		"./client": "./src/client.ts",
-		"./define": "./src/define.ts"
+		"./define": "./src/define.ts",
+		"./view": "./src/view.ts"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit"

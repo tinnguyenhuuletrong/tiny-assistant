@@ -1,11 +1,12 @@
 // The custom UI (docs/design/v2/custom-ui.md), on the canvas example: documents per chat, actions as commits, the
 // model's tools with "push without pull", and the documents in each chat's feed.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cpSync, writeFileSync } from "node:fs";
+import { cpSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { AssistantClient } from "@tiny/core";
 import type { DeltaOp } from "@tiny/core/protocol";
+import { connect, type UIDocs } from "@tiny/core/view";
 import { parseConfig } from "../src/config.ts";
 import { startServer } from "../src/server.ts";
 import type { AssistantService } from "../src/service.ts";
@@ -56,7 +57,7 @@ describe("the custom UI", () => {
 			folder: "canvas",
 			docs: ["ui.board"],
 			actions: ["addNote", "editNote", "moveNote", "removeNote"].map((name) => ({ name, model: true })),
-			view: false,
+			view: true,
 			problem: null,
 		});
 		expect(service.tools().map((tool) => tool.name)).toEqual(
@@ -217,6 +218,99 @@ export default defineUI({
 		} finally {
 			await server.stop(true);
 		}
+	});
+});
+
+describe("the view", () => {
+	async function serve(): Promise<{ base: string; stop: () => Promise<void> }> {
+		service = await fx.open();
+		const server = startServer(service);
+		return { base: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) };
+	}
+
+	test("/ui/ serves the folder's page files and nothing else", async () => {
+		writeFileSync(join(fx.config.assistantDir, "canvas/.secret.json"), "{}");
+		writeFileSync(join(fx.config.assistantDir, "canvas/notes.txt"), "hi");
+		symlinkSync(join(fx.config.assistantDir, "tools"), join(fx.config.assistantDir, "canvas/out"));
+		writeFileSync(join(fx.config.assistantDir, "tools/x.js"), "secret");
+		const { base, stop } = await serve();
+		try {
+			const page = await fetch(`${base}/ui/index.html?session=1`);
+			expect(page.status).toBe(200);
+			expect(await page.text()).toContain('src="view.js"');
+			expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'self'");
+			expect((await fetch(`${base}/ui/view.js`)).headers.get("content-type")).toContain("javascript");
+			expect((await fetch(`${base}/ui/`)).status).toBe(200);
+			for (const path of ["state.ts", ".secret.json", "notes.txt", "out/x.js", "missing.css", "a%2F..%2Fstate.ts"]) {
+				expect([path, (await fetch(`${base}/ui/${path}`)).status]).toEqual([path, 404]);
+			}
+			// URLs fold `..` before the daemon sees them: this one asks for /tools/x.js, which is not served.
+			expect(await (await fetch(`${base}/ui/%2e%2e/tools/x.js`)).text()).not.toContain("secret");
+		} finally {
+			await stop();
+		}
+	});
+
+	test("the web app may frame it; /tiny.css and /tiny.js are served", async () => {
+		fx.config.webDir = join(fx.root, "project");
+		writeFileSync(join(fx.config.webDir, "index.html"), "<!doctype html>");
+		const { base, stop } = await serve();
+		try {
+			expect((await fetch(`${base}/`)).headers.get("content-security-policy")).toStartWith("frame-src 'self'");
+			const css = await fetch(`${base}/tiny.css`);
+			expect(css.headers.get("content-type")).toContain("text/css");
+			expect(await css.text()).toContain("--tiny-bg:");
+			const js = await fetch(`${base}/tiny.js`);
+			expect(js.headers.get("content-type")).toContain("javascript");
+			expect(await js.text()).toContain("connect");
+		} finally {
+			await stop();
+		}
+	});
+
+	test("behind the login, unlike the web app's own files", async () => {
+		fx.config.token = "a-long-enough-test-token";
+		const { base, stop } = await serve();
+		try {
+			for (const path of ["/ui/index.html", "/tiny.js", "/tiny.css"]) {
+				expect([path, (await fetch(`${base}${path}`)).status]).toEqual([path, 401]);
+			}
+			const signedIn = { headers: { authorization: `Bearer ${fx.config.token}` } };
+			expect((await fetch(`${base}/ui/index.html`, signedIn)).status).toBe(200);
+		} finally {
+			await stop();
+		}
+	});
+
+	test("connect(): the view draws the board, and redraws on your actions and the AI's", async () => {
+		const { base, stop } = await serve();
+		const session = await service!.createSession({});
+		const draws: UIDocs[] = [];
+		const ui = await connect({ session: session.id, baseUrl: base });
+		try {
+			ui.watch((docs) => draws.push(docs));
+			expect(draws).toEqual([{ board: { notes: {} } }]);
+			await ui.act("addNote", { id: "v", text: "from the view", x: 1, y: 2 });
+			await until("the redraw", () => draws.length === 2);
+			expect((draws[1]!.board as Board).notes.v?.text).toBe("from the view");
+			await expect(ui.act("moveNote", { id: "nope", x: 0, y: 0 })).rejects.toThrow('no note "nope"');
+
+			// The AI has not seen your note yet: it reads the board first, or its move would be refused.
+			fx.faux.setResponses([
+				fauxAssistantMessage(call("read", {}), { stopReason: "toolUse" }),
+				fauxAssistantMessage(call("moveNote", { id: "v", x: 300, y: 300 }), { stopReason: "toolUse" }),
+				fauxAssistantMessage("Moved."),
+			]);
+			await service!.send(session.id, "Move it", "followUp", crypto.randomUUID());
+			await until("the AI's move", () => (draws.at(-1)?.board as Board | undefined)?.notes.v?.x === 300);
+		} finally {
+			ui.close();
+			await stop();
+		}
+	});
+
+	test("connect() without a chat says how to open the page", async () => {
+		await expect(connect()).rejects.toThrow("open this page from a chat");
 	});
 });
 

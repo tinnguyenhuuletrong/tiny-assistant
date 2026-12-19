@@ -1,0 +1,101 @@
+/* The canvas. Colors come from /tiny.css, so the view matches the chat beside it, light and dark. */
+html,
+body {
+	height: 100%;
+	margin: 0;
+}
+
+body {
+	background: var(--tiny-bg);
+	color: var(--tiny-fg);
+	font-family: var(--tiny-font);
+}
+
+#board {
+	position: relative;
+	min-width: 100%;
+	min-height: 100%;
+	overflow: auto;
+	background-image: radial-gradient(var(--tiny-border) 1px, transparent 1px);
+	background-size: 24px 24px;
+}
+
+#hint {
+	position: absolute;
+	inset: 40% 0 auto;
+	margin: 0;
+	text-align: center;
+	color: var(--tiny-faint);
+	pointer-events: none;
+}
+
+.note {
+	position: absolute;
+	width: 180px;
+	min-height: 90px;
+	padding: 12px 12px 10px;
+	border-radius: var(--tiny-radius);
+	box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+	color: #1f1e1d;
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+}
+.note.dragging {
+	cursor: grabbing;
+	box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+	z-index: 1;
+}
+.note.yellow {
+	background: #fdf1a8;
+}
+.note.pink {
+	background: #f9c9d4;
+}
+.note.blue {
+	background: #c8e1fb;
+}
+.note.green {
+	background: #cdeec2;
+}
+
+.note .text {
+	min-height: 2em;
+	outline: none;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	cursor: text;
+	user-select: text;
+}
+.note img {
+	display: block;
+	width: 100%;
+	margin-top: 8px;
+	border-radius: calc(var(--tiny-radius) / 2);
+}
+.note .remove {
+	position: absolute;
+	top: 4px;
+	right: 6px;
+	border: 0;
+	background: none;
+	color: inherit;
+	opacity: 0;
+	cursor: pointer;
+	font-size: 16px;
+}
+.note:hover .remove,
+.note:focus-within .remove {
+	opacity: 0.6;
+}
+
+#error {
+	position: fixed;
+	right: 12px;
+	bottom: 12px;
+	margin: 0;
+	padding: 8px 12px;
+	border-radius: var(--tiny-radius);
+	background: var(--tiny-danger);
+	color: #fff;
+}

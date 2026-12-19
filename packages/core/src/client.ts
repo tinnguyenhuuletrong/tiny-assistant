@@ -200,6 +200,7 @@ export class AssistantClient {
 						mcp: message.mcp,
 						models: message.models,
 						engines: message.engines,
+						ui: message.ui,
 					};
 				}
 				break;
