@@ -141,8 +141,8 @@ export function createAgentTask(
 	engines: EngineRegistry,
 	sessionOf: (sessionId: number) => AgentSession | undefined,
 	prepare: PrepareAttachments,
-	/** The MCP servers on in a chat. */
-	mcpServers: (sessionId: number) => Promise<readonly McpConnection[]>,
+	/** What a chat switched: its MCP servers that are on, and its project's instructions file. */
+	switches: (sessionId: number) => Promise<{ mcp: readonly McpConnection[]; projectFiles: boolean }>,
 	/** tiny's own tools for a chat (the custom UI's), given to the engine as MCP tools. */
 	chatTools: (sessionId: number) => readonly ChatTool[] = () => [],
 	midTurn: MidTurn = { turns: new Map(), requeue: async () => {} },
@@ -288,6 +288,7 @@ export function createAgentTask(
 
 		try {
 			const attachments = await prepare(sessionId, task.input.attachments ?? []);
+			const on = await switches(sessionId);
 			for await (const event of engine.run({
 				prompt: withAppContext(task.input.prompt, task.input.apps ?? []),
 				attachments,
@@ -296,7 +297,8 @@ export function createAgentTask(
 				model,
 				thinking: session.thinking,
 				resume,
-				mcp: (await mcpServers(sessionId)).filter((server) => server.modelTools().length > 0),
+				mcp: on.mcp.filter((server) => server.modelTools().length > 0),
+				projectFiles: on.projectFiles,
 				...(state?.chrome !== undefined ? { chrome: state.chrome } : {}),
 				tools: chatTools(sessionId),
 				signal: runtime.signal,
@@ -364,6 +366,12 @@ export function createAgentTask(
 						});
 						break;
 					}
+					case "context":
+						await runtime.commit(async (tx) => {
+							(await tx.doc(AgentDoc, conversationId)).context = event.context;
+							return undefined;
+						}, context);
+						break;
 					case "notice":
 						await runtime.commit(async (tx) => {
 							await tx.appendEntry(conversationId, {

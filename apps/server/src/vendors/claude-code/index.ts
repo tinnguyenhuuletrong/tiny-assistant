@@ -19,12 +19,13 @@ import { dirname } from "node:path";
 import {
 	type EffortLevel,
 	type Options,
+	type Query,
 	query,
 	type SDKMessage,
 	type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { isImage } from "@tiny/core/media";
-import type { McpToolDetails, ThinkingLevel } from "@tiny/core/protocol";
+import type { EngineContext, McpToolDetails, ThinkingLevel } from "@tiny/core/protocol";
 import { INLINE_IMAGE_TYPES, promptWithAttachments } from "../../attachments.ts";
 import type { ClaudeTelemetry } from "../../config.ts";
 import {
@@ -183,6 +184,21 @@ async function* runTurn(
 				announced.add(id);
 				return { type: "steered", id } as const;
 			});
+	/** Claude Code's own `/context` rows, in short: what uses the window. Nothing when it cannot say in time. */
+	async function contextOf(turn: { getContextUsage?: Query["getContextUsage"] }): Promise<EngineContext | undefined> {
+		if (!turn.getContextUsage) return undefined;
+		try {
+			const usage = await Promise.race([turn.getContextUsage({ detail: "summary" }), Bun.sleep(3000)]);
+			if (!usage) return undefined;
+			const rows = usage.categories
+				.filter((row) => row.kind === "used" && row.tokens > 0)
+				.map((row) => ({ label: row.name, tokens: row.tokens }));
+			return { total: usage.totalTokens, window: usage.rawMaxTokens, rows, at: Date.now() };
+		} catch {
+			return undefined;
+		}
+	}
+
 	/** Usage of results that did not end the turn: a message sent mid-turn came too late for them. */
 	let earlier = emptyUsage();
 
@@ -199,7 +215,11 @@ async function* runTurn(
 			env,
 			extraArgs,
 			// Minimal: the project's settings, and only tiny's MCP servers (none of the account's or the plugins').
-			settingSources: options.setup === "full" ? ["user", "project", "local"] : ["project", "local"],
+			// The project's files (CLAUDE.md, .claude/) come with "project" and "local"; a chat can switch them off.
+			settingSources: [
+				...(options.setup === "full" ? (["user"] as const) : []),
+				...(input.projectFiles === false ? [] : (["project", "local"] as const)),
+			],
 			...(options.setup === "minimal" ? { strictMcpConfig: true } : {}),
 			...(input.mcp.length > 0 || input.tools.length > 0
 				? {
@@ -258,6 +278,9 @@ async function* runTurn(
 			yield* steered(message as unknown as Record<string, unknown>);
 			for (const event of translator.push(message)) {
 				if (event.type === "done") {
+					// What fills its context now, while it still listens.
+					const report = await contextOf(turn);
+					if (report) yield { type: "context", context: report };
 					// No more mid-turn messages; any that the CLI has but did not answer yet make it go on.
 					input.steering.close();
 					await Promise.race([steeringDone, Bun.sleep(2000)]);

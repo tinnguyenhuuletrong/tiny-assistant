@@ -85,9 +85,21 @@ curl -fsSL https://<mac-mini>.<tailnet>.ts.net/tui.js -o tiny.js
 bun tiny.js https://<mac-mini>.<tailnet>.ts.net
 ```
 
-In the TUI: type to chat, `/` for commands (`/new`, `/sessions`, `/project`, `/model`, `/run`, `/answer`, `/compact`,
-...), `ctrl+p` switches sessions, `ctrl+o` expands tool output and thinking, `esc` stops a run. When a workflow in any
+In the TUI: type to chat, `/` for commands (`/new`, `/sessions`, `/project`, `/model`, `/run`, `/answer`, `/context`,
+`/compact`, ...), `ctrl+p` switches sessions, `ctrl+o` expands tool output and thinking, `esc` stops a run. When a workflow in any
 session asks you something, the TUI rings, the footer shows `? N questions waiting for you`, and `ctrl+g` jumps there.
+
+## What the model sees
+
+Nothing reaches the model without you seeing it. "Context…" in a chat's menu (or `/context`) lists what fills its
+context, one row per block with its size: tiny's instructions, your `SYSTEM.md`, the environment, the project's
+`AGENTS.md` or `CLAUDE.md`, the tools by where they come from, the summary of earlier messages, and the messages.
+For a Claude Code chat it shows the rows Claude Code itself reports after each turn. The same view switches, for this
+chat only, each MCP server and the project's file on or off.
+
+When the context gets full, Tiny chats compact on their own: older messages become a summary, shown in the chat where
+it happened. `/compact` does it now, `/reset` starts over with a short handoff. Claude Code compacts its own, and tiny
+shows when it did.
 
 ## Next
 

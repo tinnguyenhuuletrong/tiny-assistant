@@ -754,7 +754,7 @@ async function command(line: string): Promise<void> {
 	switch (name) {
 		case "help":
 			notify(
-				"/new /sessions /project [path] /engine /model /mcp /chrome /attach /detach /thinking <lvl> /run <wf> [json] /answer /rename /archive /pin /compact /reset /continue /steer /earlier /quit",
+				"/new /sessions /project [path] /engine /model /mcp /chrome /context /attach /detach /thinking <lvl> /run <wf> [json] /answer /rename /archive /pin /compact /reset /continue /steer /earlier /quit",
 			);
 			return;
 		case "new":
@@ -976,6 +976,41 @@ async function command(line: string): Promise<void> {
 			if (!openInBrowser(url)) notify(`Open it in a browser: ${url}`, "info", 15_000);
 			return;
 		}
+		case "context": {
+			const id = needSession();
+			const [what, value] = arg.split(/\s+/);
+			if (what === "project" && (value === "on" || value === "off")) {
+				await client.updateSession(id, { projectFiles: value === "on" });
+				notify(`Project files are ${value} in this chat, from its next turn`);
+				return;
+			}
+			const report = await client.context(id);
+			const size = (tokens: number) => (tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : String(tokens));
+			const head = `${size(report.total)} tokens${report.window ? ` of ${size(report.window)} (${Math.round((report.total / report.window) * 100)}%)` : ""}`;
+			const rows = report.rows.map(
+				(row) => `  ${row.label}: ${size(row.tokens)}${row.detail ? ` (${row.detail})` : ""}`,
+			);
+			const switches = report.switches.map(
+				(item) =>
+					`  [${item.on ? "x" : " "}] ${item.kind === "mcp" ? `MCP ${item.name}` : `project files (${item.name})`}${item.tokens !== undefined ? ` ~${size(item.tokens)}` : ""}`,
+			);
+			const note =
+				report.source === "estimate"
+					? "counted by tiny"
+					: report.source === "engine"
+						? "as the engine reported after its last turn"
+						: "not reported yet";
+			notify(
+				[
+					`Context: ${head}, ${note}`,
+					...rows,
+					...(switches.length ? ["Switches (/mcp on|off, /context project on|off):", ...switches] : []),
+				].join("\n"),
+				"info",
+				60_000,
+			);
+			return;
+		}
 		case "compact":
 			await client.compact(needSession(), arg || undefined);
 			notify("Compacting…");
@@ -1078,6 +1113,11 @@ const commands: SlashCommand[] = [
 	{ name: "pin", description: "Pin / unpin this session" },
 	{ name: "archive", description: "Archive this session" },
 	{ name: "open", description: "Open this chat's custom UI in the browser" },
+	{
+		name: "context",
+		description: "What the model sees, block by block; project on|off switches the project's file",
+		argumentHint: "[project on|off]",
+	},
 	{ name: "compact", description: "Summarize older context", argumentHint: "[instructions]" },
 	{ name: "reset", description: "Start a fresh context in this session" },
 	{ name: "continue", description: "Resume after a failed or stopped run" },

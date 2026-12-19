@@ -10,7 +10,7 @@
  *
  * To add one: implement `Engine` in a module next to this one and list it in `./index.ts`.
  */
-import type { ModelInfo, ThinkingLevel } from "@tiny/core/protocol";
+import type { EngineContext, ModelInfo, ThinkingLevel } from "@tiny/core/protocol";
 import type { PreparedAttachment } from "../attachments.ts";
 import type { McpConnection } from "../mcp/connection.ts";
 
@@ -74,6 +74,8 @@ export type TurnInput = {
 	mcp: readonly McpConnection[];
 	/** Claude in Chrome, as the chat set it; absent: the engine's setting. */
 	chrome?: boolean;
+	/** False: the chat switched the project's instructions files (CLAUDE.md, AGENTS.md) off. */
+	projectFiles?: boolean;
 	/** tiny's own tools for this chat (the custom UI's `ui_*`): give them to the model as MCP tools of a server "tiny". */
 	tools: readonly ChatTool[];
 	/** Aborted when the user stops the turn or the daemon shuts down. The engine must stop its process. */
@@ -151,6 +153,8 @@ export type TurnEvent =
 	| { type: "retry"; at: number; error: string }
 	/** A message sent mid-turn (`steering`) is now part of the turn: it goes into the transcript here. */
 	| { type: "steered"; id: string }
+	/** What fills the engine's context now, as the engine reports it. */
+	| { type: "context"; context: EngineContext }
 	/** Worth showing, but not a message: loaded MCP servers, a compaction, a warning. */
 	| { type: "notice"; level: "info" | "warn" | "error"; text: string }
 	/**

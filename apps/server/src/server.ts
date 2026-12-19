@@ -169,6 +169,9 @@ export function startServer(service: AssistantService): Server<SocketData> {
 				return json(undefined);
 			},
 		},
+		"/api/sessions/:id/context": {
+			GET: async (_request, _url, [id]) => json(await service.contextReport(intParam(id, "id"))),
+		},
 		"/api/sessions/:id/messages": {
 			POST: async (request, _url, [id]) => {
 				const input = await body<{

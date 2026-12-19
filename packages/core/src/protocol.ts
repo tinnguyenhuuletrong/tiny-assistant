@@ -404,7 +404,31 @@ export type AgentLiveData = {
 	requests: string[];
 	/** Claude in Chrome in this Claude Code chat; absent: the `claude.chrome` setting. */
 	chrome?: boolean;
+	/** What fills the engine's context, as it reported after its last turn (Claude Code). */
+	context?: EngineContext;
 };
+
+/** An engine's own report of its context: the rows of Claude Code's `/context`. */
+export type EngineContext = { total: number; window: number; rows: { label: string; tokens: number }[]; at: number };
+
+/** What a chat's model sees, row by row (`GET /api/sessions/:id/context`). */
+export type ContextReport = {
+	/**
+	 * `estimate`: tiny counted the next request (about four characters a token); `engine`: the engine reported it after
+	 * its last turn; `none`: the engine reports nothing, or has not run yet.
+	 */
+	source: "estimate" | "engine" | "none";
+	rows: { label: string; tokens: number; detail?: string }[];
+	total: number;
+	/** The model's context window, when known. */
+	window?: number;
+	/** What the chat can switch: its MCP servers and its project's instructions file, each with its size when known. */
+	switches: ContextSwitch[];
+};
+
+export type ContextSwitch =
+	| { kind: "mcp"; name: string; on: boolean; tokens?: number }
+	| { kind: "projectFiles"; name: string; on: boolean; tokens?: number };
 
 /** A change to a session (`PATCH /api/sessions/:id`). */
 export type SessionChange = {
@@ -418,6 +442,8 @@ export type SessionChange = {
 	connectors?: Record<string, boolean>;
 	/** Claude in Chrome, for a Claude Code chat, from its next turn. */
 	chrome?: boolean;
+	/** The project's instructions file (AGENTS.md, CLAUDE.md) in this chat's context, from its next turn. */
+	projectFiles?: boolean;
 };
 
 export type WorkflowStartedData = { runId: number; name: string; input: JsonLike };

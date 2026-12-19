@@ -9,6 +9,7 @@ import type {
 	AppContext,
 	AttachmentInfo,
 	ClientMessage,
+	ContextReport,
 	ConversationViewValue,
 	DirListing,
 	EngineInfo,
@@ -388,6 +389,11 @@ export class AssistantClient {
 
 	updateSession(id: number, change: SessionChange): Promise<SessionInfo> {
 		return this.#request("PATCH", `/api/sessions/${id}`, change);
+	}
+
+	/** What the chat's model sees, row by row, and what the chat can switch. */
+	context(id: number): Promise<ContextReport> {
+		return this.#request("GET", `/api/sessions/${id}/context`);
 	}
 
 	deleteSession(id: number): Promise<void> {

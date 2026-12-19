@@ -13,6 +13,7 @@ import {
 	ArchiveRestore,
 	CircleAlert,
 	Ellipsis,
+	Gauge,
 	Layers,
 	MessageCircleQuestion,
 	PanelLeft,
@@ -26,6 +27,7 @@ import { cn, formatCost, formatTokens } from "../../lib/format.ts";
 import { useConnection, useServerState, useSessionView } from "../../lib/store.ts";
 import { attempt, toast } from "../../lib/toast.ts";
 import { useUi } from "../../lib/ui.ts";
+import { ContextDialog } from "../dialogs/ContextDialog.tsx";
 import { Button, IconButton } from "../ui/Button.tsx";
 import { Menu, useMenuAnchor } from "../ui/Menu.tsx";
 import { Spinner } from "../ui/Spinner.tsx";
@@ -36,6 +38,7 @@ import { QuestionBox } from "./WorkflowRunCard.tsx";
 
 export const CHAT_COMMANDS: SlashCommand[] = [
 	{ name: "new", description: "Start a new chat" },
+	{ name: "context", description: "What the model sees, block by block; switch MCP servers and project files" },
 	{ name: "compact", description: "Summarize the conversation to free up context", argHint: "[instructions]" },
 	{ name: "reset", description: "Clear the context, keeping a short handoff" },
 	{ name: "run", description: "Run a workflow", argHint: "<workflow>" },
@@ -59,6 +62,7 @@ export function ChatView({ sessionId }: { sessionId: number }) {
 	const [stick, setStick] = useState(0);
 	const [failed, setFailed] = useState<string | null>(null);
 	const menu = useMenuAnchor();
+	const [showContext, setShowContext] = useState(false);
 
 	useEffect(() => {
 		client.follow(sessionId);
@@ -111,6 +115,9 @@ export function ChatView({ sessionId }: { sessionId: number }) {
 			switch (name) {
 				case "new":
 					ui.newChat(session?.projectId ?? null);
+					break;
+				case "context":
+					setShowContext(true);
 					break;
 				case "compact":
 					toast("Compacting context…", "info");
@@ -239,6 +246,11 @@ export function ChatView({ sessionId }: { sessionId: number }) {
 									onSelect: () => onCommand("run", ""),
 								},
 								{
+									label: "Context…",
+									icon: <Gauge className="size-4" />,
+									onSelect: () => setShowContext(true),
+								},
+								{
 									label: "Compact context",
 									icon: <Layers className="size-4" />,
 									onSelect: () => onCommand("compact", ""),
@@ -351,6 +363,7 @@ export function ChatView({ sessionId }: { sessionId: number }) {
 					}
 				/>
 			</div>
+			{showContext && <ContextDialog sessionId={sessionId} busy={busy} onClose={() => setShowContext(false)} />}
 		</div>
 	);
 }
