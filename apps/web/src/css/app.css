@@ -88,14 +88,65 @@
 	.layout.rail-mode .layout-sidebar {
 		width: auto;
 	}
-	.layout.with-view .layout-main {
-		width: 28rem;
-		flex: none;
+	/* Beside a custom UI the chat has its own width (dragged with the separator); both keep 20rem at least. */
+	.layout.with-view:not(.view-hidden) .layout-main {
+		min-width: 20rem;
+		flex: 0 1 var(--chat-width, 28rem);
 	}
-	.layout.with-view .layout-view {
+	.layout.with-view:not(.view-hidden) .layout-view {
 		display: flex;
+		min-width: 20rem;
 		border-left: 1px solid color-mix(in srgb, var(--tiny-border) 70%, transparent);
 	}
+	.layout.with-view:not(.view-hidden) .layout-resizer {
+		display: block;
+	}
+	.layout.with-view .view-toggle {
+		display: inline-flex;
+	}
+	.layout.with-view.view-hidden .view-toggle {
+		color: var(--tiny-faint);
+	}
+}
+
+/* The line between the chat and the side panel: a wider grip than it looks. */
+.layout-resizer {
+	position: relative;
+	z-index: 5;
+	display: none;
+	width: 9px;
+	flex: none;
+	margin: 0 -5px 0 -4px;
+	cursor: col-resize;
+	touch-action: none;
+}
+.layout-resizer::after {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 3px;
+	width: 3px;
+	content: "";
+	transition: background-color 0.15s;
+}
+.layout-resizer:hover::after,
+.layout-resizer:focus-visible::after,
+.layout.resizing .layout-resizer::after {
+	background: var(--tiny-accent);
+}
+.layout-resizer:focus-visible {
+	outline: none;
+}
+/* While dragging, the panel's page must not take the pointer, nor text get selected. */
+.layout.resizing {
+	cursor: col-resize;
+	user-select: none;
+}
+.layout.resizing iframe {
+	pointer-events: none;
+}
+.view-toggle {
+	display: none;
 }
 
 .rail {

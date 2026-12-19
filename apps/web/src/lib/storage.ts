@@ -23,5 +23,8 @@ export const KEYS = {
 	sidebarCollapsed: "tiny.sidebarCollapsed",
 	collapsedGroups: "tiny.collapsedGroups",
 	lastProject: "tiny.lastProject",
+	/** The custom UI's panel: hidden, and the chat's width beside it (px). */
+	viewHidden: "tiny.viewHidden",
+	chatWidth: "tiny.chatWidth",
 	draft: (scope: string) => `tiny.draft.${scope}`,
 } as const;

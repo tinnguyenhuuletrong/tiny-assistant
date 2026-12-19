@@ -21,6 +21,8 @@ export type UiActions = {
 	openContext: (sessionId: number) => DialogHandle;
 	/** Go to the new chat screen, optionally preselecting a project (`null` = no project). */
 	newChat: (projectId?: string | null) => void;
+	/** Hide or show the custom UI's panel beside the chat (desktop). */
+	toggleView: () => void;
 };
 
 const unset = () => {
@@ -36,4 +38,5 @@ export const ui: UiActions = {
 	openAccounts: unset,
 	openContext: unset,
 	newChat: unset,
+	toggleView: unset,
 };

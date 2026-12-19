@@ -21,6 +21,7 @@ import {
 	Layers,
 	MessageCircleQuestion,
 	PanelLeft,
+	PanelRight,
 	RotateCcw,
 	SquarePen,
 	Workflow,
@@ -161,6 +162,8 @@ export function chatView(sessionId: number): View {
 			headerStatus,
 			iconButton("New chat", SquarePen, () => ui.newChat(current.projectId), { size: 5, class: "chat-mobile-only" }),
 			moreButton,
+			// Shown only beside a custom UI on desktop; the app keeps its label in step with the panel.
+			iconButton("Hide side panel (⌘.)", PanelRight, () => ui.toggleView(), { size: 5, class: "view-toggle" }),
 		),
 	);
 	const body = h("div", { class: "chat-body" });

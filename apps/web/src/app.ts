@@ -143,11 +143,60 @@ function shell(root: HTMLElement): void {
 	const viewTabs = h("div");
 	const viewFrame = h("div", { class: "layout-view-frame" });
 	const viewPane = h("section", { class: "layout-view" }, viewTabs, viewFrame);
+	const resizer = h("div", {
+		class: "layout-resizer",
+		role: "separator",
+		"aria-orientation": "vertical",
+		"aria-label": "Resize the chat and the side panel",
+		title: "Drag to resize; double-click to reset",
+		tabindex: 0,
+	});
 	const drawer = h("div", { class: "drawer" });
-	layout.append(side, main, viewPane, drawer);
+	layout.append(side, main, resizer, viewPane, drawer);
 	root.append(layout);
 	drawer.inert = true;
 	drawer.setAttribute("aria-hidden", "true");
+
+	// The custom UI's panel on desktop: hidden or not, and the chat's width beside it (dragged, remembered).
+	let viewHidden = load(KEYS.viewHidden, false);
+	const MIN_PANE = 320;
+	const setChatWidth = (width: number | null) => {
+		if (width === null) layout.style.removeProperty("--chat-width");
+		else {
+			const room = layout.getBoundingClientRect().right - main.getBoundingClientRect().left;
+			width = Math.round(Math.min(Math.max(width, MIN_PANE), Math.max(room - MIN_PANE, MIN_PANE)));
+			layout.style.setProperty("--chat-width", `${width}px`);
+		}
+		save(KEYS.chatWidth, width);
+		resizer.setAttribute("aria-valuenow", String(Math.round(main.getBoundingClientRect().width)));
+	};
+	const savedWidth = load<number | null>(KEYS.chatWidth, null);
+	if (savedWidth !== null) layout.style.setProperty("--chat-width", `${savedWidth}px`);
+	resizer.addEventListener("pointerdown", (event) => {
+		event.preventDefault();
+		resizer.setPointerCapture(event.pointerId);
+		layout.classList.add("resizing");
+		const move = (moved: PointerEvent) => setChatWidth(moved.clientX - main.getBoundingClientRect().left);
+		const end = () => {
+			layout.classList.remove("resizing");
+			resizer.removeEventListener("pointermove", move);
+		};
+		resizer.addEventListener("pointermove", move);
+		resizer.addEventListener("pointerup", end, { once: true });
+		resizer.addEventListener("pointercancel", end, { once: true });
+	});
+	resizer.addEventListener("dblclick", () => setChatWidth(null));
+	resizer.addEventListener("keydown", (event) => {
+		const step = event.key === "ArrowLeft" ? -32 : event.key === "ArrowRight" ? 32 : 0;
+		if (!step) return;
+		event.preventDefault();
+		setChatWidth(main.getBoundingClientRect().width + step);
+	});
+	const setViewHidden = (value: boolean) => {
+		viewHidden = value;
+		save(KEYS.viewHidden, value);
+		drawLayout();
+	};
 
 	const setCollapsed = (value: boolean) => {
 		collapsed = value;
@@ -182,6 +231,7 @@ function shell(root: HTMLElement): void {
 		openMcp: () => void openDialog("mcp", openMcpDialog),
 		openAccounts: () => void openDialog("accounts", openAccountsDialog),
 		openContext: (sessionId) => openDialog("context", () => openContextDialog(sessionId)),
+		toggleView: () => setViewHidden(!viewHidden),
 		newChat: (projectId) => {
 			newChatProject = projectId;
 			setDrawer(false);
@@ -254,6 +304,13 @@ function shell(root: HTMLElement): void {
 		const viewName = custom ? custom.folder.charAt(0).toUpperCase() + custom.folder.slice(1) : "";
 		const isDesktop = desktop.matches();
 		layout.classList.toggle("with-view", Boolean(custom));
+		layout.classList.toggle("view-hidden", viewHidden);
+		for (const button of layout.querySelectorAll<HTMLElement>(".view-toggle")) {
+			const label = `${viewHidden ? "Show" : "Hide"} ${viewName || "side panel"} (⌘.)`;
+			button.title = label;
+			button.setAttribute("aria-label", label);
+			button.setAttribute("aria-pressed", String(!viewHidden));
+		}
 		layout.classList.toggle("show-view", Boolean(custom) && !isDesktop && mobileTab === "view");
 		const tabs = () =>
 			custom && !isDesktop
@@ -318,6 +375,9 @@ function shell(root: HTMLElement): void {
 		} else if (mod && event.shiftKey && event.key.toLowerCase() === "o") {
 			event.preventDefault();
 			ui.newChat();
+		} else if (mod && event.key === "." && layout.classList.contains("with-view") && desktop.matches()) {
+			event.preventDefault();
+			ui.toggleView();
 		} else if (mod && event.key === "\\") {
 			event.preventDefault();
 			setCollapsed(!collapsed);
