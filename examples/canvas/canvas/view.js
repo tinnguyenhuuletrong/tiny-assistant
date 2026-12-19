@@ -38,6 +38,8 @@ function draw(notes) {
 			const next = image ?? element.appendChild(document.createElement("img"));
 			next.src = note.image;
 			next.alt = "";
+			// Drag the note, not the picture.
+			next.draggable = false;
 		} else if (!note.image) image?.remove();
 	}
 	for (const element of board.querySelectorAll(".note")) if (!seen.has(element.dataset.id)) element.remove();
@@ -46,9 +48,15 @@ function draw(notes) {
 function create(id) {
 	const element = document.createElement("div");
 	element.dataset.id = id;
-	element.innerHTML = `<button class="remove" type="button" aria-label="Remove note">×</button><div class="text" contenteditable="plaintext-only" spellcheck="false"></div>`;
+	element.innerHTML = `<button class="remove" type="button" aria-label="Remove note">×</button><div class="text" spellcheck="false"></div>`;
 	const text = element.querySelector(".text");
+	// Press anywhere to drag; double-click the text to edit it.
+	element.addEventListener("dblclick", (event) => {
+		event.stopPropagation();
+		edit(text);
+	});
 	text.addEventListener("blur", () => {
+		text.contentEditable = "false";
 		const value = text.textContent ?? "";
 		if (value !== ui.docs().board?.notes[id]?.text) act("editNote", { id, text: value });
 	});
@@ -62,7 +70,7 @@ function create(id) {
 }
 
 function startDrag(event, id, element) {
-	if (event.target.closest(".text, .remove") || event.button !== 0) return;
+	if (event.target.closest(".remove") || event.target.isContentEditable || event.button !== 0) return;
 	const start = { x: event.clientX, y: event.clientY, left: element.offsetLeft, top: element.offsetTop };
 	dragging = { id };
 	element.classList.add("dragging");
@@ -89,8 +97,17 @@ board.addEventListener("dblclick", async (event) => {
 	const id = `n${Date.now().toString(36)}`;
 	await act("addNote", { id, text: "", x: Math.max(0, event.offsetX - 90), y: Math.max(0, event.offsetY - 20) });
 	// Start typing in the new note once it is drawn.
-	requestAnimationFrame(() => board.querySelector(`[data-id="${id}"] .text`)?.focus());
+	requestAnimationFrame(() => {
+		const text = board.querySelector(`[data-id="${id}"] .text`);
+		if (text) edit(text);
+	});
 });
+
+function edit(text) {
+	text.contentEditable = "plaintext-only";
+	text.focus();
+	getSelection()?.selectAllChildren(text);
+}
 
 async function act(name, args) {
 	try {

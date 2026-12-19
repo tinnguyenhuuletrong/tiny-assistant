@@ -64,6 +64,8 @@ body {
 	outline: none;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+.note .text[contenteditable="plaintext-only"] {
 	cursor: text;
 	user-select: text;
 }

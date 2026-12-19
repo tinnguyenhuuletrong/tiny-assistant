@@ -75,12 +75,7 @@ export class AgyTranslator {
 			case "tool_call": {
 				const id = update.toolCallId;
 				if (!id || this.#open.has(id) || this.#sent.has(id)) return this.#result(update);
-				const call: ToolCallBlock = {
-					type: "toolCall",
-					id,
-					name: update.name ?? update.title ?? update.kind ?? "tool",
-					arguments: asObject(update.rawInput ?? update.args),
-				};
+				const call = toolCall(id, update);
 				this.#current().content.push(call);
 				this.#open.set(id, call);
 				return [...this.#result(update)];
@@ -166,6 +161,18 @@ export class AgyTranslator {
 		};
 		return this.#message;
 	}
+}
+
+/**
+ * A step as a tool call. agy reports calls of MCP tools as its own `call_mcp_tool` step: show the MCP tool itself
+ * (`ui_addImage` with its arguments), as the other engines do.
+ */
+function toolCall(id: string, update: AcpUpdate): ToolCallBlock {
+	const args = asObject(update.rawInput ?? update.args);
+	if (update.name === "call_mcp_tool" && typeof args.ToolName === "string") {
+		return { type: "toolCall", id, name: args.ToolName, arguments: asObject(args.Arguments) };
+	}
+	return { type: "toolCall", id, name: update.name ?? update.title ?? update.kind ?? "tool", arguments: args };
 }
 
 function textOf(content: unknown): string {

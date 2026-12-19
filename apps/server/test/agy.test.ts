@@ -40,6 +40,25 @@ describe("agy's stream", () => {
 		expect(done?.type === "done" && done.usage).toMatchObject({ input: 13796, output: 93, cacheRead: 9263 });
 	});
 
+	test("agy's call_mcp_tool step shows as the MCP tool it calls", () => {
+		const translator = new AgyTranslator("m");
+		const rawInput = { ServerName: "tiny-2", ToolName: "ui_addNote", Arguments: { id: "a" } };
+		translator.push({
+			sessionUpdate: "tool_call",
+			toolCallId: "t",
+			name: "call_mcp_tool",
+			status: "in_progress",
+			rawInput,
+		});
+		const [message] = translator.push({ sessionUpdate: "tool_call_update", toolCallId: "t", status: "completed" });
+		expect(message?.type === "assistant" && message.message.content[0]).toEqual({
+			type: "toolCall",
+			id: "t",
+			name: "ui_addNote",
+			arguments: { id: "a" },
+		});
+	});
+
 	test("thinking, a failed step, and a stopped turn", () => {
 		const translator = new AgyTranslator("m");
 		const events = [
