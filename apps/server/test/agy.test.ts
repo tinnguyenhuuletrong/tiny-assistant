@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as BACKGROUND } from "@earendil-works/chord/context";
-import { AGENT_ENTRY_KINDS } from "@tiny/core";
+import { AGENT_ENTRY_KINDS, type McpToolDetails } from "@tiny/core";
 import { AgentDoc } from "../src/agent.ts";
 import type { AssistantService } from "../src/service.ts";
 import { createAgyEngine, groupModels, variantFor } from "../src/vendors/agy/index.ts";
 import { type AcpPromptResult, type AcpUpdate, AgyTranslator } from "../src/vendors/agy/translate.ts";
 import type { TurnEvent } from "../src/vendors/types.ts";
+import { startFakeMcp } from "./fake-mcp.ts";
 import { type Fixture, fixture, until } from "./helpers.ts";
 
 const RECORDED = readFileSync(join(import.meta.dir, "../src/vendors/agy/fixtures/echo-turn.jsonl"), "utf8")
@@ -359,5 +360,28 @@ export default defineUI({
 			"Expected a file of the assistant",
 		);
 		await service!.act(agyChat.id, "addImage", { id: "again", image: images.pic });
+	});
+
+	test("an MCP app shows for agy's call as for the other engines: the call is named mcp__<server>__<tool>, its result holds the view", async () => {
+		const mcp = startFakeMcp();
+		try {
+			fx.config.mcpServers = { fake: { kind: "http", url: mcp.url } };
+			await open();
+			await until("the MCP server", () => service!.mcp.get("fake")?.info().state === "ready");
+			const call = [{ server: "fake", tool: "echo", args: { text: "pear" } }];
+			const session = await service!.createSession({ engine: "agy", text: `call ${JSON.stringify(call)}` });
+			await finished(session.id);
+			const { items } = await service!.entries(session.id, undefined, 50);
+			const data = items.map((entry) => (entry as { model?: Record<string, unknown>[] }).model?.[0]);
+			const step = data.flatMap((message) => (message?.content as { type: string; name?: string }[] | undefined) ?? []);
+			expect(step.find((block) => block.type === "toolCall")?.name).toBe("mcp__fake__echo");
+			const result = data.find((message) => message?.role === "toolResult");
+			const details = result?.details as McpToolDetails | undefined;
+			expect(details?.mcp).toEqual({ server: "fake", tool: "echo", view: expect.any(String) });
+			// The model hears that the user sees it, as with the other engines.
+			expect(JSON.stringify(result?.content)).toContain("The web app shows this result");
+		} finally {
+			await mcp.stop();
+		}
 	});
 });

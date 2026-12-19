@@ -6,9 +6,10 @@
  *
  * Tested with agy 1.6.1. Notes on what we saw: `NOTES.md`.
  */
+
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { AccountInfo, ModelInfo, ThinkingLevel } from "@tiny/core/protocol";
+import type { AccountInfo, McpToolDetails, ModelInfo, ThinkingLevel } from "@tiny/core/protocol";
 import { INLINE_IMAGE_TYPES, promptWithAttachments } from "../../attachments.ts";
 import { withoutSecrets } from "../../mcp/env.ts";
 import { type Engine, runStatus, type TurnEvent, type TurnInput } from "../types.ts";
@@ -195,11 +196,15 @@ async function* runTurn(
 		queue.push(...events);
 		wake?.();
 	};
-	const translator = new AgyTranslator(input.model ?? "agy");
+	// What tiny's MCP endpoint recorded for each call (an app's view), until its result comes: oldest first.
+	const recorded = new Map<string, McpToolDetails[]>();
+	const translator = new AgyTranslator(input.model ?? "agy", (key) => recorded.get(key)?.shift());
 	/** Updates before our session is ready replay agy's history (`session/load`): not this turn. */
 	let live = false;
 
-	const mcp = startAgyMcp(input.sessionId, input.tools, input.mcp);
+	const mcp = startAgyMcp(input.sessionId, input.tools, input.mcp, (key, details) => {
+		recorded.set(key, [...(recorded.get(key) ?? []), details]);
+	});
 	const acp = new AcpClient({
 		command,
 		args: ["acp"],

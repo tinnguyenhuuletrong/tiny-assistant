@@ -56,9 +56,10 @@ async function prompt(id: number, sessionId: string, text: string) {
 			update(sessionId, {
 				sessionUpdate: "tool_call",
 				toolCallId,
-				name: call.tool,
+				// As agy does: an MCP call is its own step, naming the server and the tool.
+				name: "call_mcp_tool",
 				status: "in_progress",
-				rawInput: call.args,
+				rawInput: { ServerName: call.server, ToolName: call.tool, Arguments: call.args },
 			});
 			const reply = server ? await callTool(server, call.tool, call.args) : `no server ${call.server}`;
 			update(sessionId, {

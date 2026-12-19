@@ -3,6 +3,9 @@
  * a tool call adds a block to it; the call's result ends the message (`toolUse`) and follows it; the prompt's answer
  * ends the turn. Recorded streams in `fixtures/` replay through this in tests.
  */
+
+import type { McpToolDetails } from "@tiny/core/protocol";
+import { mcpToolName } from "../../mcp/naming.ts";
 import {
 	type AssistantMessageData,
 	emptyUsage,
@@ -13,6 +16,7 @@ import {
 	type TurnEvent,
 	type UsageData,
 } from "../types.ts";
+import { isChatServer, mcpCallKey } from "./mcp.ts";
 
 /** What tiny reads of an ACP `session/update`. */
 export type AcpUpdate = {
@@ -52,11 +56,17 @@ export class AgyTranslator {
 	readonly #open = new Map<string, ToolCallBlock>();
 	/** Tool calls whose message was already sent, waiting for their result. */
 	readonly #sent = new Map<string, ToolCallBlock>();
+	/** Calls of tiny.yaml's MCP servers, by step ID: their key, to find what their result shows. */
+	readonly #mcpCalls = new Map<string, string>();
 
 	/** Usage of prompts that a later one replaced (a message sent mid-turn), added to the turn's. */
 	#earlier: UsageData = emptyUsage();
 
-	constructor(readonly model: string) {}
+	/** `details`: what tiny's MCP endpoint recorded for a call (its app's view), taken once. */
+	constructor(
+		readonly model: string,
+		readonly details: (key: string) => McpToolDetails | undefined = () => undefined,
+	) {}
 
 	/** A message sent mid-turn goes in now: end the message being written, so the user's comes after it. */
 	cut(): TurnEvent[] {
@@ -99,6 +109,8 @@ export class AgyTranslator {
 				const id = update.toolCallId;
 				if (!id || this.#open.has(id) || this.#sent.has(id)) return this.#result(update);
 				const call = toolCall(id, update);
+				const key = mcpKey(update);
+				if (key) this.#mcpCalls.set(id, key);
 				this.#current().content.push(call);
 				this.#open.set(id, call);
 				return [...this.#result(update)];
@@ -150,6 +162,9 @@ export class AgyTranslator {
 		}
 		if (!call) return events;
 		this.#sent.delete(id);
+		const key = this.#mcpCalls.get(id);
+		this.#mcpCalls.delete(id);
+		const details = key ? this.details(key) : undefined;
 		const result: ToolResultMessageData = {
 			role: "toolResult",
 			toolCallId: id,
@@ -157,6 +172,7 @@ export class AgyTranslator {
 			content: resultContent(update),
 			isError: update.status === "failed",
 			timestamp: Date.now(),
+			...(details ? { details } : {}),
 		};
 		events.push({ type: "toolResult", message: result });
 		return events;
@@ -193,15 +209,26 @@ export class AgyTranslator {
 }
 
 /**
- * A step as a tool call. agy reports calls of MCP tools as its own `call_mcp_tool` step: show the MCP tool itself
- * (`ui_addImage` with its arguments), as the other engines do.
+ * A step as a tool call. agy reports calls of MCP tools as its own `call_mcp_tool` step: show the MCP tool itself,
+ * named as the other engines name it: `mcp__<server>__<tool>`, and the chat's own tools (the custom UI's) by their
+ * name (`ui_addImage`).
  */
 function toolCall(id: string, update: AcpUpdate): ToolCallBlock {
 	const args = asObject(update.rawInput ?? update.args);
 	if (update.name === "call_mcp_tool" && typeof args.ToolName === "string") {
-		return { type: "toolCall", id, name: args.ToolName, arguments: asObject(args.Arguments) };
+		const server = typeof args.ServerName === "string" ? args.ServerName : "";
+		const name = !server || isChatServer(server) ? args.ToolName : mcpToolName(server, args.ToolName);
+		return { type: "toolCall", id, name, arguments: asObject(args.Arguments) };
 	}
 	return { type: "toolCall", id, name: update.name ?? update.title ?? update.kind ?? "tool", arguments: args };
+}
+
+/** The key of a call of one of tiny.yaml's MCP servers (see `mcpCallKey`). */
+function mcpKey(update: AcpUpdate): string | undefined {
+	const args = asObject(update.rawInput ?? update.args);
+	const server = args.ServerName;
+	if (update.name !== "call_mcp_tool" || typeof server !== "string" || isChatServer(server)) return undefined;
+	return typeof args.ToolName === "string" ? mcpCallKey(server, args.ToolName, asObject(args.Arguments)) : undefined;
 }
 
 function textOf(content: unknown): string {
