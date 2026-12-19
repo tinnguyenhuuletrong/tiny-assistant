@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadConfig, parseConfig } from "../src/config.ts";
 
-const example = readFileSync(resolve(import.meta.dir, "../../../assistant/tiny.example.yaml"), "utf8");
+const example = readFileSync(resolve(import.meta.dir, "../../../examples/basic/tiny.example.yaml"), "utf8");
 
 describe("settings", () => {
 	test("tiny.example.yaml is the defaults", () => {

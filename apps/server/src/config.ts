@@ -42,6 +42,8 @@ export type Config = {
 	assistantDir: string;
 	/** Built web app to serve; absent: API only. */
 	webDir: string | undefined;
+	/** The custom UI beside the chat: a subfolder of the assistant folder (`ui`); absent: the standard chat only. */
+	ui: string | undefined;
 	/** Model providers to enable (pi-ai provider ids); default `claude-code`. */
 	providers: string[];
 	/** `provider/modelId` for new sessions; absent: the first available model. */
@@ -105,6 +107,7 @@ const repoRoot = resolve(import.meta.dir, "../../..");
 
 const ConfigFile = obj({
 	dataDir: opt(str({ minLength: 1 })),
+	ui: opt(str({ minLength: 1 })),
 	server: opt(
 		obj({
 			host: opt(str({ minLength: 1 })),
@@ -245,6 +248,22 @@ function mcpServers(entries: Record<string, unknown>, folder: string, problems: 
 	return servers;
 }
 
+/**
+ * `ui`: one plain folder name inside the assistant folder (its files are served to the browser, so nothing outside it,
+ * and not `tools` or `workflows`, whose code is the daemon's).
+ */
+function uiFolder(value: string, folder: string, problems: string[]): string | undefined {
+	if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(value) || ["tools", "workflows", "node_modules"].includes(value)) {
+		problems.push(`ui: expected the name of a folder in the assistant folder (like canvas), not "${value}"`);
+		return undefined;
+	}
+	if (!existsSync(join(folder, value, "state.ts"))) {
+		problems.push(`ui: ${join(folder, value)} needs a state.ts that exports defineUI(...)`);
+		return undefined;
+	}
+	return value;
+}
+
 /** `~` and `~/...` in the home folder; anything else relative to `baseDir`. */
 function resolvePath(value: string, baseDir: string): string {
 	return value === "~" || value.startsWith("~/") ? join(homedir(), value.slice(1)) : resolve(baseDir, value);
@@ -296,6 +315,7 @@ export function parseConfig(
 	if (env.TINY_MASTER_KEY && !masterKey) {
 		problems.push("TINY_MASTER_KEY in .env: expected 32 random bytes in base64, as `openssl rand -base64 32` prints");
 	}
+	const ui = file.ui === undefined ? undefined : uiFolder(file.ui, folder, problems);
 	if (problems.length > 0) throw new ConfigError(source, problems);
 
 	const path = (value: string) => resolvePath(value, folder);
@@ -310,6 +330,7 @@ export function parseConfig(
 		dataDir: path(file.dataDir ?? "~/.tiny-assistant"),
 		assistantDir: folder,
 		webDir: file.server?.webDir ? path(file.server.webDir) : join(repoRoot, "apps/web/dist"),
+		ui,
 		providers: file.models?.providers ?? ["claude-code"],
 		defaultModel: file.models?.default || undefined,
 		maxUploadBytes: Math.round((file.uploads?.maxMb ?? 30) * 1024 * 1024),
@@ -353,7 +374,10 @@ export function assistantFolder(env: Env = process.env): string {
  */
 export function loadConfig(env: Env = process.env): Config {
 	const folder = assistantFolder(env);
-	if (!existsSync(folder)) throw new ConfigError(folder, ["the assistant folder does not exist"]);
+	if (!existsSync(folder))
+		throw new ConfigError(folder, [
+			"the assistant folder does not exist; copy an example to start: cp -R examples/basic assistant",
+		]);
 	const secrets = join(folder, ".env");
 	const fromFile = existsSync(secrets) ? parseEnv(readFileSync(secrets, "utf8")) : {};
 	for (const [name, value] of Object.entries(fromFile)) env[name] ??= value;

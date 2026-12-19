@@ -30,6 +30,7 @@ export function fixture(): Fixture {
 		dataDir: join(root, "data"),
 		assistantDir: join(root, "assistant"),
 		webDir: undefined,
+		ui: undefined,
 		providers: [],
 		defaultModel: undefined,
 		maxUploadBytes: 5 * 1024 * 1024,

@@ -64,8 +64,8 @@
         "vite": "^8.4.4",
       },
     },
-    "assistant": {
-      "name": "@tiny/assistant",
+    "examples/basic": {
+      "name": "@tiny/example-basic",
       "version": "0.1.0",
     },
     "packages/core": {
@@ -303,9 +303,9 @@
 
     "@tailwindcss/vite": ["@tailwindcss/vite@4.3.5", "", { "dependencies": { "@tailwindcss/node": "4.3.5", "@tailwindcss/oxide": "4.3.5", "tailwindcss": "4.3.5" }, "peerDependencies": { "vite": "^5.2.0 || ^6 || ^7 || ^8" } }, "sha512-BCNiY0a1ZjdOHVqw7kyb7U72BwfMF3dfUuN+tQsLWky/J5JOI/r7abibglXfygrZhVO/3u3V+E25kkKTeMkXaQ=="],
 
-    "@tiny/assistant": ["@tiny/assistant@workspace:assistant"],
-
     "@tiny/core": ["@tiny/core@workspace:packages/core"],
+
+    "@tiny/example-basic": ["@tiny/example-basic@workspace:examples/basic"],
 
     "@tiny/server": ["@tiny/server@workspace:apps/server"],
 

@@ -17,10 +17,12 @@
     data, never the user's words.
   - `apps/web`: React + Vite + Tailwind client. `apps/tui`: pi-tui client.
   - `site/`: published on GitHub Pages; `oauth/client.json` says who tiny is to login servers.
-  - `assistant/`: the user's whole project (settings, secrets, tools, workflows; here with examples). Everything else is
-    the library that runs it, so nothing the user edits may live outside this folder.
+  - `assistant/`: the user's whole project (settings, secrets, tools, workflows, an optional custom UI), out of git.
+    Everything else is the library that runs it, so nothing the user edits may live outside this folder.
+  - `examples/`: assistant folders to copy to `assistant/`. `basic` is the standard chat (its `tiny.example.yaml` lists
+    every setting); `canvas` adds a custom UI (`ui: canvas`, `apps/server/src/ui.ts`, docs/design/v2/custom-ui.md).
 - Settings: `assistant/tiny.yaml` for everything, `assistant/.env` for secrets only; `apps/server/src/config.ts` is the one
-  place that reads them. A new setting goes into its schema, `Config`, and `assistant/tiny.example.yaml` (a test keeps the example
+  place that reads them. A new setting goes into its schema, `Config`, and `examples/basic/tiny.example.yaml` (a test keeps the example
   equal to the defaults).
 - Every client change to the API goes through `protocol.ts` + `client.ts` first, so the web app and the TUI stay in
   sync. Live state is the pi-durable conversation view, forwarded as Chord delta ops; don't invent parallel state.

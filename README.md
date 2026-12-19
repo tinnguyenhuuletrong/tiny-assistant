@@ -57,6 +57,7 @@ sent from the phone appears in the terminal. ([MP4](docs/media/sync-demo.mp4))
 ```sh
 git clone https://github.com/tinnguyenhuuletrong/tiny-assistant.git && cd tiny-assistant
 make install
+cp -R examples/basic assistant   # your assistant: the standard chat (or examples/canvas: a custom UI beside it)
 make start            # builds the web app, starts the daemon on http://127.0.0.1:7777
 make tui              # in another terminal
 ```
@@ -66,7 +67,7 @@ Open <http://127.0.0.1:7777>, or run the TUI.
 ### On your Mac mini, reachable from your phone
 
 ```sh
-cp assistant/tiny.example.yaml assistant/tiny.yaml  # optional: settings
+cp examples/basic/tiny.example.yaml assistant/tiny.yaml  # optional: settings
 make service-install  # launchd: starts at login, restarts if it dies; logs: make logs
 make tailscale-serve  # https://<mac-mini>.<tailnet>.ts.net -> the daemon
 ```
@@ -92,7 +93,13 @@ session asks you something, the TUI rings, the footer shows `? N questions waiti
 
 ## Your assistant folder
 
-`assistant/` is your project; everything else in this repo is the library that runs it.
+`assistant/` is your project, kept out of git; everything else in this repo is the library that runs it. Start from an
+example in `examples/`:
+
+| Example                     | What it is                                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------------------------ |
+| [`basic`](examples/basic)   | the standard chat, with example tools and workflows; its `tiny.example.yaml` lists every setting |
+| [`canvas`](examples/canvas) | a custom UI beside the chat: a board of notes that you and the AI both edit                      |
 
 ```text
 assistant/
@@ -101,6 +108,7 @@ assistant/
   SYSTEM.md     extra instructions for every chat
   tools/        your tools
   workflows/    your workflows
+  canvas/       optional, named by `ui:` in tiny.yaml: a custom UI (state.ts, index.html)
 ```
 
 Everything in it is optional. Tools, workflows, and `SYSTEM.md` reload as you edit; `tiny.yaml` and `.env` (both kept
@@ -380,7 +388,7 @@ await ctx.step("place order", () => placeOrder());
 - `ctx.exec(command, { undo: "shell command" })` is the same for shell steps; `check: true` fails the step when the
   command exits non-zero. Build commands from input with `shellQuote()` (from `tiny-assistant/define`): text inside
   double quotes still runs `$(...)` and backticks.
-  [`safe-change`](assistant/workflows/safe-change.ts) uses all of this: the agent changes your project on a throwaway
+  [`safe-change`](examples/basic/workflows/safe-change.ts) uses all of this: the agent changes your project on a throwaway
   git branch, and if your tests fail the branch and everything the attempt created are removed.
 
 Every run is drawn live in the session: steps as they start and finish, and the rollback lane when a run reverts.
@@ -408,7 +416,7 @@ await ctx.step("pay", () => pay(amount));
 - While it waits, the run holds no process: it is a sleeping pi-durable task, so it can wait for days and survives
   restarts. Answering wakes it at once; finished steps return their stored results, and `ask` returns the answer.
 - Stop, a rejection you turn into an error, or the timeout roll back the finished steps like any failure.
-- [`release-notes`](assistant/workflows/release-notes.ts) loops on it: the agent drafts, you pick Publish, Revise
+- [`release-notes`](examples/basic/workflows/release-notes.ts) loops on it: the agent drafts, you pick Publish, Revise
   (then say what to change), or Cancel.
 
 Below, the TUI starts `expense-approval` from one of its examples; the run waits, and the phone answers it. Both
@@ -424,14 +432,14 @@ picked up automatically when a session works in that folder.
 
 ### Bundled examples
 
-| Workflow                                                      | What it shows                                                         |
-| ------------------------------------------------------------- | --------------------------------------------------------------------- |
-| [`repo-review`](assistant/workflows/repo-review.ts)           | `exec` and `agent` steps: review uncommitted changes                  |
-| [`daily-brief`](assistant/workflows/daily-brief.ts)           | gather facts with steps, let the agent write the summary              |
-| [`checkout`](assistant/workflows/checkout.ts)                 | rollback: a declined card refunds the cards already charged           |
-| [`safe-change`](assistant/workflows/safe-change.ts)           | `exec` with `undo` and `check`: change code on a throwaway git branch |
-| [`expense-approval`](assistant/workflows/expense-approval.ts) | `ask` with choices and a timeout, no model needed                     |
-| [`release-notes`](assistant/workflows/release-notes.ts)       | a review loop: draft, ask, revise, publish                            |
+| Workflow                                                           | What it shows                                                         |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| [`repo-review`](examples/basic/workflows/repo-review.ts)           | `exec` and `agent` steps: review uncommitted changes                  |
+| [`daily-brief`](examples/basic/workflows/daily-brief.ts)           | gather facts with steps, let the agent write the summary              |
+| [`checkout`](examples/basic/workflows/checkout.ts)                 | rollback: a declined card refunds the cards already charged           |
+| [`safe-change`](examples/basic/workflows/safe-change.ts)           | `exec` with `undo` and `check`: change code on a throwaway git branch |
+| [`expense-approval`](examples/basic/workflows/expense-approval.ts) | `ask` with choices and a timeout, no model needed                     |
+| [`release-notes`](examples/basic/workflows/release-notes.ts)       | a review loop: draft, ask, revise, publish                            |
 
 ## API
 

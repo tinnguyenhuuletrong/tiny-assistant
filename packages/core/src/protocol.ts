@@ -238,6 +238,23 @@ export type McpAppRequest = {
 /** The server's answer to an app, or that the user must allow it, or sign in, first. */
 export type McpAppAnswer = { result: object } | { ask: true } | { signIn: true };
 
+/** The custom UI beside the chat (docs/design/v2/custom-ui.md). */
+export type UIInfo = {
+	/** The folder in the assistant, as tiny.yaml names it. */
+	folder: string;
+	/** Its documents, as keys in a chat's view (`docs["ui.board"]`). */
+	docs: string[];
+	/** Its actions; `model`: the AI may call it too (as `ui_<name>`). */
+	actions: { name: string; model: boolean }[];
+	/** It has a view (`index.html`). */
+	view: boolean;
+	/** Why it is not loaded (or why the last reload failed); null: fine. */
+	problem: string | null;
+};
+
+/** Run an action of the custom UI in a chat: `POST /api/sessions/:id/act`. */
+export type ActRequest = { action: string; args?: unknown };
+
 export type ServerState = {
 	projects: ProjectInfo[];
 	sessions: SessionInfo[];
@@ -248,6 +265,8 @@ export type ServerState = {
 	mcp: McpServerInfo[];
 	/** The port, on the daemon's host, of the page that MCP views run in; null: none, results are text. */
 	sandboxPort: number | null;
+	/** The assistant's custom UI (`ui:` in tiny.yaml); null: the standard chat only. */
+	ui: UIInfo | null;
 	/**
 	 * `engine` is the one new chats preselect: the last engine a chat was started with, when still available.
 	 * `engineModels` holds the model last used with each engine.

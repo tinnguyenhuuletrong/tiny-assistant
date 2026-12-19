@@ -4,7 +4,8 @@ dist
 *.sqlite
 *.sqlite-*
 .env
-/assistant/tiny.yaml
+# Your own assistant (copy one from examples/): settings, secrets, and code
+/assistant/
 .DS_Store
 .tmp
 

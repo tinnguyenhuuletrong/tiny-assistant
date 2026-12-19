@@ -5,6 +5,7 @@
  */
 import { applyImmutable, type Op } from "@earendil-works/chord/delta";
 import type {
+	ActRequest,
 	AppContext,
 	AttachmentInfo,
 	ClientMessage,
@@ -399,6 +400,14 @@ export class AssistantClient {
 
 	deleteSession(id: number): Promise<void> {
 		return this.#request("DELETE", `/api/sessions/${id}`);
+	}
+
+	/**
+	 * Run an action of the custom UI in a chat. One commit: the change comes back through the chat's feed
+	 * (`docs["ui.<name>"]`); an action that throws changes nothing and rejects with its message.
+	 */
+	act(id: number, action: string, args?: unknown): Promise<void> {
+		return this.#post(`/api/sessions/${id}/act`, { action, args } satisfies ActRequest);
 	}
 
 	compact(id: number, instructions?: string): Promise<void> {

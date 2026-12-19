@@ -7,6 +7,10 @@
 # Database, uploaded files, and logs.
 dataDir: ~/.tiny-assistant
 
+# A custom UI beside the chat: a folder here with state.ts (documents and actions) and index.html (the view).
+# Absent: the standard chat only. See examples/canvas.
+# ui: canvas
+
 server:
   # Keep 127.0.0.1 and use `make tailscale-serve` for HTTPS on your tailnet, or set 0.0.0.0 to accept tailnet
   # clients directly (other addresses are still refused).

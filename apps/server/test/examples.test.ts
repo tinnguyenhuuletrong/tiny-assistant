@@ -18,7 +18,7 @@ afterEach(async () => {
 
 function useExample(name: string) {
 	cpSync(
-		join(import.meta.dir, "../../../assistant/workflows", `${name}.ts`),
+		join(import.meta.dir, "../../../examples/basic/workflows", `${name}.ts`),
 		join(fx.config.assistantDir, "workflows", `${name}.ts`),
 	);
 }
@@ -42,7 +42,7 @@ async function finished(sessionId: number) {
 test("every bundled tool and workflow loads from a folder outside the repo", async () => {
 	fx = fixture();
 	for (const folder of ["tools", "workflows"])
-		cpSync(join(import.meta.dir, "../../../assistant", folder), join(fx.config.assistantDir, folder), {
+		cpSync(join(import.meta.dir, "../../../examples/basic", folder), join(fx.config.assistantDir, folder), {
 			recursive: true,
 		});
 	service = await fx.open();

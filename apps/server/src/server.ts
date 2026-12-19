@@ -5,6 +5,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { isViewable } from "@tiny/core/media";
 import {
+	type ActRequest,
 	type AppContext,
 	type ClientMessage,
 	type DirListing,
@@ -178,6 +179,14 @@ export function startServer(service: AssistantService): Server<SocketData> {
 		"/api/sessions/:id/abort": {
 			POST: async (_request, _url, [id]) => {
 				await service.abort(intParam(id, "id"));
+				return json({ ok: true });
+			},
+		},
+		"/api/sessions/:id/act": {
+			POST: async (request, _url, [id]) => {
+				const input = await body<ActRequest>(request);
+				if (typeof input?.action !== "string") throw new HttpError(400, "Expected action");
+				await service.act(intParam(id, "id"), input.action, input.args);
 				return json({ ok: true });
 			},
 		},
