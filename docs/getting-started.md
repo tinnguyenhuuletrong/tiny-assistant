@@ -94,7 +94,8 @@ session asks you something, the TUI rings, the footer shows `? N questions waiti
 Nothing reaches the model without you seeing it. "Context…" in a chat's menu (or `/context`) lists what fills its
 context, one row per block with its size: tiny's instructions, your `SYSTEM.md`, the environment, the project's
 `AGENTS.md` or `CLAUDE.md`, the tools by where they come from, the summary of earlier messages, and the messages.
-For a Claude Code chat it shows the rows Claude Code itself reports after each turn. The same view switches, for this
+For a Claude Code chat it shows the rows Claude Code itself reports after each turn; for agy, the total agy
+reports (it gives no breakdown). The same view switches, for this
 chat only, each MCP server and the project's file on or off.
 
 When the context gets full, Tiny chats compact on their own: older messages become a summary, shown in the chat where

@@ -25,9 +25,15 @@ describe("agy's stream", () => {
 		}
 		const result = RECORDED.find((message) => message.result?.stopReason).result as AcpPromptResult;
 		events.push(...translator.finish(result));
-		const kinds = events.filter((event) => event.type !== "partial").map((event) => event.type);
+		// What fills agy's context: a total and the window, no breakdown.
+		const contexts = events.filter((event) => event.type === "context");
+		expect(contexts.at(-1)?.type === "context" && contexts.at(-1)).toMatchObject({
+			context: { total: 11598, window: 1048576, rows: [] },
+		});
+		const shown = events.filter((event) => event.type !== "partial" && event.type !== "context");
+		const kinds = shown.map((event) => event.type);
 		expect(kinds).toEqual(["assistant", "toolResult", "assistant", "done"]);
-		const [call, output, answer, done] = events.filter((event) => event.type !== "partial");
+		const [call, output, answer, done] = shown;
 		expect(call?.type === "assistant" && call.message.content[0]).toMatchObject({
 			type: "toolCall",
 			name: "run_command",
@@ -179,6 +185,7 @@ describe("agy chats", () => {
 		const session = await service!.createSession({ engine: "agy", text: "echo", thinking: "high" });
 		expect(session.model).toBe("agy/fake-model");
 		const doc = await finished(session.id);
+		expect(await service!.contextReport(session.id)).toMatchObject({ source: "engine", total: 11598, window: 1048576 });
 		const { items } = await service!.entries(session.id, undefined, 50);
 		expect(items.map((entry) => entry.kind)).toEqual([
 			AGENT_ENTRY_KINDS.user,

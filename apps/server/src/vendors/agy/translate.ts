@@ -26,6 +26,9 @@ export type AcpUpdate = {
 	rawInput?: unknown;
 	args?: unknown;
 	rawOutput?: unknown;
+	/** `usage_update`: tokens in the context now, and the context window. */
+	used?: number;
+	size?: number;
 };
 
 /** The answer to `session/prompt`. */
@@ -102,8 +105,13 @@ export class AgyTranslator {
 			}
 			case "tool_call_update":
 				return this.#result(update);
+			case "usage_update":
+				// What fills the context now: a total only, agy gives no breakdown. 0 before the turn's first request.
+				return update.used && update.size
+					? [{ type: "context", context: { total: update.used, window: update.size, rows: [], at: Date.now() } }]
+					: [];
 			default:
-				// usage_update, session_info_update, available_commands_update, plan, ...: nothing to record.
+				// session_info_update, available_commands_update, plan, ...: nothing to record.
 				return [];
 		}
 	}
