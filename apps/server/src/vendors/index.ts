@@ -70,6 +70,19 @@ export class EngineRegistry {
 		};
 	}
 
+	/** Ask every engine for its current models; true when any list changed. Failures keep the list it had. */
+	async refreshModels(): Promise<boolean> {
+		const changed = await Promise.all(
+			[...this.#engines.values()].map((engine) =>
+				(engine.refreshModels?.() ?? Promise.resolve(false)).catch((error: unknown) => {
+					console.warn(`[models] ${engine.name}: ${error instanceof Error ? error.message : error}`);
+					return false;
+				}),
+			),
+		);
+		return changed.some(Boolean);
+	}
+
 	list(piAvailable: boolean): EngineInfo[] {
 		const list: EngineInfo[] = [];
 		if (this.pi) {

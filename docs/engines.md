@@ -56,8 +56,9 @@ agy:
   command: agy # a name on the PATH or a path
 ```
 
-- **Models.** An agy chat picks from agy's own models (Gemini Neon, Carbon, ..., and Claude), each with its thinking
-  level in the name. The list updates from agy itself after the first agy chat.
+- **Models.** An agy chat picks from agy's own models (Gemini Neon, Carbon, Helium, Hydrogen, Orchestrator, and
+  Claude), each listed once: the chat's thinking level picks agy's variant of it (`gemini-4-hydrogen-high` for
+  "high"; the nearest one when agy has no such level). tiny asks agy for the list when the daemon starts.
 - **Each turn** starts `agy acp` in the chat's folder (a project, or `~/.tiny-assistant/agy/<chat>` for a plain chat),
   loads agy's session, sends your message, and records agy's steps as they come. Stop cancels the turn.
 - **Tools.** agy gets the MCP servers of `tiny.yaml` and the custom UI's tools through a local endpoint that lives for

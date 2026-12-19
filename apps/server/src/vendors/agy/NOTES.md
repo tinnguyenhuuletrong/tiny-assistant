@@ -29,7 +29,9 @@ What tiny relies on, and what we saw. Tested with **agy 1.6.1** (`agy --version`
 - Usage: the answer to `session/prompt` has the turn's tokens (`inputTokens` without the cached ones). No cost: the
   plan's quota pays.
 - `session/new` lists the models (Gemini and Claude, each with thinking levels in the id, such as
-  `gemini-4-neon-high`). tiny shows a known list until the first session, then agy's own.
+  `gemini-4-neon-high`). tiny lists each model once (`groupModels`) and sends the variant nearest the chat's thinking
+  level (`variantFor`). It asks agy for the list at start (a session in `<data>/agy/.models`, about 3 s), and again
+  at each session; until then it shows a known list.
 
 ## When agy changes
 

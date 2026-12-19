@@ -397,6 +397,10 @@ export class AssistantService {
 		this.defaultModel = pickDefaultModel(this.modelList, this.config.defaultModel);
 		console.log(`[models] ${this.modelList.length} available; default ${this.defaultModel ?? "(none)"}`);
 		this.notifyRegistryChanged();
+		// Vendor CLIs (agy) name their models when asked; that takes seconds, so it does not hold up the start.
+		void this.engines.refreshModels().then((changed) => {
+			if (changed && !this.#closing) this.notifyRegistryChanged();
+		});
 	}
 
 	// ---- change notifications ----

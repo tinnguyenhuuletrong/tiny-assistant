@@ -103,7 +103,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 			send({
 				jsonrpc: "2.0",
 				id,
-				result: { sessionId, models: { availableModels: [{ modelId: "fake-model", name: "Fake Model" }] } },
+				result: {
+					sessionId,
+					models: {
+						availableModels: [
+							{ modelId: "fake-model-high", name: "Fake Model (High)" },
+							{ modelId: "fake-model-low", name: "Fake Model (Low)" },
+							{ modelId: "fake-solo", name: "Fake Solo" },
+						],
+					},
+				},
 			});
 			return;
 		}

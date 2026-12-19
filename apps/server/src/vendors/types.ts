@@ -212,6 +212,8 @@ export interface Engine {
 	readonly chrome?: boolean;
 	/** The engine's own models, when it brings them (agy): the only ones its chats can pick. */
 	models?(): ModelInfo[];
+	/** Ask the CLI for its current models (at start, in the background); true when the list changed. */
+	refreshModels?(): Promise<boolean>;
 	/**
 	 * File types the engine gives the model natively (`image/*`, `application/pdf`, `video/*`, ...). Every other file
 	 * still reaches it, as a path. `maxFileBytes` defaults to the daemon's upload limit.
