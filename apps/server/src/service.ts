@@ -98,6 +98,10 @@ type Feed = {
 	/** The custom UI's documents of this chat, by view key (`ui.board`), and their watches. */
 	ui: Record<string, unknown>;
 	uiWatches: { stop(): Promise<unknown> }[];
+	/** (Re)watching the UI's documents, one run at a time. */
+	uiQueue: Promise<void>;
+	/** Set once the feed is let go: a (re)watch still running stops what it started. */
+	released?: boolean;
 	latest: ConversationView;
 	readonly listeners: Set<FeedListener>;
 	busy: boolean;
@@ -1036,20 +1040,30 @@ export class AssistantService {
 		this.notifyRegistryChanged();
 	}
 
-	/** (Re)watch the custom UI's documents of a feed's chat, creating them first so that a watch exists. */
-	async #watchUi(feed: Feed): Promise<void> {
+	/** (Re)watch the custom UI's documents of a feed's chat, one run at a time per feed. */
+	#watchUi(feed: Feed): Promise<void> {
+		const run = feed.uiQueue.then(() => this.#rewatchUi(feed));
+		feed.uiQueue = run.catch(() => {});
+		return run;
+	}
+
+	/** Creates the documents first, so that a watch exists; each one's value goes to clients before its changes do. */
+	async #rewatchUi(feed: Feed): Promise<void> {
+		if (feed.released) return;
 		for (const old of feed.uiWatches.splice(0)) void old.stop();
 		const docs = this.ui.docs();
 		const removed = Object.keys(feed.ui).filter((key) => !docs.some(([viewKey]) => viewKey === key));
-		for (const key of removed) delete feed.ui[key];
-		if (docs.length === 0) {
-			if (removed.length > 0)
-				this.#publishUi(
-					feed,
-					removed.map((key) => ["d", ["docs", key]] as unknown as DeltaOp),
-				);
-			return;
+		if (removed.length > 0) {
+			for (const key of removed) delete feed.ui[key];
+			const latestDocs: Record<string, unknown> = { ...feed.latest.docs };
+			for (const key of removed) delete latestDocs[key];
+			feed.latest = { ...feed.latest, docs: latestDocs as ConversationView["docs"] };
+			this.#publishUi(
+				feed,
+				removed.map((key) => ["d", ["docs", key]] as unknown as DeltaOp),
+			);
 		}
+		if (docs.length === 0) return;
 		const conversation = await this.harness.conversation(feed.sessionId as never, context);
 		if (!conversation) return;
 		try {
@@ -1059,20 +1073,22 @@ export class AssistantService {
 			console.warn(`[ui] session ${feed.sessionId}: ${error instanceof Error ? error.message : error}`);
 			return;
 		}
-		const ops: DeltaOp[] = removed.map((key) => ["d", ["docs", key]] as unknown as DeltaOp);
 		for (const [key, token] of docs) {
 			const docWatch = await this.harness.watchDoc(token as never, conversation.id, context);
 			if (!docWatch) continue;
+			if (feed.released) {
+				void docWatch.stop();
+				return;
+			}
 			feed.ui[key] = docWatch.value;
-			ops.push(["s", ["docs", key], docWatch.value] as unknown as DeltaOp);
 			feed.uiWatches.push(docWatch);
+			this.#publishUi(feed, [["s", ["docs", key], docWatch.value] as unknown as DeltaOp]);
 			docWatch.start(async (call) => {
 				if (call.kind !== "value" || call.retired) return;
 				feed.ui[key] = call.value;
 				this.#publishUi(feed, docOps(key, call.ops as unknown as DeltaOp[]));
 			});
 		}
-		this.#publishUi(feed, ops);
 	}
 
 	#publishUi(feed: Feed, ops: DeltaOp[]): void {
@@ -1135,6 +1151,7 @@ export class AssistantService {
 			...(agentWatch ? { agentWatch, agent } : {}),
 			ui: {},
 			uiWatches: [],
+			uiQueue: Promise.resolve(),
 			latest: withDocs(watch.value, agent, {}),
 			listeners: new Set(),
 			busy: false,
@@ -1169,6 +1186,7 @@ export class AssistantService {
 		void watch.closed.then((end) => {
 			clearTimeout(feed.idleTimer);
 			void feed.agentWatch?.stop();
+			feed.released = true;
 			for (const uiWatch of feed.uiWatches) void uiWatch.stop();
 			this.#forget(feed);
 			for (const listener of feed.listeners) listener({ t: "ended", reason: end.kind });
@@ -1201,6 +1219,7 @@ export class AssistantService {
 			if (feed.listeners.size > 0 || feed.busy) return;
 			this.#forget(feed);
 			void feed.agentWatch?.stop();
+			feed.released = true;
 			for (const uiWatch of feed.uiWatches) void uiWatch.stop();
 			void feed.watch.stop();
 		}, 60_000);

@@ -3,7 +3,7 @@
  *
  *   assistant/tools/*.ts       default/named exports: pi-durable tools, arrays of tools, or whole extensions
  *   assistant/workflows/*.ts   default/named exports: `defineWorkflow(...)`
- *   assistant/<ui>/*.ts         the custom UI's `state.ts` (and what it imports): reloaded by `ui.reload`
+ *   assistant/<ui>/*.ts         the custom UI's `state.ts`: reloaded by `ui.reload` (files it imports load once, at start)
  *
  * Each tools file becomes one registry extension named `user:<file>`. Installing an extension with a name already
  * installed replaces it in place, so a reload never disturbs running work: calls in flight finish on the old code.

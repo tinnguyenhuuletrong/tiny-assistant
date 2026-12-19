@@ -88,8 +88,13 @@ export class AcpClient {
 		if (!this.#exited) this.#write({ jsonrpc: "2.0", method, params });
 	}
 
+	/** SIGTERM, then SIGKILL if agy is still there a few seconds later. */
 	kill(): void {
-		if (!this.#exited) this.#child.kill();
+		if (this.#exited) return;
+		this.#child.kill();
+		setTimeout(() => {
+			if (!this.#exited) this.#child.kill("SIGKILL");
+		}, 3000).unref?.();
 	}
 
 	#write(message: Message): void {

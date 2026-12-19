@@ -104,13 +104,15 @@ afterEach(async () => {
 	service = undefined;
 	fx.cleanup();
 	delete process.env.FAKE_AGY_LOG;
+	delete process.env.FAKE_AGY_SLOW_INIT;
+	delete process.env.TINY_TEST_SECRET;
 });
 
-async function open(): Promise<AssistantService> {
+async function open(secretNames: string[] = []): Promise<AssistantService> {
 	const engine = createAgyEngine({
 		command: join(fx.root, "agy"),
 		chatsDir: join(fx.root, "data/agy"),
-		secretNames: [],
+		secretNames,
 	});
 	service = await fx.open({ engines: [engine] });
 	return service;
@@ -187,6 +189,27 @@ describe("agy chats", () => {
 		);
 		await service!.send(session.id, "still there?", "followUp", "r2");
 		await until("the answer", async () => (await texts(session.id)).includes("You said: still there?"));
+		const { items } = await service!.entries(session.id, undefined, 50);
+		expect(JSON.stringify(items)).toContain("agy could not load its session");
+	});
+
+	test("agy gets none of .env", async () => {
+		process.env.TINY_TEST_SECRET = "not for agy";
+		await open(["TINY_TEST_SECRET"]);
+		const session = await service!.createSession({ engine: "agy", text: "hi" });
+		await finished(session.id);
+		expect(sent().find((message) => message.method === "_start")?.params).toEqual({ secret: null });
+	});
+
+	test("Stop before the prompt went out: agy never gets it", async () => {
+		process.env.FAKE_AGY_SLOW_INIT = "1";
+		await open();
+		const session = await service!.createSession({ engine: "agy", text: "hi" });
+		await until("agy to start", () => sent().some((message) => message.method === "initialize"));
+		await service!.abort(session.id);
+		await until("idle", () => service!.session(session.id)?.busy === false);
+		await Bun.sleep(700);
+		expect(sent().some((message) => message.method === "session/prompt")).toBe(false);
 	});
 
 	test("Stop cancels agy's turn", async () => {
@@ -235,7 +258,10 @@ describe("the custom UI in agy chats", () => {
 		const [first, second] = (await texts(agyChat.id)).at(-1)!.split(" | ");
 		expect(first).toContain("error: Refused: the user changed the UI");
 		expect(second).toBe("done");
-		// The token of the first turn no longer works: each turn has its own.
+		// Each turn has its own token, and the first one's no longer works.
+		const loaded = sent().find((message) => message.method === "session/load")?.params?.mcpServers as typeof mcp;
+		expect(loaded[0]?.headers[0]?.value).toMatch(/^Bearer [0-9a-f]{48}$/);
+		expect(loaded[0]?.headers[0]?.value).not.toBe(mcp[0]?.headers[0]?.value);
 		const response = await fetch(mcp[0]!.url, {
 			method: "POST",
 			headers: { authorization: mcp[0]!.headers[0]!.value },

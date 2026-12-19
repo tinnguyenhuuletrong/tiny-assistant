@@ -10,7 +10,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { ModelInfo } from "@tiny/core/protocol";
 import { INLINE_IMAGE_TYPES, promptWithAttachments } from "../../attachments.ts";
-import { claudeCodeEnv } from "../../mcp/env.ts";
+import { withoutSecrets } from "../../mcp/env.ts";
 import type { Engine, TurnEvent, TurnInput } from "../types.ts";
 import { AcpClient, AcpError } from "./acp.ts";
 import { startAgyMcp } from "./mcp.ts";
@@ -97,7 +97,8 @@ async function* runTurn(
 		command,
 		args: ["acp"],
 		cwd,
-		env: claudeCodeEnv(options.secretNames),
+		// None of `.env`: agy is Google's, and runs commands of its own.
+		env: withoutSecrets(options.secretNames),
 		onNotification(method, params) {
 			if (method !== "session/update" || !live) return;
 			push(...translator.push((params as { update: AcpUpdate }).update));
@@ -127,6 +128,8 @@ async function* runTurn(
 	input.signal.addEventListener("abort", stop, { once: true });
 
 	const turn = (async () => {
+		// Stopped before the prompt went out: end here, before agy does anything.
+		const stopped = () => input.signal.aborted;
 		await acp.request("initialize", {
 			protocolVersion: 1,
 			clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
@@ -156,6 +159,7 @@ async function* runTurn(
 			sessionId = opened.sessionId;
 		}
 		if (!sessionId) throw new Error("agy did not open a session");
+		if (stopped()) return;
 		push({ type: "session", id: sessionId });
 		onModels(opened.models?.availableModels ?? []);
 		if (input.model && input.model !== "default") {
@@ -163,6 +167,7 @@ async function* runTurn(
 				push({ type: "notice", level: "warn", text: `agy kept its own model: ${messageOf(error)}` });
 			});
 		}
+		if (stopped()) return;
 		live = true;
 		const prompt: unknown[] = [{ type: "text", text: promptWithAttachments(input.prompt, input.attachments) }];
 		for (const attachment of input.attachments) {

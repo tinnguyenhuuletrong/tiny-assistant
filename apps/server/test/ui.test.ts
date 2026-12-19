@@ -97,6 +97,35 @@ describe("the custom UI", () => {
 		stop();
 	});
 
+	test("an action that throws after changing things stores none of it", async () => {
+		writeFileSync(
+			join(fx.config.assistantDir, "canvas/state.ts"),
+			`import { action, defineUI, doc, obj } from "tiny-assistant/define";
+export default defineUI({
+	docs: { board: doc({ version: 1, initial: () => ({ notes: {} as Record<string, unknown>, n: 0 }) }) },
+	actions: {
+		half: action({ args: obj({}), run: ({ board }) => { board.n = 99; board.notes.a = {}; throw new Error("boom"); } }),
+	},
+});`,
+		);
+		service = await fx.open();
+		const session = await service.createSession({});
+		await expect(service.act(session.id, "half", {})).rejects.toThrow("boom");
+		expect(await board(session.id)).toEqual({ notes: {}, n: 0 } as unknown as Board);
+	});
+
+	test("ids like __proto__ cannot reach Object.prototype (the canvas keys notes by id)", async () => {
+		service = await fx.open();
+		const session = await service.createSession({});
+		await expect(service.act(session.id, "addNote", { id: "__proto__", text: "x", x: 7, y: 7 })).rejects.toThrow();
+		await expect(service.act(session.id, "moveNote", { id: "__proto__", x: 7, y: 7 })).rejects.toThrow();
+		await expect(service.act(session.id, "moveNote", { id: "constructor", x: 7, y: 7 })).rejects.toThrow("no note");
+		// A plain own key: a note like any other.
+		await service.act(session.id, "addNote", { id: "constructor", text: "x", x: 7, y: 7 });
+		expect(({} as { x?: number }).x).toBeUndefined();
+		expect(Object.keys((await board(session.id)).notes)).toEqual(["constructor"]);
+	});
+
 	test("each chat has its own board", async () => {
 		service = await fx.open();
 		const one = await service.createSession({});
@@ -198,6 +227,21 @@ export default defineUI({
 			),
 		);
 		await until("the migrated board", async () => (await board(session.id)).notes.a?.text === "OLD");
+		stop();
+	});
+
+	test("reloads that overlap watch each document once", async () => {
+		service = await fx.open();
+		const session = await service.createSession({});
+		const ops: DeltaOp[] = [];
+		const { stop } = await service.follow(session.id, (message) => {
+			if (message.t === "ops") ops.push(...message.ops);
+		});
+		await Promise.all([service.reloadUi(), service.reloadUi(), service.reloadUi()]);
+		ops.length = 0;
+		await service.act(session.id, "addNote", { id: "a", text: "once", x: 1, y: 1 });
+		await Bun.sleep(200);
+		expect(ops.filter((op) => JSON.stringify(op).includes('"once"'))).toHaveLength(1);
 		stop();
 	});
 
@@ -338,6 +382,48 @@ describe("the view", () => {
 
 	test("connect() without a chat says how to open the page", async () => {
 		await expect(connect()).rejects.toThrow("open this page from a chat");
+	});
+});
+
+describe("the guide (docs/custom-ui.md)", () => {
+	test("its checklist works as written: the AI adds, you tick, the view is served", async () => {
+		const guide = await Bun.file(join(import.meta.dir, "../../../docs/custom-ui.md")).text();
+		const block = (after: string, lang: string) => {
+			const start = guide.indexOf(`\`\`\`${lang}`, guide.indexOf(after)) + lang.length + 4;
+			return guide.slice(start, guide.indexOf("```", start));
+		};
+		const folder = join(fx.config.assistantDir, "checklist");
+		cpSync(join(fx.config.assistantDir, "canvas"), folder, { recursive: true });
+		writeFileSync(join(folder, "state.ts"), block("**2. The state**", "ts"));
+		writeFileSync(join(folder, "index.html"), block("**3. The view**", "html"));
+		fx.config.ui = "checklist";
+		fx.faux.setResponses([
+			fauxAssistantMessage([call("add", { text: "groceries" }), call("add", { text: "gym" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("Added."),
+		]);
+		service = await fx.open();
+		const session = await service.createSession({ text: "Plan my Saturday" });
+		await toolResults(session.id, 2);
+		const list = async () => {
+			const { value, stop } = await service!.follow(session.id, () => {});
+			stop();
+			return value.docs["ui.list"] as unknown as { items: { id: string; text: string; done: boolean }[] };
+		};
+		const [first] = (await list()).items;
+		expect((await list()).items.map((item) => item.text)).toEqual(["groceries", "gym"]);
+		await service.act(session.id, "tick", { id: first!.id });
+		expect((await list()).items[0]?.done).toBe(true);
+		await expect(service.act(session.id, "tick", { id: "nope" })).rejects.toThrow("no item nope");
+
+		const server = startServer(service);
+		try {
+			const page = await fetch(`http://127.0.0.1:${server.port}/ui/index.html?session=${session.id}`);
+			expect(await page.text()).toContain('import { connect } from "/tiny.js"');
+		} finally {
+			await server.stop(true);
+		}
 	});
 });
 

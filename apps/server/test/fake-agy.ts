@@ -4,7 +4,8 @@
 //   call <json>    calls tools of tiny's MCP endpoint as agy does: {"server", "tool", "args"}; replies with their text
 //   wait           waits for session/cancel, then ends the turn as cancelled
 //
-// Every message it gets is appended to $FAKE_AGY_LOG, one JSON per line.
+// Every message it gets is appended to $FAKE_AGY_LOG, one JSON per line; first a line `_start` with what it can see of
+// $TINY_TEST_SECRET. $FAKE_AGY_SLOW_INIT makes `initialize` take half a second.
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -18,6 +19,11 @@ const fixture = readFileSync(join(import.meta.dir, "../src/vendors/agy/fixtures/
 type Server = { name: string; url: string; headers: { name: string; value: string }[] };
 const sessions = new Map<string, Server[]>();
 let cancelled: (() => void) | undefined;
+if (log)
+	appendFileSync(
+		log,
+		`${JSON.stringify({ method: "_start", params: { secret: process.env.TINY_TEST_SECRET ?? null } })}\n`,
+	);
 
 const send = (message: unknown) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const update = (sessionId: string, value: unknown) =>
@@ -85,6 +91,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 	const { id, method, params } = message;
 	switch (method) {
 		case "initialize":
+			if (process.env.FAKE_AGY_SLOW_INIT) {
+				setTimeout(() => send({ jsonrpc: "2.0", id, result: { protocolVersion: 1 } }), 500);
+				return;
+			}
 			send({ jsonrpc: "2.0", id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
 			return;
 		case "session/new": {
