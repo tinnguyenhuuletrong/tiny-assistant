@@ -2,7 +2,7 @@
  * The daemon's heart: one pi-durable Harness over one SQLite file, the session catalog around it, and live feeds that
  * fan each conversation's committed changes out to every connected client.
  */
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -565,6 +565,30 @@ export class AssistantService {
 	deleteProject(id: string): void {
 		this.db.deleteProject(id);
 		this.#sessionsChanged();
+	}
+
+	/** Where a chat works: its project, else agy's folder for the chat, else the home folder (Tiny, Claude Code). */
+	chatFolder(id: number): string {
+		const session = this.db.session(id);
+		if (!session) throw new HttpError(404, `No session ${id}`);
+		if (session.cwd) return session.cwd;
+		return session.engine === "agy" ? join(this.config.dataDir, "agy", String(id)) : homedir();
+	}
+
+	/**
+	 * A file a chat's text links to: relative to the chat's folder, absolute, or a `file://` URL. Only inside the chat's
+	 * folder or the folders the folder browser may open (`fsRoots`), after following links.
+	 */
+	chatFile(id: number, link: string): string {
+		let path = link.trim();
+		if (path.startsWith("file://")) path = decodeURIComponent(new URL(path).pathname);
+		const folder = this.chatFolder(id);
+		const target = resolve(folder, path);
+		if (!existsSync(target) || !statSync(target).isFile()) throw new HttpError(404, `No file ${target}`);
+		const real = realpathSync(target);
+		const inFolder = existsSync(folder) && real.startsWith(`${realpathSync(folder)}/`);
+		if (!inFolder && !this.isAllowedPath(real)) throw new HttpError(403, "That file is outside the allowed folders");
+		return real;
 	}
 
 	isAllowedPath(path: string): boolean {

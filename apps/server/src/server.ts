@@ -227,6 +227,33 @@ export function startServer(service: AssistantService): Server<SocketData> {
 				return json({ ok: true });
 			},
 		},
+		"/api/sessions/:id/file": {
+			GET: async (_request, url, [id]) => {
+				const path = service.chatFile(intParam(id, "id"), url.searchParams.get("path") ?? "");
+				const file = Bun.file(path);
+				const type = file.type.split(";")[0]!;
+				// Images and PDFs as they are; text (code, Markdown, pages, SVG) as plain text, never run as the app; anything
+				// else downloads. Sandboxed and unsniffed, like uploads.
+				const head = new Uint8Array(await file.slice(0, 8192).arrayBuffer());
+				const text = !head.includes(0);
+				const shown = isViewable(type) && type !== "image/svg+xml" ? type : text ? "text/plain; charset=utf-8" : "";
+				const name = encodeURIComponent(path.split(sep).pop() ?? "file");
+				return new Response(file, {
+					headers: {
+						"content-type": shown || "application/octet-stream",
+						"content-disposition": `${shown ? "inline" : "attachment"}; filename*=UTF-8''${name}`,
+						"x-content-type-options": "nosniff",
+						...(type === "application/pdf"
+							? {}
+							: {
+									"content-security-policy":
+										"sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
+								}),
+						"cache-control": "no-store",
+					},
+				});
+			},
+		},
 		"/api/sessions/:id/entries": {
 			GET: async (_request, url, [id]) => {
 				const before = url.searchParams.get("before");

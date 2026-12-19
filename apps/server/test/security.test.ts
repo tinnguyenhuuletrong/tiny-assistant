@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { htmlText } from "../../../examples/basic/tools/web-fetch.ts";
 import { attachmentNote, type PreparedAttachment } from "../src/attachments.ts";
@@ -167,5 +168,43 @@ describe("text from others stays in its place", () => {
 		};
 		await expect(listPrompts(endless as never)).rejects.toThrow(`more than ${MAX_PROMPT_PAGES} pages`);
 		expect(calls).toBe(MAX_PROMPT_PAGES);
+	});
+});
+
+describe("files a chat links to", () => {
+	test("open from the chat's folder, as text, an image or a PDF; never as a page; never outside the allowed folders", async () => {
+		fx = fixture();
+		const project = join(fx.root, "project");
+		mkdirSync(join(project, "docs"), { recursive: true });
+		writeFileSync(join(project, "docs/art review.md"), "# Review\n");
+		writeFileSync(join(project, "page.html"), "<script>alert(1)</script>");
+		writeFileSync(join(project, "pic.png"), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 1, 2]));
+		const outside = mkdtempSync(join(tmpdir(), "tiny-outside-"));
+		writeFileSync(join(outside, "secret.txt"), "no");
+		symlinkSync(join(outside, "secret.txt"), join(project, "link.txt"));
+		service = await fx.open();
+		const { id: projectId } = service.createProject({ path: project });
+		const session = await service.createSession({ projectId });
+		const server = startServer(service);
+		const get = (path: string) =>
+			fetch(`http://127.0.0.1:${server.port}/api/sessions/${session.id}/file?${new URLSearchParams({ path })}`);
+		try {
+			const markdown = await get("docs/art review.md");
+			expect(markdown.status).toBe(200);
+			expect(markdown.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+			expect(await markdown.text()).toBe("# Review\n");
+			expect((await get(`file://${project}/docs/art%20review.md`)).status).toBe(200);
+			const page = await get(join(project, "page.html"));
+			expect(page.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+			expect(page.headers.get("content-security-policy")).toStartWith("sandbox");
+			expect(page.headers.get("x-content-type-options")).toBe("nosniff");
+			expect((await get("pic.png")).headers.get("content-type")).toBe("image/png");
+			expect((await get(join(outside, "secret.txt"))).status).toBe(403);
+			expect((await get("link.txt")).status).toBe(403);
+			expect((await get("missing.md")).status).toBe(404);
+		} finally {
+			await server.stop(true);
+			rmSync(outside, { recursive: true, force: true });
+		}
 	});
 });

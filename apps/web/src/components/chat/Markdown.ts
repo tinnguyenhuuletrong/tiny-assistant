@@ -26,6 +26,23 @@ type HastNode = {
 const SAFE_PROTOCOL = /^(https?|ircs?|mailto|xmpp)$/i;
 
 /** What react-markdown keeps of a URL: relative ones, and absolute ones with a safe protocol. */
+/**
+ * A link to a file: `file://…`, an absolute path, or a relative one (`docs/notes.md`), as models write them. Not a
+ * web address, an in-page anchor, or a URL with any other scheme.
+ */
+function filePath(href: string): string | undefined {
+	if (href.startsWith("file://")) return href;
+	if (!href || href.startsWith("#") || href.startsWith("//") || href.startsWith("?")) return undefined;
+	const colon = href.indexOf(":");
+	const slash = href.indexOf("/");
+	if (colon !== -1 && (slash === -1 || colon < slash)) return undefined; // has a scheme
+	try {
+		return decodeURIComponent(href);
+	} catch {
+		return href;
+	}
+}
+
 function safeUrl(value: string): string {
 	const colon = value.indexOf(":");
 	const question = value.indexOf("?");
@@ -83,8 +100,17 @@ function rehypeTiny() {
 			} else if (child.tagName === "table") {
 				children[index] = element("div", ["table-wrap", "scroll-thin"], [child]);
 			} else if (child.tagName === "a") {
-				const href = typeof child.properties?.href === "string" ? safeUrl(child.properties.href) : "";
-				child.properties = { ...child.properties, href, target: "_blank", rel: "noopener noreferrer" };
+				const raw = typeof child.properties?.href === "string" ? child.properties.href : "";
+				const file = filePath(raw);
+				// A file opens from the chat's folder: the message list knows the chat (see `openFileLinks`).
+				const href = file ? "#" : safeUrl(raw);
+				child.properties = {
+					...child.properties,
+					href,
+					target: "_blank",
+					rel: "noopener noreferrer",
+					...(file ? { dataFile: file, className: ["file-link"] } : {}),
+				};
 			} else if (child.tagName === "img" && typeof child.properties?.src === "string") {
 				child.properties = { ...child.properties, src: safeUrl(child.properties.src) };
 			}

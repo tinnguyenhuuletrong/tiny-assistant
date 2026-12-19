@@ -516,6 +516,16 @@ export class AssistantClient {
 		return `${this.#base}/api/uploads/${encodeURIComponent(id)}${query ? `?${query}` : ""}`;
 	}
 
+	/**
+	 * Where to open a file a chat's text links to (`docs/notes.md`, an absolute path, `file://…`): read from the chat's
+	 * working folder, shown as text, an image or a PDF. Like `uploadUrl`, the web app's URL carries no token.
+	 */
+	fileUrl(sessionId: number, path: string): string {
+		const params = new URLSearchParams({ path });
+		if (this.#token) params.set("token", this.#token);
+		return `${this.#base}/api/sessions/${sessionId}/file?${params}`;
+	}
+
 	search(query: string): Promise<SearchHit[]> {
 		return this.#get(`/api/search?q=${encodeURIComponent(query)}`);
 	}

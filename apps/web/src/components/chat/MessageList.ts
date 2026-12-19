@@ -1,5 +1,6 @@
 import type { DisplayItem, ModelInfo, ToolState } from "@tiny/core";
 import { ArrowDown } from "lucide";
+import { client } from "../../lib/client.ts";
 import { h, icon, Scope, syncList, type View } from "../../lib/dom.ts";
 import { onRoute, route } from "../../lib/router.ts";
 import { spinner } from "../ui/Spinner.ts";
@@ -33,6 +34,40 @@ function gap(item: DisplayItem, previous: DisplayItem | undefined): "" | "small"
  * The chat's messages. Stays at the bottom while the reader is there, keeps their place when earlier messages load, and
  * goes to the tool call the address names (`#/s/:id/c/:callId`). Items are kept per key and only what changed is drawn.
  */
+/**
+ * Links to files in the chat's text (`data-file`, from Markdown) open the file in a new tab, read from the chat's
+ * folder by the daemon. Their tooltip shows the whole path when the chat has a project.
+ */
+function openFileLinks(el: HTMLElement, sessionId: number) {
+	const fileOf = (event: Event) => (event.target as Element | null)?.closest<HTMLAnchorElement>("a[data-file]");
+	el.addEventListener("click", (event) => {
+		const link = fileOf(event);
+		if (!link) return;
+		event.preventDefault();
+		window.open(client.fileUrl(sessionId, link.dataset.file ?? ""), "_blank", "noopener");
+	});
+	el.addEventListener("mouseover", (event) => {
+		const link = fileOf(event);
+		if (!link || link.title) return;
+		link.title = `Open ${shownPath(link.dataset.file ?? "", sessionId)}`;
+	});
+}
+
+/** A file link as people read it: the whole path, without `file://`, and its lines (`#L4-L9`) in words. */
+function shownPath(link: string, sessionId: number): string {
+	let path = link;
+	if (path.startsWith("file://")) {
+		try {
+			path = decodeURIComponent(new URL(path).pathname) + new URL(path).hash;
+		} catch {}
+	}
+	const [file = path, hash = ""] = path.split("#");
+	const lines = /^L(\d+)(?:-L?(\d+))?$/.exec(hash);
+	const folder = client.state?.sessions.find((session) => session.id === sessionId)?.cwd;
+	const whole = file.startsWith("/") || !folder ? file : `${folder}/${file}`;
+	return lines ? `${whole} (lines ${lines[1]}${lines[2] ? `–${lines[2]}` : ""})` : whole;
+}
+
 export function messageList(options: { sessionId: number; onLoadEarlier: () => Promise<void> }): MessageListView {
 	const { sessionId, onLoadEarlier } = options;
 	const scope = new Scope();
@@ -68,6 +103,7 @@ export function messageList(options: { sessionId: number; onLoadEarlier: () => P
 		icon(ArrowDown),
 	);
 	const el = h("div", { class: "msg-list" }, scroller, jump);
+	openFileLinks(el, options.sessionId);
 
 	const setAtBottom = (value: boolean) => {
 		atBottom = value;
