@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { BACKGROUND_CONTEXT as BACKGROUND } from "@earendil-works/chord/context";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { prepareTools } from "@earendil-works/pi-claude-code/src/transcript.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { AssistantClient } from "@tiny/core";
+import { AssistantClient, chatConnectors } from "@tiny/core";
 import type { McpServer } from "../src/config.ts";
 import { createMcpBridge, duplicateServers, duplicateWarning } from "../src/mcp/bridge.ts";
 import { claudeCodeEnv, hiddenFromCommands } from "../src/mcp/env.ts";
@@ -47,7 +48,14 @@ describe("MCP servers", () => {
 	test("connects in the background, calls tools, and keeps the whole result", async () => {
 		await open();
 		await reaches("ready");
-		expect(stateOf()).toEqual({ name: "fake", kind: "http", address: fake.url, state: "ready", tools: 2 });
+		expect(stateOf()).toEqual({
+			name: "fake",
+			kind: "http",
+			address: fake.url,
+			state: "ready",
+			tools: 2,
+			defaultOn: true,
+		});
 		const result = await service!.mcp.get("fake")!.callTool("echo", { text: "hi" });
 		expect(textOf(result)).toBe("echo: hi");
 		expect(result._meta).toEqual({ "fake/data": { points: [1, 2, 3] } });
@@ -317,5 +325,44 @@ describe("secrets and names", () => {
 			parameters: tool.inputSchema,
 		}));
 		expect(prepareTools(tools as never).names.size).toBe(tools.length);
+	});
+});
+
+describe("MCP servers per chat", () => {
+	test("a server off by default starts off in a new chat; a chat switches it, and the Tiny loop follows", async () => {
+		await open({ fake: { kind: "http", url: fake.url, defaultOn: false } });
+		await reaches("ready");
+		expect(stateOf().defaultOn).toBe(false);
+		const session = await service!.createSession({});
+		const offered = async () => {
+			const conversation = await service!.harness.conversation(session.id as never, BACKGROUND);
+			return (await conversation!.agent(BACKGROUND)).tools.map((tool) => tool.name);
+		};
+		const switches = async () => {
+			const { value, stop } = await service!.follow(session.id, () => {});
+			stop();
+			return chatConnectors(value.docs, service!.mcp.list()).map(({ server, on }) => `${server.name}: ${on}`);
+		};
+		expect(await switches()).toEqual(["fake: false"]);
+		expect(await offered()).not.toContain("mcp__fake__echo");
+		expect([...(await service!.connectorsOn(session.id))]).toEqual([]);
+
+		await service!.updateSession(session.id, { connectors: { fake: true } });
+		expect(await switches()).toEqual(["fake: true"]);
+		expect(await offered()).toContain("mcp__fake__echo");
+		expect([...(await service!.connectorsOn(session.id))]).toEqual(["fake"]);
+
+		await service!.updateSession(session.id, { connectors: { fake: false } });
+		expect(await offered()).not.toContain("mcp__fake__echo");
+		await expect(service!.updateSession(session.id, { connectors: { nope: true } })).rejects.toThrow("No MCP server");
+		await expect(service!.updateSession(session.id, { chrome: true })).rejects.toThrow("Claude Code chats");
+		// Other chats keep their own switches.
+		expect(await switches()).toEqual(["fake: false"]);
+		const other = await service!.createSession({});
+		expect([...(await service!.connectorsOn(other.id))]).toEqual([]);
+		// A new chat can start with a server switched, before its first message.
+		const chosen = await service!.createSession({ connectors: { fake: true } });
+		expect([...(await service!.connectorsOn(chosen.id))]).toEqual(["fake"]);
+		await expect(service!.createSession({ chrome: true })).rejects.toThrow("Claude Code chats");
 	});
 });

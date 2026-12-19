@@ -39,7 +39,7 @@ make start
 ```
 
 Open <http://127.0.0.1:7777>, start a chat, and the canvas shows beside it. Double-click it to add a note, drag notes
-around, and ask the AI: "Group these notes by topic", or "Add three ideas for a game". For the picture above, turn on
+around, zoom (pinch, `+` `-` `0`, or Fit to see every note), click a picture to see it big, and ask the AI: "Group these notes by topic", or "Add three ideas for a game". For the picture above, turn on
 agy (`engines: [claude-code, agy]` in `tiny.yaml`, after `agy login`), start an agy chat, and ask it to draw something
 and put it on the board.
 
@@ -173,7 +173,8 @@ import { action, defineUI, doc, file } from "tiny-assistant/define";
 
 ### The view
 
-The web app shows `<folder>/index.html` beside the open chat (on a phone, as a tab next to the chat). In the TUI,
+The web app shows `<folder>/index.html` beside the open chat (on a phone, as a tab next to the chat). Drag the line
+between them to resize; the panel button in the chat's header, or ⌘. (Ctrl+. elsewhere), hides and shows it. In the TUI,
 `/open` opens it in your browser. It is served from the daemon, behind the same login as everything else.
 
 **`/tiny.js`**, the only library a view needs:

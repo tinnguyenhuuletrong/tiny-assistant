@@ -7,7 +7,7 @@ import type { EngineInfo, MediaSupport } from "@tiny/core/protocol";
 import { INLINE_IMAGE_TYPES } from "../attachments.ts";
 import type { Config } from "../config.ts";
 import { createAgyEngine } from "./agy/index.ts";
-import { createClaudeCodeEngine } from "./claude-code.ts";
+import { createClaudeCodeEngine } from "./claude-code/index.ts";
 import type { Engine } from "./types.ts";
 
 export type { Engine } from "./types.ts";
@@ -70,6 +70,19 @@ export class EngineRegistry {
 		};
 	}
 
+	/** Ask every engine for its current models; true when any list changed. Failures keep the list it had. */
+	async refreshModels(): Promise<boolean> {
+		const changed = await Promise.all(
+			[...this.#engines.values()].map((engine) =>
+				(engine.refreshModels?.() ?? Promise.resolve(false)).catch((error: unknown) => {
+					console.warn(`[models] ${engine.name}: ${error instanceof Error ? error.message : error}`);
+					return false;
+				}),
+			),
+		);
+		return changed.some(Boolean);
+	}
+
 	list(piAvailable: boolean): EngineInfo[] {
 		const list: EngineInfo[] = [];
 		if (this.pi) {
@@ -95,7 +108,8 @@ export class EngineRegistry {
 				...(reason ? { reason } : {}),
 				...(engine.modelProviders ? { modelProviders: engine.modelProviders } : {}),
 				...(engine.models ? { models: engine.models() } : {}),
-				steer: false,
+				steer: engine.steer ?? false,
+				...(engine.chrome !== undefined ? { chrome: engine.chrome } : {}),
 				compact: true,
 				workflows: false,
 				media: this.media(engine.id),

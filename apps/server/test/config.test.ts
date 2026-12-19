@@ -43,7 +43,7 @@ describe("settings", () => {
 		expect(() => parseConfig("", { TINY_TOKEN: "change-me" })).toThrow("TINY_TOKEN in .env: use at least 16");
 	});
 
-	test("browser origins: only the listed ones and server.publicUrl's, never the Vite dev server by default", () => {
+	test("browser origins: only the listed ones and server.publicUrl's, never another local port by default", () => {
 		expect(parseConfig("").allowedOrigins).toEqual([]);
 		const config = parseConfig(
 			"server: { publicUrl: https://mac.tail.ts.net }\naccess: { allowedOrigins: [https://x.example] }",
@@ -93,6 +93,12 @@ describe("settings", () => {
 		expect(eye("comand: y")).toThrow("mcp.servers.eye.comand");
 		expect(eye("viewTools: run")).toThrow("mcp.servers.eye.viewTools");
 		expect(parseConfig("mcp: { servers: { eye: { command: x, enabled: false } } }").mcpServers).toEqual({});
+		// `default: off`: off in new chats; anything else but on is a mistake.
+		expect(parseConfig("mcp: { servers: { eye: { command: x, default: off } } }").mcpServers.eye?.defaultOn).toBe(
+			false,
+		);
+		expect(parseConfig("mcp: { servers: { eye: { command: x } } }").mcpServers.eye?.defaultOn).toBe(true);
+		expect(eye("default: maybe")).toThrow("mcp.servers.eye.default");
 	});
 
 	test("the address logins return to, and the key that keeps them", () => {

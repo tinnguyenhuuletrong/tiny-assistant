@@ -7,7 +7,7 @@ help: ## show targets
 install: ## install dependencies
 	bun install
 
-dev: ## daemon (watch) + web (vite on :5173)
+dev: ## daemon (watch) + web app (rebuilt on every change, served by the daemon)
 	bun run dev
 
 start: build ## build the web app and run the daemon

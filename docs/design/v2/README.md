@@ -28,6 +28,6 @@ Approved 2026-12-19; steps 1 to 5 built (see [plan.md](plan.md), section 11). Re
 | Vendor CLIs | Always allow; Claude Code's Chrome off by default; agy's MCP endpoint per chat, token per process                                     |
 | Context     | Project files on, as a switchable row; compaction on, always shown in the chat                                                        |
 | Logins      | None of tiny's own yet; Accounts shows the claude and agy status                                                                      |
-| Web app     | React for now; the chat is rebuilt as a native UI later, then React, Tailwind and Vite go                                             |
+| Web app     | Native: plain TypeScript, DOM and CSS, built with Bun's bundler; React, Tailwind and Vite are gone                                    |
 | First demo  | A canvas with images made by agy, driven by an agy chat                                                                               |
 | Build order | Behaviour first: [plan.md](plan.md) section 11                                                                                        |

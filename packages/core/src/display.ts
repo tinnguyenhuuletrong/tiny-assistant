@@ -561,13 +561,40 @@ export function toolSummary(tool: ToolState): string {
 }
 
 /** The models an engine can run, from the daemon's model list. */
-export function modelsForEngine<M extends { provider: string }>(
+export function modelsForEngine<M extends { provider: string; id: string; name?: string }>(
 	engine: { modelProviders?: string[]; models?: readonly M[] } | undefined,
 	models: readonly M[],
 ): M[] {
 	if (engine?.models) return [...engine.models];
 	const providers = engine?.modelProviders;
-	return providers ? models.filter((model) => providers.includes(model.provider)) : [...models];
+	return sortModels(providers ? models.filter((model) => providers.includes(model.provider)) : models);
+}
+
+/** A model's name as a family and a version: "Claude Opus 5.5" is ["Claude Opus", [5, 5]]. */
+function family(name: string): [string, number[]] {
+	const match = /^(.*?)[\s-]*(\d+(?:\.\d+)*)$/.exec(name.trim());
+	return match ? [match[1] ?? "", (match[2] ?? "").split(".").map(Number)] : [name, []];
+}
+
+/**
+ * The order pickers show models in: by provider (as listed), the provider's default first, then families by name, each
+ * newest first ("Claude Fable 5.2", "Claude Fable 5.1", ..., "Claude Haiku 5.5", ...).
+ */
+export function sortModels<M extends { provider: string; id: string; name?: string }>(models: readonly M[]): M[] {
+	const providers = [...new Set(models.map((model) => model.provider))];
+	const rank = (model: M) => (model.id === "default" ? 0 : 1);
+	return [...models].sort((a, b) => {
+		const byProvider = providers.indexOf(a.provider) - providers.indexOf(b.provider);
+		if (byProvider !== 0 || rank(a) !== rank(b)) return byProvider || rank(a) - rank(b);
+		const [familyA, versionA] = family(a.name || a.id);
+		const [familyB, versionB] = family(b.name || b.id);
+		if (familyA !== familyB) return familyA.localeCompare(familyB);
+		for (let i = 0; i < Math.max(versionA.length, versionB.length); i++) {
+			const difference = (versionB[i] ?? 0) - (versionA[i] ?? 0);
+			if (difference !== 0) return difference;
+		}
+		return 0;
+	});
 }
 
 /**
@@ -594,4 +621,54 @@ export function pickEngineDefaults<
 		keys[0] ??
 		null;
 	return { engine, model };
+}
+
+/**
+ * A chat's MCP servers, each on or off. A chat switches a server off by leaving its extension (`mcp:<name>`) out of
+ * its `pi.agent` document, which is in the view: the Tiny loop then never offers its tools, and vendor CLIs never get
+ * the server.
+ */
+export function chatConnectors<S extends { name: string }>(
+	docs: ConversationViewValue["docs"] | undefined,
+	servers: readonly S[],
+): { server: S; on: boolean }[] {
+	const extensions = (docs?.["pi.agent"] as { extensions?: unknown } | undefined)?.extensions;
+	const removed =
+		extensions && typeof extensions === "object" && !Array.isArray(extensions)
+			? ((extensions as { remove?: string[] }).remove ?? [])
+			: [];
+	return servers.map((server) => ({ server, on: !removed.includes(`mcp:${server.name}`) }));
+}
+
+/** Claude in Chrome in a Claude Code chat: what the chat set, else its engine's default. */
+export function chatChrome(docs: ConversationViewValue["docs"] | undefined, engine?: { chrome?: boolean }): boolean {
+	return (docs?.[AGENT_DOC] as AgentLiveData | undefined)?.chrome ?? engine?.chrome ?? false;
+}
+
+/**
+ * How a model provider is named to people. `claude-code` runs Claude models on your Claude subscription (through the
+ * `claude` CLI, in tiny's own loop or as the Claude Code engine): "Claude (subscription)", not to be confused with the
+ * Claude Code engine itself.
+ */
+export function providerName(provider: string): string {
+	return PROVIDER_NAMES[provider] ?? provider;
+}
+
+const PROVIDER_NAMES: Record<string, string> = {
+	"claude-code": "Claude (subscription)",
+	agy: "agy (Google subscription)",
+	anthropic: "Anthropic API",
+	openai: "OpenAI API",
+	google: "Google API",
+	openrouter: "OpenRouter",
+};
+
+/** A workflow's schedule for people: "0 8 * * 1-5 · next Mon 08:00". */
+export function scheduleText(schedule: { cron: string; next?: number } | undefined): string | undefined {
+	if (!schedule) return undefined;
+	if (!schedule.next) return `${schedule.cron} · never runs`;
+	const next = new Date(schedule.next);
+	const day = next.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+	const time = next.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+	return `${schedule.cron} · next ${day} ${time}`;
 }

@@ -9,8 +9,9 @@
  * daemon's own token never leaves it. The server answers plain JSON (no streams): enough for tool calls.
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import type { McpToolDetails } from "@tiny/core/protocol";
 import type { McpConnection } from "../../mcp/connection.ts";
-import { toolDescription } from "../../mcp/tools.ts";
+import { shownNote, signInResult, toolDescription } from "../../mcp/tools.ts";
 import type { ChatTool } from "../types.ts";
 
 type Tool = {
@@ -33,10 +34,36 @@ export function chatServerName(sessionId: number): string {
 	return `tiny-${sessionId}`;
 }
 
+export function isChatServer(name: string): boolean {
+	return /^tiny-\d+$/.test(name);
+}
+
+/**
+ * Which call a result belongs to. agy does not tell MCP servers the ID of its step, so a call is known by its server,
+ * tool and arguments: the same as its `call_mcp_tool` step shows them.
+ */
+export function mcpCallKey(server: string, tool: string, args: unknown): string {
+	return JSON.stringify([server, tool, sorted(args)]);
+}
+
+function sorted(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(sorted);
+	if (typeof value !== "object" || value === null) return value;
+	return Object.fromEntries(
+		Object.keys(value)
+			.sort()
+			.map((key) => [key, sorted((value as Record<string, unknown>)[key])]),
+	);
+}
+
+/** Called before agy gets an MCP result, with its call's key and what the chat's entry should say (an app's view). */
+export type OnAgyResult = (key: string, details: McpToolDetails) => void;
+
 export function startAgyMcp(
 	sessionId: number,
 	tools: readonly ChatTool[],
 	connections: readonly McpConnection[],
+	onResult: OnAgyResult = () => {},
 ): AgyMcp {
 	const servers = new Map<string, { tools: Map<string, Tool>; instructions?: string }>();
 	if (tools.length > 0) {
@@ -68,10 +95,18 @@ export function startAgyMcp(
 						description: toolDescription(connection.name, tool),
 						inputSchema: { ...tool.inputSchema, type: "object" },
 						async call(args, signal) {
+							const key = mcpCallKey(connection.name, tool.name, args);
 							try {
 								const result = await connection.callTool(tool.name, args, { signal });
-								return { content: result.content as unknown[], isError: result.isError === true };
+								const details = await connection.describeResult(tool, result);
+								onResult(key, details);
+								return {
+									content: [...(result.content as unknown[]), ...shownNote(details)],
+									isError: result.isError === true,
+								};
 							} catch (error) {
+								const signIn = signInResult(error, connection.name, tool.name);
+								if (signIn) onResult(key, signIn.details);
 								return {
 									content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
 									isError: true,

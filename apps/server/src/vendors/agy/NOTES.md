@@ -9,6 +9,9 @@ What tiny relies on, and what we saw. Tested with **agy 1.6.1** (`agy --version`
 - `session/load` replays the whole history as `session/update`s before it answers: tiny ignores updates until the
   prompt is sent.
 - Permissions: agy asks with `session/request_permission`; tiny always allows once (a vendor CLI runs itself).
+- Mid-turn messages: one more `session/prompt` while one runs. agy ends the running prompt (its answer comes back,
+  often `cancelled`) and goes on with both asks; the tiny turn ends with the answer to the last prompt. Chunks of the
+  first prompt that arrive after the second was sent join the next message.
 - Tools for agy: `session/new` and `session/load` take MCP servers over HTTP. tiny opens a loopback server per turn
   with a fresh token (`mcp.ts`), because agy stores each session's MCP headers in its own database
   (`~/.gemini/antigravity-cli/conversations/`). The daemon's `TINY_TOKEN` never goes there.
@@ -26,7 +29,9 @@ What tiny relies on, and what we saw. Tested with **agy 1.6.1** (`agy --version`
 - Usage: the answer to `session/prompt` has the turn's tokens (`inputTokens` without the cached ones). No cost: the
   plan's quota pays.
 - `session/new` lists the models (Gemini and Claude, each with thinking levels in the id, such as
-  `gemini-4-neon-high`). tiny shows a known list until the first session, then agy's own.
+  `gemini-4-neon-high`). tiny lists each model once (`groupModels`) and sends the variant nearest the chat's thinking
+  level (`variantFor`). It asks agy for the list at start (a session in `<data>/agy/.models`, about 3 s), and again
+  at each session; until then it shows a known list.
 
 ## When agy changes
 

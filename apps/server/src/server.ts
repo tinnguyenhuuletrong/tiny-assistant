@@ -140,6 +140,7 @@ export function startServer(service: AssistantService): Server<SocketData> {
 		Record<string, (request: Request, url: URL, params: string[]) => Promise<Response>>
 	> = {
 		"/api/state": { GET: async () => json(service.state()) },
+		"/api/accounts": { GET: async () => json(await service.accounts()) },
 		"/api/models/refresh": {
 			POST: async () => {
 				await service.refreshModels();
@@ -168,6 +169,9 @@ export function startServer(service: AssistantService): Server<SocketData> {
 				await service.updateSession(intParam(id, "id"), { archived: true });
 				return json(undefined);
 			},
+		},
+		"/api/sessions/:id/context": {
+			GET: async (_request, _url, [id]) => json(await service.contextReport(intParam(id, "id"))),
 		},
 		"/api/sessions/:id/messages": {
 			POST: async (request, _url, [id]) => {
@@ -221,6 +225,33 @@ export function startServer(service: AssistantService): Server<SocketData> {
 			POST: async (_request, _url, [id]) => {
 				await service.reset(intParam(id, "id"));
 				return json({ ok: true });
+			},
+		},
+		"/api/sessions/:id/file": {
+			GET: async (_request, url, [id]) => {
+				const path = service.chatFile(intParam(id, "id"), url.searchParams.get("path") ?? "");
+				const file = Bun.file(path);
+				const type = file.type.split(";")[0]!;
+				// Images and PDFs as they are; text (code, Markdown, pages, SVG) as plain text, never run as the app; anything
+				// else downloads. Sandboxed and unsniffed, like uploads.
+				const head = new Uint8Array(await file.slice(0, 8192).arrayBuffer());
+				const text = !head.includes(0);
+				const shown = isViewable(type) && type !== "image/svg+xml" ? type : text ? "text/plain; charset=utf-8" : "";
+				const name = encodeURIComponent(path.split(sep).pop() ?? "file");
+				return new Response(file, {
+					headers: {
+						"content-type": shown || "application/octet-stream",
+						"content-disposition": `${shown ? "inline" : "attachment"}; filename*=UTF-8''${name}`,
+						"x-content-type-options": "nosniff",
+						...(type === "application/pdf"
+							? {}
+							: {
+									"content-security-policy":
+										"sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
+								}),
+						"cache-control": "no-store",
+					},
+				});
 			},
 		},
 		"/api/sessions/:id/entries": {

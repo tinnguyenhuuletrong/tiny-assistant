@@ -10,7 +10,29 @@
  *
  * To add one: implement `Engine` in a module next to this one and list it in `./index.ts`.
  */
-import type { ModelInfo, ThinkingLevel } from "@tiny/core/protocol";
+import type { AccountInfo, EngineContext, ModelInfo, ThinkingLevel } from "@tiny/core/protocol";
+
+/** Runs a CLI's status command: its output, or why it failed. Ten seconds at most. */
+export async function runStatus(
+	command: string,
+	args: string[],
+	env: Record<string, string | undefined>,
+): Promise<{ ok: boolean; out: string; err: string }> {
+	try {
+		const child = Bun.spawn([command, ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", cwd: "/" });
+		const timer = setTimeout(() => child.kill(), 10_000);
+		const [out, err, code] = await Promise.all([
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
+			child.exited,
+		]);
+		clearTimeout(timer);
+		return { ok: code === 0, out, err: err.trim() || (code === 0 ? "" : out.trim() || `exited with ${code}`) };
+	} catch (error) {
+		return { ok: false, out: "", err: error instanceof Error ? error.message : String(error) };
+	}
+}
+
 import type { PreparedAttachment } from "../attachments.ts";
 import type { McpConnection } from "../mcp/connection.ts";
 
@@ -72,11 +94,71 @@ export type TurnInput = {
 	resume: string | null;
 	/** The MCP servers of tiny.yaml whose tools are known. Calls wait for a server that is not connected yet. */
 	mcp: readonly McpConnection[];
+	/** Claude in Chrome, as the chat set it; absent: the engine's setting. */
+	chrome?: boolean;
+	/** False: the chat switched the project's instructions files (CLAUDE.md, AGENTS.md) off. */
+	projectFiles?: boolean;
 	/** tiny's own tools for this chat (the custom UI's `ui_*`): give them to the model as MCP tools of a server "tiny". */
 	tools: readonly ChatTool[];
 	/** Aborted when the user stops the turn or the daemon shuts down. The engine must stop its process. */
 	signal: AbortSignal;
+	/**
+	 * Messages the user sends while the turn runs, for an engine that takes them (`steer`). Report each with a `steered`
+	 * event once it is part of the turn, and `close()` before deciding the turn is over: what comes after runs as the
+	 * next turn.
+	 */
+	steering: Steering;
 };
+
+/** A message sent mid-turn. `id` is unique; an engine that tags messages (Claude Code's uuid) may use it. */
+export type SteerMessage = { id: string; prompt: string; attachments: PreparedAttachment[] };
+
+export interface Steering {
+	/** The next message sent mid-turn, as soon as there is one; null once closed. */
+	next(): Promise<SteerMessage | null>;
+	/** Take no more. Messages already handed out by `next()` stay the engine's to deliver. */
+	close(): void;
+}
+
+/** Messages sent mid-turn, waiting for the engine. `close()` gives back what it never took. */
+export class Inbox<T extends { id: string }> {
+	readonly #items: T[] = [];
+	#waiting: ((item: T | null) => void) | undefined;
+	#closed = false;
+
+	get closed(): boolean {
+		return this.#closed;
+	}
+
+	/** False once closed: the caller runs the message as the next turn instead. */
+	push(item: T): boolean {
+		if (this.#closed) return false;
+		const waiting = this.#waiting;
+		this.#waiting = undefined;
+		if (waiting) waiting(item);
+		else this.#items.push(item);
+		return true;
+	}
+
+	next(): Promise<T | null> {
+		if (this.#items.length > 0) return Promise.resolve(this.#items.shift()!);
+		if (this.#closed) return Promise.resolve(null);
+		return new Promise((resolve) => {
+			this.#waiting = resolve;
+		});
+	}
+
+	/** Close, and give back what was never taken. */
+	close(): T[] {
+		this.#closed = true;
+		this.#waiting?.(null);
+		this.#waiting = undefined;
+		return this.#items.splice(0);
+	}
+}
+
+/** For engines without steering, and tests: never a message. */
+export const NO_STEERING: Steering = { next: () => new Promise(() => {}), close: () => {} };
 
 export type TurnEvent =
 	/** The engine's session handle, for `resume` on the next turn. Report it as early as possible. */
@@ -91,6 +173,10 @@ export type TurnEvent =
 	| { type: "toolResult"; message: ToolResultMessage }
 	/** The engine is retrying a failed model request at `at`. */
 	| { type: "retry"; at: number; error: string }
+	/** A message sent mid-turn (`steering`) is now part of the turn: it goes into the transcript here. */
+	| { type: "steered"; id: string }
+	/** What fills the engine's context now, as the engine reports it. */
+	| { type: "context"; context: EngineContext }
 	/** Worth showing, but not a message: loaded MCP servers, a compaction, a warning. */
 	| { type: "notice"; level: "info" | "warn" | "error"; text: string }
 	/**
@@ -118,8 +204,16 @@ export interface Engine {
 	readonly note: string;
 	/** Model providers whose models this engine can run; absent: all. */
 	readonly modelProviders?: string[];
+	/** Takes messages mid-turn, through `TurnInput.steering`. Without it they wait for the next turn. */
+	readonly steer?: boolean;
+	/** The account its CLI is signed in to. */
+	account?(): Promise<AccountInfo>;
+	/** Has Claude in Chrome, on by default when true; each chat may switch it (`TurnInput.chrome`). */
+	readonly chrome?: boolean;
 	/** The engine's own models, when it brings them (agy): the only ones its chats can pick. */
 	models?(): ModelInfo[];
+	/** Ask the CLI for its current models (at start, in the background); true when the list changed. */
+	refreshModels?(): Promise<boolean>;
 	/**
 	 * File types the engine gives the model natively (`image/*`, `application/pdf`, `video/*`, ...). Every other file
 	 * still reaches it, as a path. `maxFileBytes` defaults to the daemon's upload limit.

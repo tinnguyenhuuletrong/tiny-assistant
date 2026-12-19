@@ -39,6 +39,7 @@ import {
 	type WorkflowStepData,
 } from "@tiny/core/protocol";
 import { withoutSecrets } from "./mcp/env.ts";
+import { parseCron } from "./schedule.ts";
 
 export const WorkflowStarted = defineEntry<WorkflowStartedData & { input: JsonValue }>(ENTRY_KINDS.workflowStarted);
 export const WorkflowStep = defineEntry<WorkflowStepData>(ENTRY_KINDS.workflowStep);
@@ -117,11 +118,28 @@ type RunState = { phase: "run" } | { phase: "rollback"; error: string };
 type Runtime = TaskRuntime<RunInput, RunState, JsonValue, object>;
 type Task = RunningTask<RunInput, RunState, JsonValue>;
 
+/** A workflow's schedule as cron and input (none: `undefined`, validated like any run's). */
+export function scheduleOf(def: WorkflowDefinition<unknown>): { cron: string; input: unknown; project?: string } {
+	const schedule = def.schedule;
+	return typeof schedule === "string" ? { cron: schedule, input: undefined } : { input: undefined, ...schedule! };
+}
+
 /** The live set of workflow definitions, replaced as files change. */
 export class WorkflowCatalog {
 	readonly #defs = new Map<string, { def: WorkflowDefinition<unknown>; source: string }>();
 
 	set(def: WorkflowDefinition<unknown>, source: string): void {
+		if (def.schedule !== undefined) {
+			try {
+				const { cron, input } = scheduleOf(def);
+				parseCron(cron);
+				this.validate(def.name, input, def);
+			} catch (error) {
+				// Kept, without its schedule: it still runs by hand.
+				console.warn(`[assistant] ${source}: workflow "${def.name}" is not scheduled: ${messageOf(error)}`);
+				def = { ...def, schedule: undefined };
+			}
+		}
 		this.#defs.set(def.name, { def, source });
 		for (const example of def.examples ?? []) {
 			try {
@@ -149,14 +167,15 @@ export class WorkflowCatalog {
 				description: def.description,
 				input: def.input === undefined ? undefined : JSON.parse(JSON.stringify(def.input)),
 				...(def.examples?.length ? { examples: JSON.parse(JSON.stringify(def.examples)) } : {}),
+				...(def.schedule !== undefined ? { schedule: { cron: scheduleOf(def).cron } } : {}),
 				source,
 			}))
 			.sort((a, b) => a.name.localeCompare(b.name));
 	}
 
 	/** Validate (and coerce) a run's input against the workflow's schema. */
-	validate(name: string, input: unknown): JsonValue {
-		const def = this.get(name);
+	validate(name: string, input: unknown, definition?: WorkflowDefinition<unknown>): JsonValue {
+		const def = definition ?? this.get(name);
 		if (!def) throw new Error(`Unknown workflow "${name}"`);
 		if (def.input === undefined) return (input ?? null) as JsonValue;
 		const result = compile(def.input as never, { coerce: true }).parse(input ?? {});

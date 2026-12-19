@@ -369,13 +369,19 @@ it (the vendor folders with agy, step 3), not up front.
 
 ### Status
 
-Steps 1 to 5 are built (branch `v2`). What is different from the table:
+All eleven steps are built (branch `v2`). What is different from the table:
 
-- Messages sent during an agy turn queue and run next, as in Claude Code chats; true mid-turn input is step 6.
 - The demo has no running timer and the view no refresh button: a view redraws on every change, so neither was needed.
 - The user guide for custom UIs is [docs/custom-ui.md](../../custom-ui.md); this folder keeps the reasons.
-
-Next: steps 6 to 11.
+- Step 7: a chat switches an MCP server off by leaving its extension (`mcp:<server>`) out of the chat's `pi.agent`, so
+  the switch is durable and in every client's view without new state. Claude in Chrome is a switch in `tiny.agent`.
+- Step 8: the project's file is its own extension (`tiny-project-files`), switched the same way. Tiny chats count
+  their context from pi-durable's next request; Claude Code reports its own (`getContextUsage`) after each turn.
+- Step 10: when each scheduled workflow last ran is kept in `app_meta`, checked every 30 seconds, not a sleeping
+  pi-durable task: a task would have to start a run (a new session) from a phase and follow every reload of the
+  workflow files. The runs themselves are ordinary durable workflow runs.
+- Step 11: `lib/dom.ts` (an element helper, a keyed list sync, a scope for cleanups) is all the framework there is;
+  CSS is one plain file per part of the app on tiny.css's variables; `build.ts` bundles with Bun.
 
 ## 12. Not doing
 

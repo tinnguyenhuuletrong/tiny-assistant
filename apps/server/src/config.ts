@@ -62,6 +62,11 @@ export type Config = {
 		/** `claude` executable, a name on the PATH or a path. */
 		command: string;
 		permissionMode: "default" | "acceptEdits" | "bypassPermissions" | "plan" | "dontAsk" | "auto";
+		/**
+		 * `minimal`: Claude Code's own prompt and tools, the project's CLAUDE.md and settings, tiny's MCP servers.
+		 * `full`: also your user settings (skills, plugins, hooks, MCP servers), as `claude` starts.
+		 */
+		setup: "minimal" | "full";
 		/** Claude in Chrome: on, off, or undefined to follow your Claude Code settings. */
 		chrome: boolean | undefined;
 		/** Let the CLI use `ANTHROPIC_API_KEY` (API billing) instead of your Claude login. */
@@ -99,6 +104,8 @@ export type Config = {
 export type McpServer = (({ kind: "stdio" } & McpStdioServerConfig) | ({ kind: "http" } & McpHttpServerConfig)) & {
 	/** Tools the server's apps may call without asking, besides those it marks as read-only. */
 	viewTools?: string[];
+	/** False: off in new chats (`default: off`); each chat can switch it. */
+	defaultOn?: boolean;
 };
 
 export type ClaudeTelemetry = {
@@ -137,6 +144,7 @@ const ConfigFile = obj({
 		obj({
 			command: opt(str({ minLength: 1 })),
 			permissionMode: opt(oneOf(["default", "acceptEdits", "bypassPermissions", "plan", "dontAsk", "auto"])),
+			setup: opt(oneOf(["minimal", "full"])),
 			chrome: opt(oneOf(["on", "off", "settings", true, false])),
 			useApiKey: opt(bool()),
 			telemetry: opt(obj({ endpoint: str({ pattern: "^https?://[^/]" }), content: opt(bool()) })),
@@ -217,7 +225,9 @@ function resolveValues(value: unknown, env: Env, path: string, problems: string[
 }
 
 /** Fields tiny adds to the usual server entry. */
-const serverExtras = compile(obj({ viewTools: opt(arr(str({ minLength: 1 }))) }));
+const serverExtras = compile(
+	obj({ viewTools: opt(arr(str({ minLength: 1 }))), default: opt(oneOf(["on", "off", true, false])) }),
+);
 
 /** Published from `site/` by the project. Anyone's tiny may use it: it says only where logins return on this machine. */
 const CLIENT_METADATA_URL = "https://tinnguyenhuuletrong.github.io/tiny-assistant/oauth/client.json";
@@ -250,8 +260,15 @@ function mcpServers(entries: Record<string, unknown>, folder: string, problems: 
 		else if (name.length > MAX_SERVER_NAME)
 			problems.push(`mcp.servers.${name}: a name can have at most ${MAX_SERVER_NAME} characters`);
 		else if (result.config.enabled === false) continue;
-		else if (result.kind === "http") servers[name] = { ...result.config, kind: "http" };
-		else servers[name] = { ...result.config, kind: "stdio", cwd: resolvePath(result.config.cwd ?? ".", folder) };
+		else {
+			const { default: chats, ...config } = result.config as typeof result.config & { default?: unknown };
+			const defaultOn = chats !== "off" && chats !== false;
+			if (result.kind === "http") servers[name] = { ...(config as McpHttpServerConfig), kind: "http", defaultOn };
+			else {
+				const stdio = config as McpStdioServerConfig;
+				servers[name] = { ...stdio, kind: "stdio", cwd: resolvePath(stdio.cwd ?? ".", folder), defaultOn };
+			}
+		}
 	}
 	return servers;
 }
@@ -327,7 +344,7 @@ export function parseConfig(
 	if (problems.length > 0) throw new ConfigError(source, problems);
 
 	const path = (value: string) => resolvePath(value, folder);
-	const chrome = file.claude?.chrome ?? "on";
+	const chrome = file.claude?.chrome ?? "off";
 	const telemetry = file.claude?.telemetry;
 	const port = file.server?.port ?? 7777;
 	return {
@@ -347,6 +364,7 @@ export function parseConfig(
 		claude: {
 			command: file.claude?.command ?? (env.PI_CLAUDE_CODE_COMMAND || "claude"),
 			permissionMode: file.claude?.permissionMode ?? "bypassPermissions",
+			setup: file.claude?.setup ?? "minimal",
 			chrome: chrome === "settings" ? undefined : chrome === "on" || chrome === true,
 			useApiKey: file.claude?.useApiKey ?? false,
 			otel: telemetry && {
@@ -365,7 +383,7 @@ export function parseConfig(
 			...(file.access?.allowedHosts ?? []).map((host) => host.toLowerCase()),
 			...(publicUrl ? [new URL(publicUrl).hostname] : []),
 		],
-		// The Vite dev server needs no entry: it proxies with the browser's own Host, so its origin is the daemon's.
+		// A proxy in front needs no entry when it passes the browser's own Host: its origin is then the daemon's.
 		allowedOrigins: [...(file.access?.allowedOrigins ?? []), ...(publicUrl ? [publicUrl] : [])],
 		allowAnyNetwork: file.access?.allowAnyNetwork ?? false,
 		limits: { dailyUsd: file.limits?.dailyUsd },

@@ -33,6 +33,31 @@ function readSmall(path: string, limit = 32_000): string | undefined {
 
 const PROJECT_FILES = ["AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md"];
 
+/** The project's instructions file in a working directory, the first of `PROJECT_FILES` that has any text. */
+export function projectFile(cwd: string | undefined): { name: string; text: string } | undefined {
+	if (!cwd) return undefined;
+	for (const name of PROJECT_FILES) {
+		const text = readSmall(join(cwd, name))?.trim();
+		if (text) return { name, text };
+	}
+	return undefined;
+}
+
+/** The extension that brings the project's instructions file: a chat leaves it out to switch them off. */
+export const PROJECT_FILES_EXTENSION = "tiny-project-files";
+
+export function createProjectFilesExtension(): Extension {
+	return defineExtension({
+		name: PROJECT_FILES_EXTENSION,
+		sections: [
+			section("project_instructions", (input) => {
+				const file = projectFile(input.env?.cwd);
+				return file && `From ${file.name} in the working directory:\n\n${file.text}`;
+			}),
+		],
+	});
+}
+
 export function createPromptExtension(assistantDir: string): Extension {
 	return defineExtension({
 		name: "tiny-prompt",
@@ -49,15 +74,6 @@ export function createPromptExtension(assistantDir: string): Extension {
 						: `Working directory: none (a plain chat). Your tools run in the user's home folder (${homedir()}). If anything else names a working directory (such as notes from the model runtime), ignore it: that is where the assistant's daemon runs.`,
 				);
 				return lines.join("\n");
-			}),
-			section("project_instructions", (input) => {
-				const cwd = input.env?.cwd;
-				if (!cwd) return undefined;
-				for (const name of PROJECT_FILES) {
-					const text = readSmall(join(cwd, name));
-					if (text?.trim()) return `From ${name} in the working directory:\n\n${text.trim()}`;
-				}
-				return undefined;
 			}),
 		],
 	});

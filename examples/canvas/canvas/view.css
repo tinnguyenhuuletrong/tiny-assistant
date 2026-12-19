@@ -11,17 +11,28 @@ body {
 	font-family: var(--tiny-font);
 }
 
+/* The board scrolls; the world inside it holds the notes in board units and is scaled by the zoom. */
 #board {
+	position: fixed;
+	inset: 0;
+	overflow: auto;
+	background-image: radial-gradient(var(--tiny-border) 1px, transparent 1px);
+	background-size: calc(24px * var(--zoom, 1)) calc(24px * var(--zoom, 1));
+	background-attachment: local;
+}
+#space {
 	position: relative;
 	min-width: 100%;
 	min-height: 100%;
-	overflow: auto;
-	background-image: radial-gradient(var(--tiny-border) 1px, transparent 1px);
-	background-size: 24px 24px;
+}
+#world {
+	position: absolute;
+	inset: 0 auto auto 0;
+	transform-origin: 0 0;
 }
 
 #hint {
-	position: absolute;
+	position: fixed;
 	inset: 40% 0 auto;
 	margin: 0;
 	text-align: center;
@@ -74,6 +85,7 @@ body {
 	width: 100%;
 	margin-top: 8px;
 	border-radius: calc(var(--tiny-radius) / 2);
+	cursor: zoom-in;
 }
 .note .remove {
 	position: absolute;
@@ -100,4 +112,74 @@ body {
 	border-radius: var(--tiny-radius);
 	background: var(--tiny-danger);
 	color: #fff;
+}
+
+#zoom {
+	position: fixed;
+	left: 12px;
+	bottom: 12px;
+	display: flex;
+	align-items: center;
+	padding: 2px;
+	border: 1px solid var(--tiny-border);
+	border-radius: var(--tiny-radius);
+	background: var(--tiny-surface);
+	box-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
+}
+#zoom button {
+	min-width: 28px;
+	height: 28px;
+	padding: 0 6px;
+	border: 0;
+	border-radius: calc(var(--tiny-radius) - 2px);
+	background: none;
+	color: var(--tiny-muted);
+	font: 13px var(--tiny-font);
+	font-variant-numeric: tabular-nums;
+	cursor: pointer;
+}
+#zoom button:hover {
+	background: var(--tiny-surface-2);
+	color: var(--tiny-fg);
+}
+#zoom #zoom-level {
+	min-width: 48px;
+}
+
+/* A picture at full size: any click or Escape closes it. */
+#lightbox {
+	max-width: 94vw;
+	max-height: 94vh;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: #fff;
+	text-align: center;
+	cursor: zoom-out;
+}
+#lightbox::backdrop {
+	background: rgb(0 0 0 / 0.8);
+}
+#lightbox img {
+	display: block;
+	max-width: 94vw;
+	max-height: calc(94vh - 3em);
+	margin: 0 auto;
+	border-radius: var(--tiny-radius);
+	object-fit: contain;
+}
+#lightbox .caption {
+	margin: 8px 0 0;
+	font-size: 14px;
+	white-space: pre-wrap;
+}
+#lightbox .caption:empty {
+	display: none;
+}
+#lightbox .full {
+	display: inline-block;
+	margin-top: 6px;
+	color: #fff;
+	font-size: 13px;
+	opacity: 0.8;
 }

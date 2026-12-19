@@ -29,6 +29,8 @@ import {
 	type AssistantPart,
 	type AttachmentInfo,
 	buildDisplay,
+	chatChrome,
+	chatConnectors,
 	chatHash,
 	type DisplayItem,
 	type EngineInfo,
@@ -40,7 +42,9 @@ import {
 	modelsForEngine,
 	type ProjectInfo,
 	pickEngineDefaults,
+	providerName,
 	type SessionInfo,
+	scheduleText,
 	sessionUsage,
 	summarizeLive,
 	type ThinkingLevel,
@@ -752,7 +756,7 @@ async function command(line: string): Promise<void> {
 	switch (name) {
 		case "help":
 			notify(
-				"/new /sessions /project [path] /engine /model /mcp /attach /detach /thinking <lvl> /run <wf> [json] /answer /rename /archive /pin /compact /reset /continue /steer /earlier /quit",
+				"/new /sessions /project [path] /engine /model /mcp /chrome /context /accounts /attach /detach /thinking <lvl> /run <wf> [json] /answer /rename /archive /pin /compact /reset /continue /steer /earlier /quit",
 			);
 			return;
 		case "new":
@@ -781,11 +785,38 @@ async function command(line: string): Promise<void> {
 				render();
 			});
 			return;
+		case "accounts": {
+			notify("Asking the CLIs…");
+			const report = await client.accounts();
+			const lines: string[] = [];
+			for (const engine of report.engines) {
+				const account = engine.account;
+				const state = !engine.available
+					? `not available: ${engine.reason ?? "unknown reason"}`
+					: account?.signedIn
+						? [account.who, account.plan && `${account.plan} plan`].filter(Boolean).join(", ") || "signed in"
+						: `not signed in${account?.error ? ` (${account.error})` : ""}`;
+				lines.push(`${engine.name}: ${state}`);
+				for (const detail of account?.details ?? []) lines.push(`  ${detail.label}: ${detail.value}`);
+				if (account) lines.push(`  ${account.signedIn ? "Switch accounts" : "Sign in"}: run \`${account.signIn}\``);
+			}
+			for (const server of client.mcpServers())
+				if (server.signedIn || server.state === "sign-in" || server.wantsSignIn)
+					lines.push(
+						`MCP ${server.name}: ${server.signedIn ? `signed in${server.signedIn === "kept" ? "" : " until tiny restarts"}` : "needs a sign-in (/mcp <server>)"}`,
+					);
+			notify(lines.join("\n") || "Nothing to sign in to", "info", 60_000);
+			return;
+		}
 		case "mcp": {
 			const line = (server: McpServerInfo) =>
 				`${server.name}: ${server.state}, ${server.tools} tools${server.reason ? ` (${server.reason})` : ""}`;
 			const [server = "", action] = arg.split(/\s+/);
-			if (/^https?:/.test(arg)) notify(line(await client.finishMcpSignIn(arg)));
+			const docs = ui.sessionId !== null ? client.views.get(ui.sessionId)?.value.docs : undefined;
+			if ((server === "on" || server === "off") && action) {
+				await client.updateSession(needSession(), { connectors: { [action]: server === "on" } });
+				notify(`${action} is ${server} in this chat, from its next turn`);
+			} else if (/^https?:/.test(arg)) notify(line(await client.finishMcpSignIn(arg)));
 			else if (action === "json") {
 				const path = join(
 					process.cwd(),
@@ -804,7 +835,21 @@ async function command(line: string): Promise<void> {
 			} else if (arg) {
 				const server = await client.reconnectMcpServer(arg);
 				notify(line(server), server.state === "ready" ? "info" : "error");
-			} else notify(client.mcpServers().map(line).join(" · ") || "No MCP servers in assistant/tiny.yaml");
+			} else
+				notify(
+					chatConnectors(docs, client.mcpServers())
+						.map(({ server, on }) => `${line(server)}${ui.sessionId !== null && !on ? " (off in this chat)" : ""}`)
+						.join(" · ") || "No MCP servers in assistant/tiny.yaml",
+				);
+			return;
+		}
+		case "chrome": {
+			const id = needSession();
+			const engine = client.engines().find((candidate) => candidate.id === current()?.engine);
+			if (engine?.id !== "claude-code") throw new Error("Claude in Chrome is for Claude Code chats");
+			const on = arg ? arg === "on" : !chatChrome(client.views.get(id)?.value.docs, engine);
+			await client.updateSession(id, { chrome: on });
+			notify(`Claude in Chrome is ${on ? "on" : "off"} in this chat, from its next turn`);
 			return;
 		}
 		case "engine": {
@@ -843,7 +888,7 @@ async function command(line: string): Promise<void> {
 				modelsForEngine(currentEngine(), client.models()).map((model) => ({
 					value: `${model.provider}/${model.id}`,
 					label: model.name,
-					description: `${model.provider}${model.contextWindow ? ` · ${Math.round(model.contextWindow / 1000)}k` : ""}`,
+					description: `${providerName(model.provider)}${model.contextWindow ? ` · ${Math.round(model.contextWindow / 1000)}k` : ""}`,
 				})),
 				async (item) => {
 					if (id !== null) await client.updateSession(id, { model: item.value });
@@ -956,6 +1001,41 @@ async function command(line: string): Promise<void> {
 			if (!openInBrowser(url)) notify(`Open it in a browser: ${url}`, "info", 15_000);
 			return;
 		}
+		case "context": {
+			const id = needSession();
+			const [what, value] = arg.split(/\s+/);
+			if (what === "project" && (value === "on" || value === "off")) {
+				await client.updateSession(id, { projectFiles: value === "on" });
+				notify(`Project files are ${value} in this chat, from its next turn`);
+				return;
+			}
+			const report = await client.context(id);
+			const size = (tokens: number) => (tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : String(tokens));
+			const head = `${size(report.total)} tokens${report.window ? ` of ${size(report.window)} (${Math.round((report.total / report.window) * 100)}%)` : ""}`;
+			const rows = report.rows.map(
+				(row) => `  ${row.label}: ${size(row.tokens)}${row.detail ? ` (${row.detail})` : ""}`,
+			);
+			const switches = report.switches.map(
+				(item) =>
+					`  [${item.on ? "x" : " "}] ${item.kind === "mcp" ? `MCP ${item.name}` : `project files (${item.name})`}${item.tokens !== undefined ? ` ~${size(item.tokens)}` : ""}`,
+			);
+			const note =
+				report.source === "estimate"
+					? "counted by tiny"
+					: report.source === "engine"
+						? "as the engine reported after its last turn"
+						: "not reported yet";
+			notify(
+				[
+					`Context: ${head}, ${note}`,
+					...rows,
+					...(switches.length ? ["Switches (/mcp on|off, /context project on|off):", ...switches] : []),
+				].join("\n"),
+				"info",
+				60_000,
+			);
+			return;
+		}
 		case "compact":
 			await client.compact(needSession(), arg || undefined);
 			notify("Compacting…");
@@ -1030,10 +1110,13 @@ const commands: SlashCommand[] = [
 				.map((engine) => ({ value: engine.id, label: engine.name, description: engine.note })),
 	},
 	{ name: "model", description: "Change model" },
+	{ name: "chrome", description: "Claude in Chrome in this Claude Code chat", argumentHint: "[on|off]" },
+	{ name: "accounts", description: "The accounts the engines' CLIs and the MCP servers are signed in to" },
 	{
 		name: "mcp",
-		description: "MCP servers and their state; with a name: reconnect or sign in; json: save what it offers",
-		argumentHint: "[server] [json]",
+		description:
+			"MCP servers and their state; on|off <server>: switch one in this chat; a name: reconnect or sign in; json: save what it offers",
+		argumentHint: "[on|off] [server] [json]",
 		getArgumentCompletions: (prefix) =>
 			client
 				.mcpServers()
@@ -1049,13 +1132,22 @@ const commands: SlashCommand[] = [
 			client
 				.workflows()
 				.filter((wf) => wf.name.startsWith(prefix))
-				.map((wf) => ({ value: wf.name, label: wf.name, description: wf.description })),
+				.map((wf) => ({
+					value: wf.name,
+					label: wf.name,
+					description: [wf.description, scheduleText(wf.schedule)].filter(Boolean).join(" · "),
+				})),
 	},
 	{ name: "answer", description: "Answer the question a workflow is waiting on", argumentHint: "[answer]" },
 	{ name: "rename", description: "Rename this session", argumentHint: "<title>" },
 	{ name: "pin", description: "Pin / unpin this session" },
 	{ name: "archive", description: "Archive this session" },
 	{ name: "open", description: "Open this chat's custom UI in the browser" },
+	{
+		name: "context",
+		description: "What the model sees, block by block; project on|off switches the project's file",
+		argumentHint: "[project on|off]",
+	},
 	{ name: "compact", description: "Summarize older context", argumentHint: "[instructions]" },
 	{ name: "reset", description: "Start a fresh context in this session" },
 	{ name: "continue", description: "Resume after a failed or stopped run" },

@@ -50,6 +50,11 @@ export function basename(path: string): string {
 	return index >= 0 ? trimmed.slice(index + 1) || trimmed : trimmed;
 }
 
-export function cn(...classes: (string | false | null | undefined)[]): string {
-	return classes.filter(Boolean).join(" ");
+/** A workflow run's chat is titled "⚙ name", for the TUI; where the web app draws its own workflow icon, the mark goes. */
+export function withoutWorkflowMark(title: string): string {
+	return title.replace(/^⚙\s*/, "");
+}
+
+export function hasWorkflowMark(title: string): boolean {
+	return title.startsWith("⚙");
 }

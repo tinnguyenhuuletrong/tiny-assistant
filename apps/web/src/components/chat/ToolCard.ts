@@ -1,0 +1,257 @@
+import { type ToolState, toolSummary } from "@tiny/core";
+import {
+	ChevronRight,
+	CircleCheck,
+	CircleX,
+	Clock,
+	FilePen,
+	FileText,
+	Folder,
+	Globe,
+	type IconNode,
+	Search,
+	Terminal,
+	Wrench,
+} from "lucide";
+import { type Child, cn, fill, h, icon, type View } from "../../lib/dom.ts";
+import { copyButton } from "../ui/CopyButton.ts";
+import { spinner } from "../ui/Spinner.ts";
+import { hasApp, type McpView, signInHint, signInHintServer } from "./McpView.ts";
+
+const str = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+
+function toolIcon(name: string): SVGElement {
+	const n = name.toLowerCase();
+	let node: IconNode = Wrench;
+	if (n === "bash" || n.includes("shell") || n.includes("exec")) node = Terminal;
+	else if (n === "edit" || n === "write" || n.includes("patch")) node = FilePen;
+	else if (n === "read" || n.includes("cat")) node = FileText;
+	else if (n === "grep" || n === "find" || n.includes("search")) node = Search;
+	else if (n === "ls" || n.includes("dir")) node = Folder;
+	else if (n.includes("fetch") || n.includes("web") || n.includes("http")) node = Globe;
+	return icon(node, { size: 3.5 });
+}
+
+function statusIcon(status: ToolState["status"]): SVGElement {
+	switch (status) {
+		case "running":
+		case "pending":
+			return spinner(3.5, "muted");
+		case "parked":
+			return icon(Clock, { size: 3.5, class: "tool-warn" });
+		case "done":
+			return icon(CircleCheck, { size: 3.5, class: "tool-success" });
+		case "error":
+			return icon(CircleX, { size: 3.5, class: "tool-danger" });
+	}
+}
+
+function output(text: string, extra?: string | false): HTMLPreElement {
+	return h("pre", { class: cn("tool-output scroll-thin", extra) }, text);
+}
+
+/** A unified diff (or old/new text pair) with added and removed lines tinted. */
+function diff(text: string): HTMLPreElement {
+	return h(
+		"pre",
+		{ class: "tool-diff scroll-thin" },
+		text.split("\n").map((line) => {
+			const tone =
+				line.startsWith("+") && !line.startsWith("+++")
+					? "add"
+					: line.startsWith("-") && !line.startsWith("---")
+						? "del"
+						: line.startsWith("@@")
+							? "hunk"
+							: "";
+			return h("div", { class: cn("tool-diff-line", tone) }, line || " ");
+		}),
+	);
+}
+
+function editDiff(args: Record<string, unknown>, details: unknown): string | null {
+	const fromDetails = str((details as { diff?: unknown } | undefined)?.diff);
+	if (fromDetails) return fromDetails;
+	const pairs: { oldText: string; newText: string }[] = [];
+	const single = {
+		oldText: str(args.oldText) ?? str(args.old_string),
+		newText: str(args.newText) ?? str(args.new_string),
+	};
+	if (single.oldText !== undefined && single.newText !== undefined)
+		pairs.push({ oldText: single.oldText, newText: single.newText });
+	if (Array.isArray(args.edits)) {
+		for (const edit of args.edits as Record<string, unknown>[]) {
+			const oldText = str(edit?.oldText) ?? str(edit?.old_string);
+			const newText = str(edit?.newText) ?? str(edit?.new_string);
+			if (oldText !== undefined && newText !== undefined) pairs.push({ oldText, newText });
+		}
+	}
+	if (pairs.length === 0) return null;
+	return pairs
+		.map(({ oldText, newText }) =>
+			[...oldText.split("\n").map((l) => `-${l}`), ...newText.split("\n").map((l) => `+${l}`)].join("\n"),
+		)
+		.join("\n@@\n");
+}
+
+function section(label: string, content: Child, copy?: string): HTMLElement {
+	return h(
+		"div",
+		{ class: "tool-section" },
+		h("div", { class: "tool-section-head" }, h("span", null, label), copy !== undefined && copyButton(() => copy)),
+		content,
+	);
+}
+
+/** The call's input and output, for the open card. Returns the live output, to follow it. */
+function toolBody(tool: ToolState): { nodes: Child[]; live: HTMLPreElement | null } {
+	const name = tool.name.toLowerCase();
+	const args = tool.args;
+	const path = str(args.path) ?? str(args.file_path);
+	const error = tool.status === "error";
+	const outputPre = tool.output ? output(tool.output, error && "tool-danger") : null;
+	const outputSection = outputPre ? section(error ? "Error" : "Output", outputPre, tool.output) : null;
+	const live = tool.status === "running" ? outputPre : null;
+
+	if (name === "bash") {
+		const command = str(args.command) ?? "";
+		return {
+			nodes: [
+				section(
+					"Command",
+					h("pre", { class: "tool-command scroll-thin" }, h("span", { class: "tool-prompt" }, "$ "), command),
+					command,
+				),
+				outputSection,
+			],
+			live,
+		};
+	}
+	if (name === "edit" || name === "write") {
+		const changes = name === "edit" ? editDiff(args, tool.details) : null;
+		const content = name === "write" ? str(args.content) : undefined;
+		return {
+			nodes: [
+				path && h("div", { class: "tool-path" }, path),
+				changes && section("Changes", diff(changes)),
+				content !== undefined && section("Content", output(content), content),
+				error || (!changes && content === undefined) ? outputSection : null,
+			],
+			live,
+		};
+	}
+	const argsJson = Object.keys(args).length > 0 ? JSON.stringify(args, null, 2) : "";
+	return { nodes: [argsJson && section("Input", output(argsJson, "muted")), outputSection], live };
+}
+
+function lastLine(text: string): string {
+	const trimmed = text.trimEnd();
+	return trimmed.slice(trimmed.lastIndexOf("\n") + 1).slice(0, 200);
+}
+
+/** Where a call's app comes from: the message list keeps one per call, so it lives on when its card is built again. */
+export type AppSource = (tool: ToolState) => McpView;
+
+export type ToolCardView = View & { update(tool: ToolState): void };
+
+/** A tool call: one compact line that expands to its input and output, with the call's app under it when it has one. */
+export function toolCard(appFor: AppSource): ToolCardView {
+	let tool: ToolState | undefined;
+	let open = false;
+	/** Once there, the app stays until its call ended without a result. */
+	let app = false;
+	let drawnHead = "";
+	let drawnBody: ToolState | undefined;
+	let hint: { name: string; view: View } | undefined;
+
+	const head = h("button", {
+		type: "button",
+		class: "tool-head",
+		onclick: () => {
+			open = !open;
+			if (tool) draw(tool);
+		},
+	});
+	const tail = h("div", { class: "tool-tail truncate", hidden: true });
+	const appSlot = h("div");
+	const hintSlot = h("div");
+	const body = h("div", { class: "tool-body", hidden: true });
+	const el = h("div", { class: "tool-card" }, head, tail, appSlot, hintSlot, body);
+
+	function draw(next: ToolState) {
+		tool = next;
+		el.dataset.call = next.callId;
+		el.classList.toggle("error", next.status === "error");
+
+		const summary = toolSummary(next);
+		const running = next.status === "running" || next.status === "pending";
+		const tailText = running && !open && next.output ? lastLine(next.output) : "";
+		const headSignature = JSON.stringify([next.status, next.name, summary, open, tailText]);
+		if (headSignature !== drawnHead) {
+			drawnHead = headSignature;
+			head.setAttribute("aria-expanded", String(open));
+			fill(
+				head,
+				statusIcon(next.status),
+				h("span", { class: "tool-name" }, toolIcon(next.name), next.name),
+				h("span", { class: "tool-summary truncate" }, summary),
+				next.status === "parked" && h("span", { class: "tool-waiting" }, "waiting"),
+				icon(ChevronRight, { class: cn("tool-chevron", open && "open") }),
+			);
+			tail.hidden = !tailText;
+			tail.textContent = tailText;
+		}
+
+		const has = hasApp(next);
+		const ended = next.status === "error" || next.status === "done";
+		if (app !== has && (has || ended)) app = has;
+		if (app) {
+			const view = appFor(next);
+			view.update(next);
+			if (view.el.parentElement !== appSlot) {
+				// Moving a frame reloads it, unless the browser can move it as it is.
+				const slot = appSlot as HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void };
+				if (slot.moveBefore && view.el.isConnected && slot.isConnected) slot.moveBefore(view.el, null);
+				else appSlot.replaceChildren(view.el);
+			}
+		} else if (appSlot.firstChild) appSlot.replaceChildren();
+
+		const hintName = signInHintServer(next);
+		if (hintName !== hint?.name) {
+			hint?.view.dispose();
+			hint = hintName ? { name: hintName, view: signInHint(hintName) } : undefined;
+			fill(hintSlot, hint?.view.el);
+		}
+
+		body.hidden = !open;
+		if (!open) {
+			drawnBody = undefined;
+			body.replaceChildren();
+		} else if (!drawnBody || !sameTool(drawnBody, next)) {
+			drawnBody = next;
+			const { nodes, live } = toolBody(next);
+			fill(body, nodes);
+			// Follow live output while the tool runs.
+			if (live) live.scrollTop = live.scrollHeight;
+		}
+	}
+
+	return {
+		el,
+		update: draw,
+		dispose: () => hint?.view.dispose(),
+	};
+}
+
+/** View data is immutable and structurally shared, so unchanged parts are the same references. */
+function sameTool(x: ToolState, y: ToolState): boolean {
+	return (
+		x.callId === y.callId &&
+		x.status === y.status &&
+		x.output === y.output &&
+		x.name === y.name &&
+		x.args === y.args &&
+		x.details === y.details &&
+		x.writing === y.writing
+	);
+}

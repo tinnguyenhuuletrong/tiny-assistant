@@ -3,11 +3,11 @@
 The engine runs a chat's turns. Pick it when you start a chat (the web app's **Run with** picker, `/engine` in the TUI);
 each choice shows a note on what it does. The engine and model a chat starts with become the defaults for the next one.
 
-| Engine          | What runs a turn                                                                                                                                                                                                                                                                                                                            |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Tiny** (`pi`) | tiny's own loop on pi-durable. Every model turn and tool call is a durable task that picks up after a restart. Uses tiny's tools and workflows, and any model provider.                                                                                                                                                                     |
-| **Claude Code** | Claude Code itself, through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview), in the project folder, set up the way `claude` starts there: user, project, and local settings, so CLAUDE.md, skills, plugins, hooks, MCP servers, and permission rules load. Claude in Chrome is on, and permissions are bypassed. |
-| **agy**         | Google's Antigravity CLI, over its [Agent Client Protocol](https://agentclientprotocol.com) server (`agy acp`), in the project folder, on your Google plan: its own tools (shell, files, browser, image generation) and its models (Gemini, and Claude through Google). Every step is allowed without asking.                               |
+| Engine          | What runs a turn                                                                                                                                                                                                                                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Tiny** (`pi`) | tiny's own loop on pi-durable. Every model turn and tool call is a durable task that picks up after a restart. Uses tiny's tools and workflows, and any model provider.                                                                                                                                                        |
+| **Claude Code** | Claude Code itself, through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview), in the project folder: its own prompt and tools, the project's CLAUDE.md and settings, and tiny's MCP servers (`claude.setup: full` loads your skills, plugins, hooks, and MCP servers too). Permissions are bypassed. |
+| **agy**         | Google's Antigravity CLI, over its [Agent Client Protocol](https://agentclientprotocol.com) server (`agy acp`), in the project folder, on your Google plan: its own tools (shell, files, browser, image generation) and its models (Gemini, and Claude through Google). Every step is allowed without asking.                  |
 
 Claude Code and agy are **vendor CLIs**: an AI provider's own agent, which runs the turn itself. tiny gives them its
 tools, records what they do, and resumes their session. A Claude Code chat keeps Claude Code's own session and resumes it on every message. tiny records each turn into the
@@ -20,13 +20,31 @@ What differs from a Tiny chat (for Claude Code and agy alike):
 - **Durability.** Each finished message and tool result is committed as it arrives. If the daemon dies mid-turn, the
   turn ends `interrupted` and is not rerun, because its tools may already have changed files. Your next message
   continues Claude Code's session where it stopped.
-- **Mid-turn messages.** Messages you send during a turn queue and run next (no steering).
+- **Mid-turn messages.** Send a message as **Steer** (the button beside the message box while a turn runs; `/steer`
+  in the TUI) and it goes into the running turn: Claude Code reads it at its next step, agy ends the step it is on and
+  goes on with both asks. It shows in the transcript where the CLI took it. A message the turn ends before taking runs
+  next. A follow-up always runs next.
 - **Context.** `/compact` asks Claude Code to compact. `/reset` starts a new session of the CLI; the transcript stays.
 - **Workflows.** They run in Tiny chats only.
 
-Settings (`tiny.yaml`): `engines` (default `[claude-code]`; `[]` for Tiny only), `claude.permissionMode` (default
-`bypassPermissions`), `claude.chrome` (`on`, `off`, `settings`), `claude.command`. The CLI uses your Claude login:
-`ANTHROPIC_API_KEY` is dropped unless `claude.useApiKey` is `true`.
+**Claude in Chrome** (Claude Code's browser tools) is off by default; switch it on in a chat with the plug button
+(web) or `/chrome on` (TUI). `claude.chrome: on` makes it the default.
+
+Settings (`tiny.yaml`): `engines` (default `[claude-code]`; `[]` for Tiny only), `claude.setup` (`minimal`, the
+default, or `full`: as `claude` starts in the folder, with your user settings), `claude.permissionMode` (default
+`bypassPermissions`), `claude.chrome` (`off` by default, `on`, or `settings`), `claude.command`. The CLI uses your
+Claude login: `ANTHROPIC_API_KEY` is dropped unless `claude.useApiKey` is `true`.
+
+Why minimal by default: your whole setup is about 28k tokens of context on every message, and its skills and
+servers are for your own Claude Code sessions. Minimal is about 20k (Claude Code always loads its 8 built-in plugins),
+and tiny's MCP servers are the only ones.
+
+### Claude Code: what tiny relies on
+
+Notes and the tested version are in
+[`apps/server/src/vendors/claude-code/NOTES.md`](../apps/server/src/vendors/claude-code/NOTES.md); recorded sessions
+in `fixtures/` replay in the tests. After a Claude Code update, `bun apps/server/src/vendors/claude-code/record.ts`
+records them again (a few cents on Haiku).
 
 ## agy
 
@@ -38,8 +56,9 @@ agy:
   command: agy # a name on the PATH or a path
 ```
 
-- **Models.** An agy chat picks from agy's own models (Gemini Neon, Carbon, ..., and Claude), each with its thinking
-  level in the name. The list updates from agy itself after the first agy chat.
+- **Models.** An agy chat picks from agy's own models (Gemini Neon, Carbon, Helium, Hydrogen, Orchestrator, and
+  Claude), each listed once: the chat's thinking level picks agy's variant of it (`gemini-4-hydrogen-high` for
+  "high"; the nearest one when agy has no such level). tiny asks agy for the list when the daemon starts.
 - **Each turn** starts `agy acp` in the chat's folder (a project, or `~/.tiny-assistant/agy/<chat>` for a plain chat),
   loads agy's session, sends your message, and records agy's steps as they come. Stop cancels the turn.
 - **Tools.** agy gets the MCP servers of `tiny.yaml` and the custom UI's tools through a local endpoint that lives for
@@ -88,14 +107,28 @@ worker before it flushes, so Tiny chats' numbers can be incomplete.
 Claude Code dashboard for this: cost and tokens per engine and tiny session, tool calls by tool, model latency, the
 slowest steps as traces, and the events.
 
+## Accounts
+
+**Accounts** in the web app's sidebar (or `/accounts` in the TUI) shows every login tiny runs on, in one place:
+
+- **Claude Code**: who is signed in, the plan, and until when, from `claude auth status`. Sign in or switch with
+  `claude auth login` in a terminal on the daemon's computer.
+- **agy**: the quotas left on your Google plan, from `agy usage`. Sign in with `agy login`.
+- **MCP servers** that take a sign-in: signed in or not, with Sign in and Sign out.
+
+The names keep two things apart: **Claude (subscription)** is a model provider, Claude models on your Claude plan, in
+the model picker of any chat, Tiny chats included. **Claude Code** is an engine: Claude Code's own agent runs the turn.
+Both run on the login above.
+
 ## Adding an engine
 
 Each vendor CLI is one module in [`apps/server/src/vendors/`](../apps/server/src/vendors/), and only that module speaks
-its wire format: `claude-code.ts` (the Agent SDK), `agy/` (ACP). To add one (Codex, Gemini CLI, ...): implement `Engine`
+its wire format: `claude-code/` (the Agent SDK), `agy/` (ACP). To add one (Codex, Gemini CLI, ...): implement `Engine`
 from [`vendors/types.ts`](../apps/server/src/vendors/types.ts) and list it in `createEngines`
 ([`vendors/index.ts`](../apps/server/src/vendors/index.ts)). An engine has an id, a name, a note, the models it runs (a
-provider's, or its own), an availability check, and `run(turn)`, which streams `session`, `partial`, `assistant`,
-`toolResult`, `retry`, `notice`, and `done` events. A turn brings the chat's tools (`turn.tools`) and MCP servers
+provider's, or its own), an availability check, optionally `account()` (what its CLI says about its login), and
+`run(turn)`, which streams `session`, `partial`, `assistant`, `toolResult`, `steered`, `context`, `retry`, `notice`,
+and `done` events. A turn brings the chat's tools (`turn.tools`) and MCP servers
 for the engine to hand to its CLI. The durable turn task ([`agent.ts`](../apps/server/src/agent.ts)) and the clients do
 the rest. Record a real session as a fixture and test the translation on it, as `agy/` does.
 

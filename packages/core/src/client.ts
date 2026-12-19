@@ -5,10 +5,12 @@
  */
 import { applyImmutable, type Op } from "@earendil-works/chord/delta";
 import type {
+	AccountsReport,
 	ActRequest,
 	AppContext,
 	AttachmentInfo,
 	ClientMessage,
+	ContextReport,
 	ConversationViewValue,
 	DirListing,
 	EngineInfo,
@@ -26,6 +28,7 @@ import type {
 	SendMode,
 	ServerMessage,
 	ServerState,
+	SessionChange,
 	SessionInfo,
 	ThinkingLevel,
 	ViewEntry,
@@ -381,22 +384,26 @@ export class AssistantClient {
 		text?: string;
 		/** Upload IDs to attach to the first message. */
 		attachments?: string[];
+		/** MCP servers on (true) or off (false) from the first message; the rest as tiny.yaml's `default` says. */
+		connectors?: Record<string, boolean>;
+		/** Claude in Chrome, for a Claude Code chat; omitted, the engine's default. */
+		chrome?: boolean;
 	}): Promise<SessionInfo> {
 		return this.#post("/api/sessions", input);
 	}
 
-	updateSession(
-		id: number,
-		change: {
-			title?: string;
-			archived?: boolean;
-			pinned?: boolean;
-			projectId?: string | null;
-			model?: string;
-			thinking?: ThinkingLevel;
-		},
-	): Promise<SessionInfo> {
+	updateSession(id: number, change: SessionChange): Promise<SessionInfo> {
 		return this.#request("PATCH", `/api/sessions/${id}`, change);
+	}
+
+	/** The accounts the engines' CLIs are signed in to. It runs the CLIs, so it takes a moment. */
+	accounts(): Promise<AccountsReport> {
+		return this.#request("GET", "/api/accounts");
+	}
+
+	/** What the chat's model sees, row by row, and what the chat can switch. */
+	context(id: number): Promise<ContextReport> {
+		return this.#request("GET", `/api/sessions/${id}/context`);
 	}
 
 	deleteSession(id: number): Promise<void> {
@@ -419,7 +426,15 @@ export class AssistantClient {
 		return this.#post(`/api/sessions/${id}/reset`, {});
 	}
 
-	runWorkflow(input: { name: string; input?: unknown; sessionId?: number; projectId?: string | null }): Promise<{
+	/** `model` and `thinking`: for the run's new chat (the Tiny loop runs its agent steps); a run in a chat uses the chat's. */
+	runWorkflow(input: {
+		name: string;
+		input?: unknown;
+		sessionId?: number;
+		projectId?: string | null;
+		model?: string;
+		thinking?: ThinkingLevel;
+	}): Promise<{
 		sessionId: number;
 		runId: number;
 	}> {
@@ -499,6 +514,16 @@ export class AssistantClient {
 		if (options.download) params.set("download", "1");
 		const query = params.toString();
 		return `${this.#base}/api/uploads/${encodeURIComponent(id)}${query ? `?${query}` : ""}`;
+	}
+
+	/**
+	 * Where to open a file a chat's text links to (`docs/notes.md`, an absolute path, `file://…`): read from the chat's
+	 * working folder, shown as text, an image or a PDF. Like `uploadUrl`, the web app's URL carries no token.
+	 */
+	fileUrl(sessionId: number, path: string): string {
+		const params = new URLSearchParams({ path });
+		if (this.#token) params.set("token", this.#token);
+		return `${this.#base}/api/sessions/${sessionId}/file?${params}`;
 	}
 
 	search(query: string): Promise<SearchHit[]> {

@@ -110,6 +110,8 @@ export type WorkflowInfo = {
 	input?: unknown;
 	/** Ready-made inputs to start from, shown as one-tap choices in the clients. */
 	examples?: { label: string; input: unknown }[];
+	/** Its schedule (cron, the daemon's local time) and when it runs next. */
+	schedule?: { cron: string; next?: number };
 	source: string;
 };
 
@@ -141,6 +143,8 @@ export type EngineInfo = {
 	models?: ModelInfo[];
 	/** Steering a running turn is supported; otherwise a message sent mid-turn waits for the next turn. */
 	steer: boolean;
+	/** Claude Code: Claude in Chrome is on in its chats unless a chat switches it (`chatChrome`). */
+	chrome?: boolean;
 	/** `/compact` is supported. */
 	compact: boolean;
 	/** Workflows can run in its sessions. */
@@ -163,6 +167,8 @@ export type McpServerInfo = {
 	/** Why it failed. */
 	reason?: string;
 	tools: number;
+	/** On in new chats (`default` in tiny.yaml); each chat switches it in its `pi.agent` (see `chatConnectors`). */
+	defaultOn: boolean;
 	/** It is connected, but a tool asked for a login, or for more rights than the login has. */
 	wantsSignIn?: true;
 	/** There is a login for it: kept (encrypted), or forgotten when the daemon stops (no `TINY_MASTER_KEY`). */
@@ -398,6 +404,72 @@ export type AgentLiveData = {
 	costSeen: number;
 	/** Recent request IDs, so a resent message is not run twice. */
 	requests: string[];
+	/** Claude in Chrome in this Claude Code chat; absent: the `claude.chrome` setting. */
+	chrome?: boolean;
+	/** What fills the engine's context, as it reported after its last turn (Claude Code). */
+	context?: EngineContext;
+};
+
+/** The account an engine's CLI is signed in to, as the CLI reports it (`claude auth status`, `agy usage`). */
+export type AccountInfo = {
+	signedIn: boolean;
+	/** Who: the email or name the CLI reports. */
+	who?: string;
+	/** The plan, when the CLI says. */
+	plan?: string;
+	/** Anything else worth knowing: the sign-in method, quotas left, when the login ends. */
+	details: { label: string; value: string }[];
+	/** How to sign in or switch accounts: a command for a terminal on the daemon's computer. */
+	signIn: string;
+	/** Why the CLI could not say. */
+	error?: string;
+};
+
+/** `GET /api/accounts`: each engine's account. MCP logins are in the live state (`McpServerInfo.signedIn`). */
+export type AccountsReport = {
+	engines: { id: string; name: string; available: boolean; reason?: string; account?: AccountInfo }[];
+};
+
+/** An engine's own report of its context: the rows of Claude Code's `/context`. */
+export type EngineContext = { total: number; window: number; rows: { label: string; tokens: number }[]; at: number };
+
+/** What a chat's model sees, row by row (`GET /api/sessions/:id/context`). */
+export type ContextReport = {
+	/**
+	 * `estimate`: tiny counted the next request (about four characters a token); `engine`: the engine reported it after
+	 * its last turn; `none`: the engine reports nothing, or has not run yet.
+	 */
+	source: "estimate" | "engine" | "none";
+	/** `tools`: the tools a row counts (or, in an engine's own row, those of them tiny gave the chat). */
+	rows: { label: string; tokens: number; detail?: string; tools?: ToolSummary[] }[];
+	total: number;
+	/** The model's context window, when known. */
+	window?: number;
+	/** What the chat can switch: its MCP servers and its project's instructions file, each with its size when known. */
+	switches: ContextSwitch[];
+};
+
+/** A tool as people check it: its name as the model sees it, and what it says it does. */
+export type ToolSummary = { name: string; description: string };
+
+export type ContextSwitch =
+	| { kind: "mcp"; name: string; on: boolean; tokens?: number }
+	| { kind: "projectFiles"; name: string; on: boolean; tokens?: number };
+
+/** A change to a session (`PATCH /api/sessions/:id`). */
+export type SessionChange = {
+	title?: string;
+	archived?: boolean;
+	pinned?: boolean;
+	projectId?: string | null;
+	model?: string;
+	thinking?: ThinkingLevel;
+	/** MCP servers to switch on or off in this chat, by name, from its next turn. */
+	connectors?: Record<string, boolean>;
+	/** Claude in Chrome, for a Claude Code chat, from its next turn. */
+	chrome?: boolean;
+	/** The project's instructions file (AGENTS.md, CLAUDE.md) in this chat's context, from its next turn. */
+	projectFiles?: boolean;
 };
 
 export type WorkflowStartedData = { runId: number; name: string; input: JsonLike };

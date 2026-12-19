@@ -90,8 +90,16 @@ export type WorkflowDefinition<I = unknown> = {
 	readonly input?: Schema<I>;
 	/** Ready-made inputs, shown as one-tap choices in the run dialog and `/run`. Checked against `input` at load. */
 	readonly examples?: readonly WorkflowExample<I>[];
+	/**
+	 * Run it on a schedule: a cron expression in the daemon's local time (`"0 8 * * 1-5"`: 8:00 on weekdays), or one
+	 * with the input to run with and the project to run in (a project's name or folder in tiny). A run missed while the
+	 * computer slept or tiny was down runs once when it is back.
+	 */
+	readonly schedule?: WorkflowSchedule<I>;
 	run(ctx: WorkflowContext<I>): Promise<unknown>;
 };
+
+export type WorkflowSchedule<I> = string | { readonly cron: string; readonly input?: I; readonly project?: string };
 
 export type WorkflowExample<I> = { readonly label: string; readonly input: I };
 
@@ -100,11 +108,13 @@ export function defineWorkflow<S extends Schema<unknown>>(definition: {
 	description: string;
 	input: S;
 	examples?: readonly WorkflowExample<Static<S>>[];
+	schedule?: WorkflowSchedule<Static<S>>;
 	run(ctx: WorkflowContext<Static<S>>): Promise<unknown>;
 }): WorkflowDefinition<Static<S>>;
 export function defineWorkflow(definition: {
 	name: string;
 	description: string;
+	schedule?: string;
 	run(ctx: WorkflowContext<undefined>): Promise<unknown>;
 }): WorkflowDefinition<undefined>;
 export function defineWorkflow(definition: {
@@ -112,6 +122,7 @@ export function defineWorkflow(definition: {
 	description: string;
 	input?: Schema<unknown>;
 	examples?: readonly WorkflowExample<unknown>[];
+	schedule?: WorkflowSchedule<unknown>;
 	run(ctx: WorkflowContext<unknown>): Promise<unknown>;
 }): WorkflowDefinition<unknown> {
 	if (!/^[a-z0-9][a-z0-9_-]*$/i.test(definition.name)) {

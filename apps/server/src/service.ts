@@ -2,19 +2,22 @@
  * The daemon's heart: one pi-durable Harness over one SQLite file, the session catalog around it, and live feeds that
  * fan each conversation's committed changes out to every connected client.
  */
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { MutableModels } from "@earendil-works/pi-ai/models";
 import {
+	type AgentState,
 	type Conversation,
 	type ConversationView,
 	type ConversationWatch,
 	createRegistry,
+	defineExtension,
 	Harness,
 	LiveDoc,
+	AgentDoc as PiAgentDoc,
 	type Registry,
 } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -23,10 +26,14 @@ import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { CodingTools, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 import {
+	type AccountsReport,
 	AGENT_DOC,
+	AGENT_ENTRY_KINDS,
 	type AgentLiveData,
 	type AppContext,
 	type AttachmentInfo,
+	type ContextReport,
+	type ContextSwitch,
 	type ConversationViewValue,
 	type DeltaOp,
 	type EngineInfo,
@@ -34,8 +41,10 @@ import {
 	type ProjectInfo,
 	type SendMode,
 	type ServerState,
+	type SessionChange,
 	type SessionInfo,
 	type ThinkingLevel,
+	type ToolSummary,
 	USER_ENTRY_KIND,
 	type ViewEntry,
 } from "@tiny/core/protocol";
@@ -46,7 +55,9 @@ import {
 	agentDocOps,
 	createAgentExtension,
 	createAgentTask,
+	type MidTurn,
 	newAgentData,
+	type SteerInput,
 } from "./agent.ts";
 import {
 	type Attachment,
@@ -64,9 +75,11 @@ import { MAX_APP_CONTEXT, withAppContext } from "./mcp/app-context.ts";
 import type { McpTiming } from "./mcp/connection.ts";
 import { hiddenFromCommands } from "./mcp/env.ts";
 import { McpLayer } from "./mcp/layer.ts";
+import { mcpToolName } from "./mcp/naming.ts";
 import type { Sandbox } from "./mcp/sandbox.ts";
 import { availableModels, createModelRegistry, parseModelKey, pickDefaultModel } from "./models.ts";
-import { createPromptExtension } from "./prompt.ts";
+import { createProjectFilesExtension, createPromptExtension, PROJECT_FILES_EXTENSION, projectFile } from "./prompt.ts";
+import { nextRun, parseCron } from "./schedule.ts";
 import { ActionError, CustomUI } from "./ui.ts";
 import { createEngines, type Engine, EngineRegistry, PI_ENGINE } from "./vendors/index.ts";
 import type { ChatTool } from "./vendors/types.ts";
@@ -75,6 +88,7 @@ import {
 	createWorkflowExtension,
 	createWorkflowTask,
 	QuestionTask,
+	scheduleOf,
 	WorkflowAsk,
 	WorkflowCatalog,
 	WorkflowStarted,
@@ -151,6 +165,8 @@ export class AssistantService {
 	readonly ui: CustomUI;
 	readonly #workflowTask: WorkflowTaskDef;
 	readonly #agentTask: AgentTaskDef;
+	/** The running turn of each vendor chat whose engine takes messages mid-turn. */
+	readonly #midTurns: MidTurn["turns"];
 	modelList: ModelInfo[] = [];
 	defaultModel: string | null = null;
 	/** Where the apps of MCP servers run, once the server has started it. */
@@ -185,6 +201,7 @@ export class AssistantService {
 			engines: EngineRegistry;
 			mcp: McpLayer;
 			agentTask: AgentTaskDef;
+			midTurns: MidTurn["turns"];
 			uploads: UploadStore;
 			images: ImageProcessor | undefined;
 			ui: CustomUI;
@@ -203,6 +220,7 @@ export class AssistantService {
 		this.mcp = parts.mcp;
 		this.#workflowTask = parts.workflowTask;
 		this.#agentTask = parts.agentTask;
+		this.#midTurns = parts.midTurns;
 	}
 
 	/**
@@ -227,6 +245,7 @@ export class AssistantService {
 		const workflows = new WorkflowCatalog();
 		const cwdOf = (sessionId: number) => db.session(sessionId)?.cwd ?? undefined;
 		let service: AssistantService | undefined;
+		const midTurns: MidTurn["turns"] = new Map();
 		const workflowTask = createWorkflowTask(workflows, cwdOf, {
 			waiting: (sessionId, runId, key, open) => service?.setWaiting(sessionId, `${runId}:${key}`, open),
 			secretNames: config.secretNames,
@@ -250,14 +269,22 @@ export class AssistantService {
 				);
 			},
 			(sessionId, attachments) => service!.prepareFor(sessionId, attachments),
-			() => service?.mcp.connections() ?? [],
+			async (sessionId) => {
+				const off = (await service?.switchedOff(sessionId)) ?? new Set();
+				return {
+					mcp: (service?.mcp.connections() ?? []).filter((connection) => !off.has(mcpExtensionName(connection.name))),
+					projectFiles: !off.has(PROJECT_FILES_EXTENSION),
+				};
+			},
 			(sessionId) => service?.chatTools(sessionId) ?? [],
+			{ turns: midTurns, requeue: (sessionId, messages) => service!.requeue(sessionId, messages) },
 		);
 
 		registry.install(CodingTools);
 		// Images from any tool (an MCP screenshot, say) must fit the model, or every later request would fail.
 		if (images) registry.install(createFitImagesExtension(images));
 		registry.install(createPromptExtension(config.assistantDir));
+		registry.install(createProjectFilesExtension());
 		registry.install(createWorkflowExtension(workflowTask));
 		registry.install(createAgentExtension(agentTask));
 
@@ -326,6 +353,7 @@ export class AssistantService {
 			engines,
 			mcp,
 			agentTask,
+			midTurns,
 			uploads,
 			images,
 			ui,
@@ -335,6 +363,11 @@ export class AssistantService {
 		mcp.start();
 		harness.resume();
 		await service.#reattachBusySessions();
+		// Scheduled workflows: what is due now (missed while tiny was down), then every 30 seconds. A computer that
+		// slept wakes to a late tick, which runs a missed workflow once.
+		void service.runDueWorkflows();
+		const schedules = setInterval(() => void service?.runDueWorkflows(), 30_000);
+		service.onClose(() => clearInterval(schedules));
 		return service;
 	}
 
@@ -367,6 +400,10 @@ export class AssistantService {
 		this.defaultModel = pickDefaultModel(this.modelList, this.config.defaultModel);
 		console.log(`[models] ${this.modelList.length} available; default ${this.defaultModel ?? "(none)"}`);
 		this.notifyRegistryChanged();
+		// Vendor CLIs (agy) name their models when asked; that takes seconds, so it does not hold up the start.
+		void this.engines.refreshModels().then((changed) => {
+			if (changed && !this.#closing) this.notifyRegistryChanged();
+		});
 	}
 
 	// ---- change notifications ----
@@ -434,7 +471,11 @@ export class AssistantService {
 			sessions: this.sessions(),
 			models: this.modelList,
 			engines: this.engineList(),
-			workflows: this.workflows.list(),
+			workflows: this.workflows.list().map((workflow) => {
+				if (!workflow.schedule) return workflow;
+				const next = this.#nextScheduled(workflow.name, workflow.schedule.cron);
+				return { ...workflow, schedule: { ...workflow.schedule, ...(next ? { next } : {}) } };
+			}),
 			tools: this.tools(),
 			mcp: this.mcp.list(),
 			sandboxPort: this.sandbox?.port ?? null,
@@ -451,6 +492,19 @@ export class AssistantService {
 
 	engineList(): EngineInfo[] {
 		return this.engines.list(this.modelList.length > 0);
+	}
+
+	/** The accounts the engines' CLIs are signed in to, asked of each CLI now. */
+	async accounts(): Promise<AccountsReport> {
+		const engines = this.engineList().filter((info) => info.id !== PI_ENGINE);
+		return {
+			engines: await Promise.all(
+				engines.map(async ({ id, name, available, reason }) => {
+					const account = available ? await this.engines.get(id)?.account?.() : undefined;
+					return { id, name, available, ...(reason ? { reason } : {}), ...(account ? { account } : {}) };
+				}),
+			),
+		};
 	}
 
 	/** The engine new chats start with: the last one picked, while it can still run here; else pi. */
@@ -515,6 +569,30 @@ export class AssistantService {
 		this.#sessionsChanged();
 	}
 
+	/** Where a chat works: its project, else agy's folder for the chat, else the home folder (Tiny, Claude Code). */
+	chatFolder(id: number): string {
+		const session = this.db.session(id);
+		if (!session) throw new HttpError(404, `No session ${id}`);
+		if (session.cwd) return session.cwd;
+		return session.engine === "agy" ? join(this.config.dataDir, "agy", String(id)) : homedir();
+	}
+
+	/**
+	 * A file a chat's text links to: relative to the chat's folder, absolute, or a `file://` URL. Only inside the chat's
+	 * folder or the folders the folder browser may open (`fsRoots`), after following links.
+	 */
+	chatFile(id: number, link: string): string {
+		let path = link.trim();
+		if (path.startsWith("file://")) path = decodeURIComponent(new URL(path).pathname);
+		const folder = this.chatFolder(id);
+		const target = resolve(folder, path);
+		if (!existsSync(target) || !statSync(target).isFile()) throw new HttpError(404, `No file ${target}`);
+		const real = realpathSync(target);
+		const inFolder = existsSync(folder) && real.startsWith(`${realpathSync(folder)}/`);
+		if (!inFolder && !this.isAllowedPath(real)) throw new HttpError(403, "That file is outside the allowed folders");
+		return real;
+	}
+
 	isAllowedPath(path: string): boolean {
 		const target = resolve(path);
 		return this.config.fsRoots.some((root) => target === root || target.startsWith(`${root}/`));
@@ -542,6 +620,10 @@ export class AssistantService {
 		text?: string;
 		/** Upload IDs to attach to the first message. */
 		attachments?: string[];
+		/** MCP servers on or off from the first message; the rest as tiny.yaml's `default` says. */
+		connectors?: Record<string, boolean>;
+		/** Claude in Chrome, for a Claude Code chat. */
+		chrome?: boolean;
 		workflow?: string;
 	}): Promise<SessionInfo> {
 		const project = input.projectId ? this.db.project(input.projectId) : undefined;
@@ -566,6 +648,12 @@ export class AssistantService {
 		if (!model && engine === PI_ENGINE)
 			throw new HttpError(503, "No model available. Is Claude Code installed and logged in?");
 		const thinking = input.thinking ?? "medium";
+		// MCP servers off in the chat (its `pi.agent` leaves out their extensions): as asked, else as tiny.yaml says.
+		const off = Object.entries(this.config.mcpServers).filter(
+			([name, server]) => (input.connectors?.[name] ?? server.defaultOn !== false) === false,
+		);
+		if (input.chrome !== undefined && engine !== "claude-code")
+			throw new HttpError(400, "Claude in Chrome is for Claude Code chats");
 		const conversation = await this.harness.createConversation(
 			{
 				ownership: { kind: "ownerless" },
@@ -573,6 +661,7 @@ export class AssistantService {
 					...(model ? { model: parseModelKey(model) } : {}),
 					thinkingLevel: thinking,
 					...(project ? { cwd: project.path } : {}),
+					...(off.length > 0 ? { extensions: { remove: off.map(([name]) => mcpExtension(name)) } } : {}),
 				},
 			},
 			context,
@@ -582,6 +671,7 @@ export class AssistantService {
 		if (engine !== PI_ENGINE) {
 			await conversation.commit(async (tx) => {
 				Object.assign(await tx.doc(AgentDoc, conversation.id), newAgentData(engine));
+				if (input.chrome !== undefined) (await tx.doc(AgentDoc, conversation.id)).chrome = input.chrome;
 			}, context);
 		}
 		await outsideDurableCommit();
@@ -610,20 +700,40 @@ export class AssistantService {
 		return this.session(id)!;
 	}
 
-	async updateSession(
-		id: number,
-		change: {
-			title?: string;
-			archived?: boolean;
-			pinned?: boolean;
-			projectId?: string | null;
-			model?: string;
-			thinking?: ThinkingLevel;
-		},
-	): Promise<SessionInfo> {
+	async updateSession(id: number, change: SessionChange): Promise<SessionInfo> {
 		const conversation = await this.#conversation(id);
 		const session = this.db.session(id)!;
 		const agent: Record<string, unknown> = {};
+		// A switch leaves an extension out of the chat's `pi.agent` (MCP servers, the project's file), or puts it back.
+		const switches = new Map<string, boolean>();
+		for (const [name, on] of Object.entries(change.connectors ?? {})) {
+			if (!this.config.mcpServers[name]) throw new HttpError(400, `No MCP server "${name}" in tiny.yaml`);
+			switches.set(mcpExtensionName(name), on);
+		}
+		if (change.projectFiles !== undefined) switches.set(PROJECT_FILES_EXTENSION, change.projectFiles);
+		if (switches.size > 0) {
+			const state = await this.harness.snapshot(PiAgentDoc, conversation.id, context);
+			const off = new Set(removedExtensions(state));
+			for (const [name, on] of switches) {
+				if (on) off.delete(name);
+				else off.add(name);
+			}
+			const added =
+				typeof state?.extensions === "object" && !Array.isArray(state.extensions) ? state.extensions.add : [];
+			agent.extensions =
+				off.size > 0 || (added?.length ?? 0) > 0
+					? {
+							...(added?.length ? { add: added.map((name) => defineExtension({ name })) } : {}),
+							...(off.size > 0 ? { remove: [...off].map((name) => defineExtension({ name })) } : {}),
+						}
+					: null;
+		}
+		if (change.chrome !== undefined) {
+			if (session.engine !== "claude-code") throw new HttpError(400, "Claude in Chrome is for Claude Code chats");
+			await conversation.commit(async (tx) => {
+				(await tx.doc(AgentDoc, conversation.id)).chrome = change.chrome;
+			}, context);
+		}
 		const row: Parameters<AppDb["updateSession"]>[1] = {};
 		if (change.title !== undefined) row.title = change.title.trim() || "Untitled";
 		if (change.archived !== undefined) row.archived = change.archived;
@@ -731,8 +841,13 @@ export class AssistantService {
 		const engine = this.#engineOf(id);
 		// A slash command is for the engine, and would take the note for its arguments.
 		const apps = engine !== PI_ENGINE && content.startsWith("/") ? [] : this.db.appContexts(id);
-		if (engine !== PI_ENGINE) await this.#sendToEngine(conversation, content, requestId, attachments, apps);
-		else {
+		if (engine !== PI_ENGINE) {
+			// Steer: into the running turn, if its engine takes messages mid-turn; otherwise it runs next.
+			const steered =
+				mode === "steer" &&
+				this.#midTurns.get(id)?.push({ id: crypto.randomUUID(), prompt: content, attachments, apps }) === true;
+			if (!steered) await this.#sendToEngine(conversation, content, requestId, attachments, apps);
+		} else {
 			const prepared = await this.prepareFor(id, attachments);
 			await conversation.submit(
 				{
@@ -772,9 +887,129 @@ export class AssistantService {
 		return this.db.session(id)?.engine ?? PI_ENGINE;
 	}
 
+	/** The extensions a chat switched off (`mcp:<server>`, the project's file): its `pi.agent` leaves them out. */
+	async switchedOff(id: number): Promise<Set<string>> {
+		return new Set(removedExtensions(await this.harness.snapshot(PiAgentDoc, id as never, context)));
+	}
+
+	/** The MCP servers on in a chat. */
+	async connectorsOn(id: number): Promise<Set<string>> {
+		const off = await this.switchedOff(id);
+		return new Set(Object.keys(this.config.mcpServers).filter((name) => !off.has(mcpExtensionName(name))));
+	}
+
+	/**
+	 * What a chat's model sees, row by row. A Tiny chat: tiny counts the next request itself, from pi-durable's context.
+	 * Claude Code: what it reported after its last turn. Either way, with what the chat can switch.
+	 */
+	async contextReport(id: number): Promise<ContextReport> {
+		const session = this.db.session(id);
+		if (!session) throw new HttpError(404, "No such session");
+		const conversation = await this.#conversation(id);
+		const off = await this.switchedOff(id);
+		const file = projectFile(session.cwd ?? undefined);
+		const servers = this.mcp.connections();
+		// Counted as the tool rows below count them, one declaration at a time. agy lists a server's tools by name only
+		// (it reads a tool's schema when it calls it), so for agy: the names and the server's instructions.
+		const serverTokens = (name: string) => {
+			const server = servers.find((candidate) => candidate.name === name);
+			const tools = server?.modelTools() ?? [];
+			if (session.engine === "agy")
+				return tools.length === 0
+					? 0
+					: tokensOf({ name, tools: tools.map((tool) => tool.name), instructions: server?.catalog.instructions });
+			return tools.reduce((sum, tool) => sum + tokensOf(declaration(tool)), 0);
+		};
+		const switches: ContextSwitch[] = Object.keys(this.config.mcpServers).map((name) => ({
+			kind: "mcp",
+			name,
+			on: !off.has(mcpExtensionName(name)),
+			tokens: serverTokens(name),
+		}));
+		// agy reads the project's files itself, and has no way to leave them out.
+		if (file && session.engine !== "agy")
+			switches.push({
+				kind: "projectFiles",
+				name: file.name,
+				on: !off.has(PROJECT_FILES_EXTENSION),
+				tokens: tokensOf(file.text),
+			});
+		if (session.engine !== PI_ENGINE) {
+			const reported = (await this.harness.snapshot(AgentDoc, conversation.id, context))?.context;
+			if (!reported) return { source: "none", rows: [], total: 0, switches };
+			const rows =
+				reported.rows.length > 0
+					? this.#withGivenTools(reported.rows, off)
+					: await this.#estimateRows(id, reported.total, switches);
+			return { source: "engine", rows, total: reported.total, window: reported.window, switches };
+		}
+		const view = await conversation.context(context);
+		const agent = await conversation.agent(context);
+		const sections = new Map<string, string>();
+		const rows: ContextReport["rows"] = [];
+		const history = { messages: 0, tokens: 0 };
+		view.entries.forEach((entry, index) => {
+			for (const message of view.contributions[index] ?? []) {
+				if (message.role === "system") {
+					const changed = (message as { sections?: Record<string, string | null> }).sections ?? {};
+					for (const [key, text] of Object.entries(changed))
+						if (text === null) sections.delete(key);
+						else sections.set(key, text);
+				} else if (entry === view.head && entry.kind === "pi.compaction")
+					rows.push({ label: "Summary of earlier messages", tokens: tokensOf(message) });
+				else {
+					history.messages++;
+					history.tokens += tokensOf(message);
+				}
+			}
+		});
+		for (const [key, text] of sections)
+			rows.push({ label: sectionLabel(key, Object.keys(this.config.mcpServers)), tokens: tokensOf(text) });
+		// Tools, by where they come from: tiny's own, each MCP server, the custom UI.
+		const groups = new Map<string, { tools: ToolSummary[]; tokens: number }>();
+		for (const tool of agent.tools) {
+			const group = tool.name.startsWith("mcp__")
+				? `MCP: ${tool.name.split("__")[1]}`
+				: tool.name.startsWith("ui_")
+					? "Custom UI tools"
+					: "Tools";
+			const entry = groups.get(group) ?? { tools: [], tokens: 0 };
+			entry.tools.push({ name: tool.name, description: tool.description ?? "" });
+			entry.tokens += tokensOf(declaration(tool));
+			groups.set(group, entry);
+		}
+		for (const [label, group] of groups) rows.push({ label, tokens: group.tokens, tools: group.tools });
+		if (history.messages > 0)
+			rows.push({ label: "Messages", tokens: history.tokens, detail: `${history.messages} messages` });
+		// A server that is on says what its rows say (its tools and its instructions); one that is off, an estimate.
+		for (const entry of switches) {
+			if (entry.kind !== "mcp" || !entry.on) continue;
+			const own = rows.filter(
+				(row) => row.label === `MCP: ${entry.name}` || row.label === `MCP: ${entry.name} (its instructions)`,
+			);
+			if (own.length > 0) entry.tokens = own.reduce((sum, row) => sum + row.tokens, 0);
+		}
+		const window = this.modelList.find((model) => `${model.provider}/${model.id}` === session.model)?.contextWindow;
+		return {
+			source: "estimate",
+			rows,
+			total: rows.reduce((sum, row) => sum + row.tokens, 0),
+			...(window ? { window } : {}),
+			switches,
+		};
+	}
+
+	/** Messages sent to steer a turn that ended before its engine took them: they run next, in order. */
+	async requeue(id: number, messages: SteerInput[]): Promise<void> {
+		const conversation = await this.#conversation(id);
+		for (const message of messages) {
+			await this.#sendToEngine(conversation, message.prompt, message.id, message.attachments, message.apps);
+		}
+	}
+
 	/**
 	 * One engine turn per message, as a task owned by the conversation. A message sent while a turn runs queues behind
-	 * the last queued turn (engines take no steering yet). A resent request ID is ignored.
+	 * the last queued turn. A resent request ID is ignored.
 	 */
 	async #sendToEngine(
 		conversation: Conversation,
@@ -843,6 +1078,85 @@ export class AssistantService {
 		await conversation.reset(undefined, context);
 	}
 
+	/**
+	 * Rows for an engine that reports only its total (agy): its MCP servers and the messages since its session began,
+	 * as tiny counts them, and the rest, the engine's own instructions and tools.
+	 */
+	async #estimateRows(id: number, total: number, switches: ContextSwitch[]): Promise<ContextReport["rows"]> {
+		const rows: ContextReport["rows"] = [];
+		let left = total;
+		for (const entry of switches) {
+			if (entry.kind !== "mcp" || !entry.on || !entry.tokens) continue;
+			const tokens = Math.min(entry.tokens, left);
+			rows.push({
+				label: `MCP: ${entry.name}`,
+				tokens,
+				detail: "Estimated by tiny: its tool names and instructions",
+				tools: this.#serverTools(entry.name),
+			});
+			left -= tokens;
+		}
+		// The custom UI's tools, which tiny gives every chat (agy lists them by name too).
+		const uiTools = this.ui.tools().map(({ name, description }) => ({ name, description }));
+		if (uiTools.length > 0) {
+			const tokens = Math.min(tokensOf(uiTools.map((tool) => tool.name)), left);
+			rows.push({ label: "Custom UI tools", tokens, detail: "Estimated by tiny: their names", tools: uiTools });
+			left -= tokens;
+		}
+		// The messages since the engine's session began: after the last notice that started a new one.
+		const messages = { count: 0, tokens: 0 };
+		let before: number | undefined;
+		walk: for (;;) {
+			const page = await this.entries(id, before, 200);
+			for (const entry of [...page.items].reverse()) {
+				if (entry.kind === AgentNotice.kind) {
+					const text = (entry as { data?: { text?: string } }).data?.text ?? "";
+					if (text.endsWith("starts a new engine session")) break walk;
+					continue;
+				}
+				if (!Object.values(AGENT_ENTRY_KINDS).includes(entry.kind as never)) continue;
+				messages.count++;
+				messages.tokens += tokensOf((entry as { model?: unknown }).model);
+			}
+			if (!page.hasMore || page.items.length === 0) break;
+			before = page.items[0]!.id as number;
+		}
+		if (messages.count > 0) {
+			// The engine may have compacted them: never more than what is left.
+			const tokens = Math.min(messages.tokens, left);
+			rows.push({ label: "Messages", tokens, detail: `Estimated by tiny: ${messages.count} messages` });
+			left -= tokens;
+		}
+		rows.unshift({ label: "The engine's own instructions and tools", tokens: left, detail: "The rest of its total" });
+		return rows;
+	}
+
+	/** An MCP server's tools, by the names the model sees. */
+	#serverTools(name: string): ToolSummary[] {
+		const server = this.mcp.connections().find((candidate) => candidate.name === name);
+		return (server?.modelTools() ?? []).map((tool) => ({
+			name: mcpToolName(name, tool.name),
+			description: tool.description ?? tool.title ?? "",
+		}));
+	}
+
+	/**
+	 * An engine's own rows (Claude Code's `/context`) count tiny's tools among theirs ("MCP tools"): say which they are,
+	 * the custom UI's and those of each MCP server that is on.
+	 */
+	#withGivenTools(rows: ContextReport["rows"], off: Set<string>): ContextReport["rows"] {
+		const given: ToolSummary[] = [
+			...this.ui.tools().map(({ name, description }) => ({ name, description })),
+			...Object.keys(this.config.mcpServers)
+				.filter((name) => !off.has(mcpExtensionName(name)))
+				.flatMap((name) => this.#serverTools(name)),
+		];
+		if (given.length === 0) return rows;
+		return rows.map((row) =>
+			/mcp tools/i.test(row.label) && !row.tools ? { ...row, detail: "Those from tiny:", tools: given } : row,
+		);
+	}
+
 	async entries(
 		id: number,
 		before: number | undefined,
@@ -880,6 +1194,9 @@ export class AssistantService {
 		input?: unknown;
 		sessionId?: number;
 		projectId?: string | null;
+		/** For the run's new chat. */
+		model?: string;
+		thinking?: ThinkingLevel;
 	}): Promise<{ sessionId: number; runId: number }> {
 		const def = this.workflows.get(input.name);
 		if (!def) throw new HttpError(404, `No workflow "${input.name}"`);
@@ -894,7 +1211,15 @@ export class AssistantService {
 		}
 		const sessionId =
 			input.sessionId ??
-			(await this.createSession({ projectId: input.projectId, title: `⚙ ${def.name}`, workflow: def.name })).id;
+			(
+				await this.createSession({
+					projectId: input.projectId,
+					title: `⚙ ${def.name}`,
+					workflow: def.name,
+					...(input.model ? { model: input.model } : {}),
+					...(input.thinking ? { thinking: input.thinking } : {}),
+				})
+			).id;
 		const conversation = await this.#conversation(sessionId);
 		await this.#feed(sessionId);
 		const taskId = await conversation.commit(async (tx) => {
@@ -914,6 +1239,46 @@ export class AssistantService {
 		this.db.updateSession(sessionId, { updatedAt: Date.now(), preview: `Workflow ${def.name}` });
 		this.#sessionsChanged();
 		return { sessionId, runId: Number(taskId) };
+	}
+
+	/**
+	 * Start the scheduled workflows that are due, each once however many times it was missed. When each last ran is
+	 * kept in `app_meta` (`schedule:<name>`); a new or changed schedule counts from now.
+	 */
+	async runDueWorkflows(now = Date.now()): Promise<void> {
+		if (this.#closing) return;
+		for (const info of this.workflows.list()) {
+			const def = this.workflows.get(info.name);
+			if (!def?.schedule) continue;
+			const { cron, input, project } = scheduleOf(def);
+			const key = `schedule:${def.name}`;
+			const saved = savedSchedule(this.db.meta(key));
+			if (!saved || saved.cron !== cron) {
+				this.db.setMeta(key, JSON.stringify({ cron, last: now }));
+				continue;
+			}
+			const due = nextRun(parseCron(cron), saved.last);
+			if (due === undefined || due > now) continue;
+			this.db.setMeta(key, JSON.stringify({ cron, last: now }));
+			try {
+				const projectId = project
+					? this.db.projects().find((candidate) => candidate.name === project || candidate.path === project)?.id
+					: undefined;
+				if (project && !projectId) throw new Error(`no project "${project}" in tiny (add its folder first)`);
+				await this.runWorkflow({ name: def.name, input, projectId });
+			} catch (error) {
+				console.warn(
+					`[workflows] scheduled run of ${def.name} did not start: ${error instanceof Error ? error.message : error}`,
+				);
+			}
+			await outsideDurableCommit();
+		}
+	}
+
+	/** When a scheduled workflow runs next. */
+	#nextScheduled(name: string, cron: string): number | undefined {
+		const saved = savedSchedule(this.db.meta(`schedule:${name}`));
+		return nextRun(parseCron(cron), saved?.cron === cron ? saved.last : Date.now());
 	}
 
 	#trackWorkflow(sessionId: number, runId: number): void {
@@ -1388,6 +1753,64 @@ function withDocs(
 	const docs: Record<string, unknown> = { ...view.docs, ...ui };
 	if (agent) docs[AGENT_DOC] = agent;
 	return { ...view, docs: docs as ConversationView["docs"] };
+}
+
+/** The extension that brings an MCP server's tools (`mcp/tools.ts`): a chat leaves it out to switch the server off. */
+function mcpExtensionName(server: string): string {
+	return `mcp:${server}`;
+}
+
+function mcpExtension(server: string) {
+	return defineExtension({ name: mcpExtensionName(server) });
+}
+
+/** A scheduled workflow's state in `app_meta`: its cron, and when it last ran (or was first seen). */
+function savedSchedule(text: string | undefined): { cron: string; last: number } | undefined {
+	try {
+		return text ? JSON.parse(text) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** How the context view names the system prompt's sections. */
+const SECTION_LABELS: Record<string, string> = {
+	preamble: "Tiny's instructions",
+	user_instructions: "Your instructions (SYSTEM.md)",
+	environment: "Environment",
+	project_instructions: "Project files",
+	instructions: "Chat instructions",
+	custom_ui: "Custom UI",
+};
+
+/** A system prompt section's name for people: an MCP server's own instructions are `mcp_<server, - as _>`. */
+function sectionLabel(key: string, servers: readonly string[]): string {
+	const server = servers.find((name) => key === `mcp_${name.replaceAll("-", "_")}`);
+	return SECTION_LABELS[key] ?? (server ? `MCP: ${server} (its instructions)` : key);
+}
+
+/** Tokens, roughly: about four characters each; an image counts as about 1,600. */
+function tokensOf(value: unknown): number {
+	let images = 0;
+	const text = JSON.stringify(value, (key, field) => {
+		if (key === "data" && typeof field === "string" && field.length > 1000) {
+			images++;
+			return "";
+		}
+		return field;
+	});
+	return Math.ceil((text?.length ?? 0) / 4) + images * 1600;
+}
+
+/** What the model is sent for a tool. */
+function declaration(tool: { name: string; description?: string; parameters?: unknown; inputSchema?: unknown }) {
+	return { name: tool.name, description: tool.description, parameters: tool.parameters ?? tool.inputSchema };
+}
+
+/** Extensions a chat's `pi.agent` leaves out of the host's selection. */
+function removedExtensions(state: AgentState | undefined): string[] {
+	const extensions = state?.extensions;
+	return extensions && !Array.isArray(extensions) ? (extensions.remove ?? []) : [];
 }
 
 /** A document's own operations, as operations on the view (`docs[key]`). */

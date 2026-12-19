@@ -9,6 +9,8 @@ export default defineWorkflow({
 		{ label: "Since yesterday", input: {} },
 		{ label: "This week", input: { since: "1 week ago" } },
 	],
+	// Every weekday at 8:00, in one of your projects (its name or folder in tiny):
+	// schedule: { cron: "0 8 * * 1-5", input: {}, project: "my-app" },
 	async run(ctx) {
 		const since = ctx.input.since ?? "1 day ago";
 		const log = await ctx.exec(`git log --since="${since.replace(/"/g, "")}" --oneline --no-merges | head -50`, {

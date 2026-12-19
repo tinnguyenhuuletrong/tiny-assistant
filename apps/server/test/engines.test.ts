@@ -7,6 +7,7 @@ import {
 	AssistantClient,
 	buildDisplay,
 	pickEngineDefaults,
+	sortModels,
 	summarizeLive,
 } from "@tiny/core";
 import { AgentDoc } from "../src/agent.ts";
@@ -14,7 +15,7 @@ import { parseConfig } from "../src/config.ts";
 import { startServer } from "../src/server.ts";
 import type { AssistantService } from "../src/service.ts";
 import { enableDaemonTelemetry, telemetryEnv } from "../src/telemetry.ts";
-import { ClaudeTranslator } from "../src/vendors/claude-code.ts";
+import { ClaudeTranslator } from "../src/vendors/claude-code/index.ts";
 import {
 	type AssistantMessageData,
 	type Engine,
@@ -102,6 +103,30 @@ async function agentDoc(id: number) {
 }
 
 describe("engine sessions", () => {
+	test("pickers list the default first, then each family newest first", () => {
+		const model = (provider: string, id: string, name: string) => ({ provider, id, name });
+		const sorted = sortModels([
+			model("claude-code", "claude-opus-5", "Claude Opus 5"),
+			model("claude-code", "claude-fable-5-1", "Claude Fable 5.1"),
+			model("claude-code", "default", "Default (Claude Opus 5.5)"),
+			model("claude-code", "claude-haiku-4-5", "Claude Haiku 4.5"),
+			model("claude-code", "claude-fable-5-2", "Claude Fable 5.2"),
+			model("claude-code", "claude-opus-5-5", "Claude Opus 5.5"),
+			model("openai", "gpt-6", "GPT-6"),
+			model("claude-code", "claude-haiku-5-5", "Claude Haiku 5.5"),
+		]);
+		expect(sorted.map((entry) => entry.name)).toEqual([
+			"Default (Claude Opus 5.5)",
+			"Claude Fable 5.2",
+			"Claude Fable 5.1",
+			"Claude Haiku 5.5",
+			"Claude Haiku 4.5",
+			"Claude Opus 5.5",
+			"Claude Opus 5",
+			"GPT-6",
+		]);
+	});
+
 	test("a turn is recorded as entries, indexed, measured, and its engine and model are remembered", async () => {
 		fx = fixture();
 		const { engine, calls } = scripted(toolTurn);

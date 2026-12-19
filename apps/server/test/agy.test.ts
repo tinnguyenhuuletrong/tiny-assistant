@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as BACKGROUND } from "@earendil-works/chord/context";
-import { AGENT_ENTRY_KINDS } from "@tiny/core";
+import { AGENT_ENTRY_KINDS, type McpToolDetails } from "@tiny/core";
 import { AgentDoc } from "../src/agent.ts";
 import type { AssistantService } from "../src/service.ts";
-import { createAgyEngine } from "../src/vendors/agy/index.ts";
+import { createAgyEngine, groupModels, variantFor } from "../src/vendors/agy/index.ts";
 import { type AcpPromptResult, type AcpUpdate, AgyTranslator } from "../src/vendors/agy/translate.ts";
 import type { TurnEvent } from "../src/vendors/types.ts";
+import { startFakeMcp } from "./fake-mcp.ts";
 import { type Fixture, fixture, until } from "./helpers.ts";
 
 const RECORDED = readFileSync(join(import.meta.dir, "../src/vendors/agy/fixtures/echo-turn.jsonl"), "utf8")
@@ -25,9 +26,15 @@ describe("agy's stream", () => {
 		}
 		const result = RECORDED.find((message) => message.result?.stopReason).result as AcpPromptResult;
 		events.push(...translator.finish(result));
-		const kinds = events.filter((event) => event.type !== "partial").map((event) => event.type);
+		// What fills agy's context: a total and the window, no breakdown.
+		const contexts = events.filter((event) => event.type === "context");
+		expect(contexts.at(-1)?.type === "context" && contexts.at(-1)).toMatchObject({
+			context: { total: 11598, window: 1048576, rows: [] },
+		});
+		const shown = events.filter((event) => event.type !== "partial" && event.type !== "context");
+		const kinds = shown.map((event) => event.type);
 		expect(kinds).toEqual(["assistant", "toolResult", "assistant", "done"]);
-		const [call, output, answer, done] = events.filter((event) => event.type !== "partial");
+		const [call, output, answer, done] = shown;
 		expect(call?.type === "assistant" && call.message.content[0]).toMatchObject({
 			type: "toolCall",
 			name: "run_command",
@@ -145,13 +152,45 @@ async function texts(id: number): Promise<string[]> {
 }
 
 describe("agy chats", () => {
+	test("lists each agy model once; the thinking level picks the variant nearest it", () => {
+		const models = groupModels([
+			{ modelId: "gemini-4-hydrogen-high", name: "Gemini Hydrogen (High)" },
+			{ modelId: "gemini-4-hydrogen-low", name: "Gemini Hydrogen (Low)" },
+			{ modelId: "gemini-4-hydrogen-xhigh", name: "Gemini Hydrogen (XHigh)" },
+			{ modelId: "gemini-4-carbon-medium", name: "Gemini Carbon (Medium)" },
+			{ modelId: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" },
+		]);
+		expect(models).toEqual([
+			{ id: "gemini-4-hydrogen", name: "Gemini Hydrogen", efforts: ["low", "high", "xhigh"] },
+			{ id: "gemini-4-carbon", name: "Gemini Carbon", efforts: ["medium"] },
+			{ id: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)", efforts: [] },
+		]);
+		expect(variantFor(models, "gemini-4-hydrogen", "xhigh")).toBe("gemini-4-hydrogen-xhigh");
+		expect(variantFor(models, "gemini-4-hydrogen", "off")).toBe("gemini-4-hydrogen-low");
+		expect(variantFor(models, "gemini-4-hydrogen", "medium")).toBe("gemini-4-hydrogen-low"); // between two: the lower
+		expect(variantFor(models, "gemini-4-carbon", "xhigh")).toBe("gemini-4-carbon-medium");
+		expect(variantFor(models, "gemini-pro-orchestrator-neon", "high")).toBe("gemini-pro-orchestrator-neon");
+		expect(variantFor(models, "gemini-4-hydrogen-high", "low")).toBe("gemini-4-hydrogen-high"); // a chat from before
+	});
+
 	test("offers agy's own models; a turn is recorded; the next one loads agy's session, without its replayed history", async () => {
 		await open();
-		const agy = service!.state().engines.find((engine) => engine.id === "agy");
-		expect(agy?.models?.[0]).toMatchObject({ provider: "agy", id: "gemini-4-neon-high" });
-		const session = await service!.createSession({ engine: "agy", text: "echo" });
-		expect(session.model).toBe("agy/gemini-4-neon-high");
+		// At start tiny asks agy for its models: one entry per model, its effort variants behind the thinking level.
+		const agyModels = () =>
+			service!
+				.state()
+				.engines.find((engine) => engine.id === "agy")
+				?.models?.map((model) => `${model.id}:${model.name}:${model.reasoning}`);
+		await until("agy's own list", async () => agyModels()?.[0] === "fake-model:Fake Model:true");
+		expect(agyModels()).toEqual(["fake-model:Fake Model:true", "fake-solo:Fake Solo:false"]);
+		const session = await service!.createSession({ engine: "agy", text: "echo", thinking: "high" });
+		expect(session.model).toBe("agy/fake-model");
 		const doc = await finished(session.id);
+		// agy reports a total only: tiny counts the messages, and the rest is agy's own.
+		const report = await service!.contextReport(session.id);
+		expect(report).toMatchObject({ source: "engine", total: 11598, window: 1048576 });
+		expect(report.rows.map((row) => row.label)).toEqual(["The engine's own instructions and tools", "Messages"]);
+		expect(report.rows.reduce((sum, row) => sum + row.tokens, 0)).toBe(11598);
 		const { items } = await service!.entries(session.id, undefined, 50);
 		expect(items.map((entry) => entry.kind)).toEqual([
 			AGENT_ENTRY_KINDS.user,
@@ -161,21 +200,12 @@ describe("agy chats", () => {
 		]);
 		// A plain chat works in its own folder, outside the assistant folder.
 		expect(existsSync(join(fx.root, "data/agy", String(session.id)))).toBe(true);
-		// The live list from agy replaces the known one.
-		expect(
-			service!
-				.state()
-				.engines.find((engine) => engine.id === "agy")
-				?.models?.map((model) => model.id),
-		).toEqual(["fake-model"]);
-
 		await service!.send(session.id, "hello again", "followUp", "r2");
 		await until("the second answer", async () => (await texts(session.id)).includes("You said: hello again"));
 		expect(sent().find((message) => message.method === "session/load")?.params?.sessionId).toBe(doc.resume);
 		expect(await texts(session.id)).not.toContain("OLD HISTORY");
-		expect(sent().find((message) => message.method === "session/set_model")?.params?.modelId).toBe(
-			"gemini-4-neon-high",
-		);
+		// The chat's thinking level picks agy's variant of the model.
+		expect(sent().find((message) => message.method === "session/set_model")?.params?.modelId).toBe("fake-model-high");
 	});
 
 	test("a session agy forgot starts a new one, with a notice", async () => {
@@ -212,6 +242,20 @@ describe("agy chats", () => {
 		expect(sent().some((message) => message.method === "session/prompt")).toBe(false);
 	});
 
+	test("a message sent mid-turn goes into agy's running turn, as one more prompt", async () => {
+		await open();
+		expect(service!.state().engines.find((engine) => engine.id === "agy")?.steer).toBe(true);
+		const session = await service!.createSession({ engine: "agy", text: "wait" });
+		await until("agy to be writing", async () => {
+			const doc = await service!.harness.snapshot(AgentDoc, session.id as never, BACKGROUND);
+			return JSON.stringify(doc?.message ?? null).includes("Working");
+		});
+		await service!.send(session.id, "also this", "steer", "r2");
+		await finished(session.id);
+		expect(sent().filter((message) => message.method === "session/prompt")).toHaveLength(2);
+		expect(await texts(session.id)).toEqual(["wait", "Working", "also this", "You said: also this"]);
+	});
+
 	test("Stop cancels agy's turn", async () => {
 		await open();
 		const session = await service!.createSession({ engine: "agy", text: "wait" });
@@ -230,6 +274,23 @@ describe("the custom UI in agy chats", () => {
 		fx.config.ui = "canvas";
 	});
 
+	test("the Context view lists the custom UI's tools tiny gives agy", async () => {
+		await open();
+		const session = await service!.createSession({ engine: "agy", text: "echo" });
+		await finished(session.id);
+		const row = (await service!.contextReport(session.id)).rows.find((entry) => entry.label === "Custom UI tools");
+		expect(row?.tools?.map((tool) => tool.name)).toEqual([
+			"ui_read",
+			"ui_addNote",
+			"ui_addImage",
+			"ui_editNote",
+			"ui_moveNote",
+			"ui_removeNote",
+		]);
+		expect(row?.tools?.[1]?.description).toContain("note");
+		expect(row?.tokens).toBeGreaterThan(0);
+	});
+
 	test("agy gets the ui_* tools on a loopback endpoint with its own token, and its writes follow push without pull", async () => {
 		await open();
 		const agyChat = await service!.createSession({ engine: "agy" });
@@ -241,7 +302,9 @@ describe("the custom UI in agy chats", () => {
 		stop();
 		expect((value.docs["ui.board"] as { notes: Record<string, { text: string }> }).notes.a?.text).toBe("from agy");
 
-		const mcp = sent().find((message) => message.method === "session/new")?.params?.mcpServers as {
+		// The chat's own session (tiny's model check at start opens one with no servers).
+		const opened = sent().find((message) => message.method === "session/new" && message.params?.mcpServers?.length > 0);
+		const mcp = opened?.params?.mcpServers as {
 			name: string;
 			url: string;
 			headers: { name: string; value: string }[];
@@ -318,5 +381,33 @@ export default defineUI({
 			"Expected a file of the assistant",
 		);
 		await service!.act(agyChat.id, "addImage", { id: "again", image: images.pic });
+	});
+
+	test("an MCP app shows for agy's call as for the other engines: the call is named mcp__<server>__<tool>, its result holds the view", async () => {
+		const mcp = startFakeMcp();
+		try {
+			fx.config.mcpServers = { fake: { kind: "http", url: mcp.url } };
+			await open();
+			await until("the MCP server", () => service!.mcp.get("fake")?.info().state === "ready");
+			const call = [{ server: "fake", tool: "echo", args: { text: "pear" } }];
+			const session = await service!.createSession({ engine: "agy", text: `call ${JSON.stringify(call)}` });
+			await finished(session.id);
+			const { items } = await service!.entries(session.id, undefined, 50);
+			const data = items.map((entry) => (entry as { model?: Record<string, unknown>[] }).model?.[0]);
+			const step = data.flatMap((message) => (message?.content as { type: string; name?: string }[] | undefined) ?? []);
+			expect(step.find((block) => block.type === "toolCall")?.name).toBe("mcp__fake__echo");
+			const result = data.find((message) => message?.role === "toolResult");
+			const details = result?.details as McpToolDetails | undefined;
+			expect(details?.mcp).toEqual({ server: "fake", tool: "echo", view: expect.any(String) });
+			// The model hears that the user sees it, as with the other engines.
+			expect(JSON.stringify(result?.content)).toContain("The web app shows this result");
+			// agy lists the server's tools by name: that is what its row and switch count, not their schemas.
+			const report = await service!.contextReport(session.id);
+			const names = report.switches.find((entry) => entry.name === "fake")?.tokens ?? 0;
+			expect(names).toBeGreaterThan(0);
+			expect(names).toBeLessThan(40);
+		} finally {
+			await mcp.stop();
+		}
 	});
 });

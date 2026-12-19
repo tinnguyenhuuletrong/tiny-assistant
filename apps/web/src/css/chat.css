@@ -1,0 +1,523 @@
+/* The chat view, the message box, its pickers, and the new chat screen. */
+
+/* ---- chat view ---- */
+.chat {
+	display: flex;
+	min-height: 0;
+	flex-direction: column;
+}
+.chat-header {
+	flex-shrink: 0;
+	border-bottom-width: 1px;
+	border-color: color-mix(in srgb, var(--tiny-border) 70%, transparent);
+	background: color-mix(in srgb, var(--tiny-bg) 85%, transparent);
+	backdrop-filter: blur(8px);
+}
+.chat-header-row {
+	display: flex;
+	height: 3rem;
+	align-items: center;
+	gap: 0.375rem;
+	padding: 0 0.5rem;
+}
+.chat-header-info {
+	min-width: 0;
+	flex: 1;
+	padding: 0 0.25rem;
+}
+.chat-header-status {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	font-size: 0.75rem;
+}
+.chat-title-row {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+.chat-title {
+	font-size: 0.875rem;
+	font-weight: 500;
+}
+.chat-project {
+	font-size: 0.75rem;
+}
+.chat-busy-dot,
+.chat-connection-dot {
+	width: 0.375rem;
+	height: 0.375rem;
+	flex-shrink: 0;
+	border-radius: 9999px;
+	background: var(--tiny-accent);
+	animation: chat-pulse 2s ease-in-out infinite;
+}
+.chat-connection {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	color: var(--tiny-warn);
+}
+.chat-connection-dot {
+	background: var(--tiny-warn);
+}
+@keyframes chat-pulse {
+	50% {
+		opacity: 0.4;
+	}
+}
+.chat-body {
+	display: flex;
+	min-height: 0;
+	flex: 1;
+	flex-direction: column;
+}
+.chat-body > * {
+	min-height: 0;
+	flex: 1;
+}
+.chat-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 0.75rem;
+	padding: 0 1.5rem;
+	text-align: center;
+	color: var(--tiny-muted);
+	font-size: 0.875rem;
+}
+.chat-composer {
+	flex-shrink: 0;
+	padding: 0 0.75rem max(env(safe-area-inset-bottom), 0.75rem);
+}
+
+/* What is going on now, under the last message. */
+.chat-status {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	margin-top: 1rem;
+	color: var(--tiny-muted);
+	font-size: 0.75rem;
+}
+.chat-status-line {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+.chat-status-line .spin {
+	width: 0.75rem;
+	height: 0.75rem;
+}
+.chat-status-line.warn {
+	color: var(--tiny-warn);
+}
+.chat-status-line.accent {
+	color: var(--tiny-accent);
+}
+.chat-status-question {
+	overflow: hidden;
+	border-width: 1px;
+	border-radius: 1rem;
+	border-color: color-mix(in srgb, var(--tiny-accent) 30%, transparent);
+}
+.chat-engine {
+	padding: 0.25rem 0.5rem;
+	font-size: 0.75rem;
+}
+
+/* Files of a sent message. */
+.chat-sent-files {
+	display: flex;
+	max-width: 85%;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 0.5rem;
+	margin-bottom: 0.5rem;
+}
+.chat-sent-row {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 0.5rem;
+}
+.chat-sent-image {
+	max-height: 12rem;
+	border-width: 1px;
+	border-radius: 0.75rem;
+	object-fit: cover;
+}
+.chat-sent-file {
+	display: flex;
+	max-width: 16rem;
+	align-items: center;
+	gap: 0.5rem;
+	border-width: 1px;
+	border-radius: 0.5rem;
+	background: var(--tiny-surface);
+	padding: 0.5rem 0.75rem;
+	font-size: 0.75rem;
+	color: inherit;
+	text-decoration: none;
+}
+.chat-sent-file:hover {
+	background: var(--tiny-surface-2);
+}
+.chat-sent-file > span {
+	min-width: 0;
+}
+.chat-sent-file > span > span {
+	display: block;
+}
+.chat-sent-file-name {
+	font-weight: 500;
+	color: var(--tiny-fg);
+}
+
+/* Narrow screens show the sidebar and new chat buttons; wide ones the usage and connection text. */
+.chat-wide-only {
+	display: none;
+}
+@media (min-width: 640px) {
+	.chat-wide-only {
+		display: inline;
+	}
+}
+@media (min-width: 768px) {
+	.chat-mobile-only {
+		display: none;
+	}
+	.chat-header-row {
+		padding: 0 1rem;
+	}
+	.chat-composer {
+		padding-left: 1.5rem;
+		padding-right: 1.5rem;
+	}
+}
+
+/* ---- the message box ---- */
+.composer {
+	position: relative;
+	width: 100%;
+	max-width: 48rem;
+	margin: 0 auto;
+}
+.composer-box {
+	border-width: 1px;
+	border-radius: 1rem;
+	background: var(--tiny-surface);
+	box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+	transition: border-color 0.15s;
+}
+.composer-box:focus-within {
+	border-color: var(--tiny-border-strong);
+}
+.composer-box.dragging {
+	border-color: var(--tiny-accent);
+	box-shadow: 0 0 0 2px color-mix(in srgb, var(--tiny-accent) 30%, transparent);
+}
+.composer-input {
+	display: block;
+	width: 100%;
+	max-height: 40vh;
+	background: transparent;
+	padding: 0.875rem 1rem 0.375rem;
+	color: inherit;
+	font: inherit;
+	font-size: 1rem;
+	line-height: 1.625;
+	outline: none;
+}
+.composer-input::placeholder {
+	color: var(--tiny-faint);
+}
+.composer-bar {
+	display: flex;
+	align-items: center;
+	gap: 0.25rem;
+	padding: 0 0.5rem 0.5rem;
+}
+.composer-attach-slot,
+.composer-attach,
+.composer-actions {
+	display: contents;
+}
+.composer-toolbar {
+	display: flex;
+	min-width: 0;
+	flex: 1;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem;
+	font-size: 0.75rem;
+}
+.composer-toolbar .pill {
+	font-size: 0.75rem;
+}
+.composer-square {
+	display: flex;
+	width: 2rem;
+	height: 2rem;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	border-radius: 0.5rem;
+	color: var(--tiny-muted);
+	transition:
+		background 0.15s,
+		color 0.15s,
+		opacity 0.15s;
+}
+.composer-square:hover {
+	background: var(--tiny-surface-2);
+	color: var(--tiny-fg);
+}
+.composer-stop .filled {
+	fill: currentColor;
+}
+.composer-stop.solid {
+	background: var(--tiny-fg);
+	color: var(--tiny-bg);
+}
+.composer-stop.solid:hover {
+	background: var(--tiny-fg);
+	color: var(--tiny-bg);
+	opacity: 0.9;
+}
+.composer-send {
+	background: var(--tiny-accent);
+	color: var(--tiny-accent-fg);
+}
+.composer-send:hover {
+	background: var(--tiny-accent);
+	color: var(--tiny-accent-fg);
+	opacity: 0.9;
+}
+.composer-send:disabled {
+	background: var(--tiny-surface-2);
+	color: var(--tiny-faint);
+	opacity: 1;
+}
+.composer-send .bold {
+	stroke-width: 2.5;
+}
+
+/* Slash commands and workflows, above the box. */
+.composer-suggestions {
+	position: absolute;
+	right: 0;
+	bottom: 100%;
+	left: 0;
+	z-index: 20;
+	margin-bottom: 0.5rem;
+	overflow: hidden;
+	border-width: 1px;
+	border-radius: 0.75rem;
+	background: var(--tiny-surface);
+	padding: 0.25rem;
+	box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1);
+}
+.composer-suggestions[hidden] {
+	display: none;
+}
+.composer-suggestion {
+	display: flex;
+	width: 100%;
+	align-items: baseline;
+	gap: 0.75rem;
+	border-radius: 0.5rem;
+	padding: 0.5rem 0.75rem;
+	text-align: left;
+	font-size: 0.875rem;
+}
+.composer-suggestion.active {
+	background: var(--tiny-surface-2);
+}
+.composer-suggestion-label {
+	flex-shrink: 0;
+	font-weight: 500;
+}
+.composer-suggestion-hint {
+	flex-shrink: 0;
+	color: var(--tiny-faint);
+	font-size: 0.75rem;
+}
+.composer-suggestion-description {
+	min-width: 0;
+	flex: 1;
+	color: var(--tiny-muted);
+	font-size: 0.75rem;
+}
+
+/* Files picked for the next message. */
+.composer-files {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	padding: 0.75rem 0.75rem 0;
+}
+.composer-file {
+	position: relative;
+	display: flex;
+	height: 3.5rem;
+	align-items: center;
+	gap: 0.5rem;
+	overflow: hidden;
+	border-width: 1px;
+	border-radius: 0.5rem;
+	background: var(--tiny-surface-2);
+	font-size: 0.75rem;
+}
+.composer-file.error {
+	border-color: color-mix(in srgb, var(--tiny-danger) 50%, transparent);
+}
+.composer-file.image {
+	width: 3.5rem;
+}
+.composer-file.image img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+.composer-file.doc {
+	max-width: 14rem;
+	padding: 0 1.75rem 0 0.5rem;
+}
+.composer-file .grow {
+	min-width: 0;
+}
+.composer-file-name {
+	font-weight: 500;
+	color: var(--tiny-fg);
+}
+.composer-file-cover {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: color-mix(in srgb, var(--tiny-surface) 65%, transparent);
+}
+.composer-file-remove {
+	position: absolute;
+	top: 0.125rem;
+	right: 0.125rem;
+	display: flex;
+	width: 1.25rem;
+	height: 1.25rem;
+	align-items: center;
+	justify-content: center;
+	border-radius: 9999px;
+	background: color-mix(in srgb, var(--tiny-bg) 80%, transparent);
+	color: var(--tiny-muted);
+}
+.composer-file-remove:hover {
+	color: var(--tiny-fg);
+}
+
+/* ---- pickers ---- */
+.picker-value {
+	color: var(--tiny-fg);
+}
+
+/* ---- new chat ---- */
+.newchat {
+	display: flex;
+	min-height: 0;
+	flex-direction: column;
+}
+.newchat-header {
+	display: flex;
+	height: 3rem;
+	flex-shrink: 0;
+	align-items: center;
+	padding: 0 0.5rem;
+	box-sizing: content-box;
+}
+/* Only phones open the sidebar from here: elsewhere it is always there. */
+@media (min-width: 768px) {
+	.newchat-header {
+		display: none;
+	}
+}
+.newchat-main {
+	display: flex;
+	min-height: 0;
+	flex: 1;
+	flex-direction: column;
+	padding: 0 0.75rem max(env(safe-area-inset-bottom), 0.75rem);
+}
+.newchat-hello {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 0.5rem;
+	text-align: center;
+}
+.newchat-mark {
+	width: 2.25rem;
+	height: 2.25rem;
+}
+.newchat-greeting {
+	font-family: ui-serif, Georgia, Cambria, "Times New Roman", serif;
+	font-size: 1.875rem;
+	font-weight: 400;
+	letter-spacing: -0.025em;
+	color: var(--tiny-fg);
+}
+.newchat-note {
+	width: 100%;
+	max-width: 48rem;
+	margin: 0.5rem auto 0;
+	padding: 0 0.25rem;
+	color: var(--tiny-faint);
+	font-size: 0.75rem;
+	line-height: 1.375;
+}
+.newchat-note[hidden] {
+	display: none;
+}
+.newchat-extras {
+	display: flex;
+	width: 100%;
+	max-width: 48rem;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0.5rem;
+	margin: 0.75rem auto 0;
+}
+.newchat-extras:empty {
+	display: none;
+}
+.newchat-workflows {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.375rem;
+	border-width: 1px;
+	border-radius: 9999px;
+	padding: 0.375rem 0.75rem;
+	color: var(--tiny-muted);
+	font-size: 0.75rem;
+}
+.newchat-workflows:hover {
+	background: var(--tiny-surface-2);
+	color: var(--tiny-fg);
+}
+@media (min-width: 768px) {
+	.newchat-main {
+		justify-content: center;
+		padding-left: 1.5rem;
+		padding-right: 1.5rem;
+	}
+	.newchat-hello {
+		flex: none;
+		padding-bottom: 2rem;
+	}
+	.newchat-greeting {
+		font-size: 2.25rem;
+	}
+}
