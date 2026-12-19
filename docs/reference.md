@@ -82,12 +82,12 @@ sqlite3 ~/.tiny-assistant/assistant.sqlite \
 ## Development
 
 ```sh
-make dev     # daemon with --watch + Vite dev server on :5173 (proxies /api and /ws)
+make dev     # daemon with --watch + the web app rebuilt on every change (the daemon serves it)
 make check   # format, then lint + typecheck + tests
 make ci      # the same, verify-only (for CI)
 ```
 
 Layout: `packages/core` (protocol, display model, client, authoring API, `view.ts` for `/tiny.js`) · `apps/server`
-(the daemon; `vendors/` for Claude Code and agy, `ui.ts` for the custom UI) · `apps/web` (React) · `apps/tui`
+(the daemon; `vendors/` for Claude Code and agy, `ui.ts` for the custom UI) · `apps/web` (plain TypeScript, DOM and CSS) · `apps/tui`
 (pi-tui) · `examples/` (assistant folders to start from) · `docs/design/` (how things were decided). Tests use
 pi-ai's fake model and a fake agy: they never call a real model.

@@ -49,7 +49,3 @@ export function basename(path: string): string {
 	const index = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
 	return index >= 0 ? trimmed.slice(index + 1) || trimmed : trimmed;
 }
-
-export function cn(...classes: (string | false | null | undefined)[]): string {
-	return classes.filter(Boolean).join(" ");
-}

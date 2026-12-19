@@ -1,5 +1,3 @@
-import { useSyncExternalStore } from "react";
-
 export type Toast = { id: number; text: string; level: "error" | "info" };
 
 let toasts: Toast[] = [];
@@ -32,12 +30,11 @@ export async function attempt<T>(action: () => Promise<T>): Promise<T | undefine
 	}
 }
 
-export function useToasts(): Toast[] {
-	return useSyncExternalStore(
-		(listener) => {
-			listeners.add(listener);
-			return () => listeners.delete(listener);
-		},
-		() => toasts,
-	);
+export function currentToasts(): readonly Toast[] {
+	return toasts;
+}
+
+export function onToasts(listener: () => void): () => void {
+	listeners.add(listener);
+	return () => listeners.delete(listener);
 }

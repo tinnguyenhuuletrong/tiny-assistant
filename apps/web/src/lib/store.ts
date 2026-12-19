@@ -1,19 +1,18 @@
-import type { ConnectionStatus, ServerState, SessionView } from "@tiny/core";
-import { useSyncExternalStore } from "react";
 import { client } from "./client.ts";
 
-const subscribe = (listener: () => void) => client.subscribe(listener);
-
-/** The server state; a new object only when sessions, projects, or the registry change. */
-export function useServerState(): ServerState | undefined {
-	return useSyncExternalStore(subscribe, () => client.state);
-}
-
-export function useConnection(): ConnectionStatus {
-	return useSyncExternalStore(subscribe, () => client.status);
-}
-
-/** A followed session's view; a new object after every applied op batch. */
-export function useSessionView(sessionId: number): SessionView | undefined {
-	return useSyncExternalStore(subscribe, () => client.views.get(sessionId));
+/**
+ * Follow the client: `listener` runs after every change it sees (the server state, the connection, a session's view),
+ * at most once per frame. Views compare what they read with what they drew (each is a new object only when it
+ * changed) and redraw only then. Returns the unsubscribe.
+ */
+export function watchClient(listener: () => void): () => void {
+	let pending = false;
+	return client.subscribe(() => {
+		if (pending) return;
+		pending = true;
+		requestAnimationFrame(() => {
+			pending = false;
+			listener();
+		});
+	});
 }

@@ -1,18 +1,17 @@
-import { useSyncExternalStore } from "react";
-
-export function useMediaQuery(query: string): boolean {
-	return useSyncExternalStore(
-		(listener) => {
-			const list = window.matchMedia(query);
+/** Whether a media query matches now, and a way to follow it. */
+export function mediaQuery(query: string): { matches(): boolean; onChange(listener: () => void): () => void } {
+	const list = window.matchMedia(query);
+	return {
+		matches: () => list.matches,
+		onChange: (listener) => {
 			list.addEventListener("change", listener);
 			return () => list.removeEventListener("change", listener);
 		},
-		() => window.matchMedia(query).matches,
-	);
+	};
 }
 
 /** Desktop layout: persistent sidebar. */
-export const useIsDesktop = () => useMediaQuery("(min-width: 768px)");
+export const desktop = mediaQuery("(min-width: 768px)");
 
 /** Touch-first devices: Enter inserts a newline, the Send button submits. */
-export const useCoarsePointer = () => useMediaQuery("(pointer: coarse)");
+export const coarsePointer = mediaQuery("(pointer: coarse)");

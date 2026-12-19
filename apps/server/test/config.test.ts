@@ -43,7 +43,7 @@ describe("settings", () => {
 		expect(() => parseConfig("", { TINY_TOKEN: "change-me" })).toThrow("TINY_TOKEN in .env: use at least 16");
 	});
 
-	test("browser origins: only the listed ones and server.publicUrl's, never the Vite dev server by default", () => {
+	test("browser origins: only the listed ones and server.publicUrl's, never another local port by default", () => {
 		expect(parseConfig("").allowedOrigins).toEqual([]);
 		const config = parseConfig(
 			"server: { publicUrl: https://mac.tail.ts.net }\naccess: { allowedOrigins: [https://x.example] }",

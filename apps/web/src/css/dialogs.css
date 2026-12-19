@@ -1,0 +1,538 @@
+/* The dialogs: search, workflows, add project, move, MCP servers, accounts, context. Built on .dialog (base.css). */
+
+/* ---- small helpers the dialogs share ---- */
+.block {
+	display: block;
+}
+.clamp-2 {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+.small-plus {
+	font-size: 0.875rem;
+	line-height: 1.25rem;
+}
+.accent-text {
+	color: var(--tiny-accent);
+}
+.warn-text {
+	color: var(--tiny-warn);
+}
+.break {
+	overflow-wrap: anywhere;
+}
+.tabular {
+	flex-shrink: 0;
+	font-variant-numeric: tabular-nums;
+}
+.link-btn {
+	text-decoration: underline;
+}
+.link-btn:hover {
+	color: var(--tiny-fg);
+}
+.spinning svg {
+	animation: spin 1s linear infinite;
+}
+
+/* ---- sizes ---- */
+@media (min-width: 768px) {
+	.dialog.dialog-medium {
+		max-width: 36rem;
+	}
+	.dialog.dialog-wide {
+		max-width: 42rem;
+	}
+}
+/* Phones zoom into inputs under 16px. */
+@media (max-width: 767px) {
+	.dialog .input,
+	.dialog textarea,
+	.search-input {
+		font-size: 1rem;
+	}
+}
+
+/* ---- pieces ---- */
+.dialog-title-row {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+/* A bar that stays on top of the scrolling body: a filter, a search field. */
+.dialog-sticky {
+	position: sticky;
+	top: 0;
+	z-index: 10;
+	border-bottom-width: 1px;
+	background: var(--tiny-surface);
+	padding: 0.75rem 1rem;
+}
+.dialog-stack {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+.dialog-inline {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+.dialog-inline.wrap {
+	flex-wrap: wrap;
+}
+.dialog-check {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 0.375rem;
+	font-size: 0.875rem;
+}
+.dialog-check.small {
+	font-size: 0.75rem;
+}
+.dialog-list {
+	padding: 0.5rem;
+}
+.dialog-row {
+	display: flex;
+	width: 100%;
+	align-items: center;
+	gap: 0.75rem;
+	border-radius: 0.5rem;
+	padding: 0.5rem 0.75rem;
+	text-align: left;
+	font-size: 0.875rem;
+}
+.dialog-row.top {
+	align-items: flex-start;
+	padding: 0.625rem 0.75rem;
+}
+.dialog-row:hover {
+	background: var(--tiny-surface-2);
+}
+.dialog-message {
+	padding: 2rem 0.75rem;
+	text-align: center;
+	font-size: 0.875rem;
+}
+.dialog-loading {
+	display: flex;
+	justify-content: center;
+	padding: 2rem;
+	color: var(--tiny-muted);
+}
+.dialog-section {
+	border-top: 1px solid color-mix(in srgb, var(--tiny-border) 70%, transparent);
+	padding: 0.75rem 1rem 0;
+	color: var(--tiny-muted);
+	font-size: 0.75rem;
+	font-weight: 500;
+	text-transform: uppercase;
+	letter-spacing: 0.025em;
+}
+
+/* ---- search ---- */
+.search-bar {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+}
+.search-status {
+	display: flex;
+}
+.search-input {
+	min-width: 0;
+	flex: 1;
+	background: transparent;
+	font-size: 1rem;
+	outline: none;
+}
+.search-input::placeholder {
+	color: var(--tiny-faint);
+}
+.search-kbd {
+	display: none;
+	border-width: 1px;
+	border-radius: 0.25rem;
+	padding: 0.125rem 0.375rem;
+	color: var(--tiny-faint);
+	font-size: 10px;
+}
+@media (min-width: 768px) {
+	.search-kbd {
+		display: inline;
+	}
+}
+.search-list {
+	padding: 0.5rem;
+}
+.search-section {
+	padding: 0.25rem 0.75rem 0.5rem;
+}
+.search-result {
+	display: flex;
+	width: 100%;
+	align-items: flex-start;
+	gap: 0.75rem;
+	border-radius: 0.5rem;
+	padding: 0.625rem 0.75rem;
+	text-align: left;
+}
+.search-result.active {
+	background: var(--tiny-surface-2);
+}
+.search-result-icon {
+	margin-top: 0.125rem;
+	flex-shrink: 0;
+	color: var(--tiny-muted);
+}
+.search-result-head {
+	display: flex;
+	align-items: baseline;
+	gap: 0.5rem;
+}
+.search-result-title {
+	font-size: 0.875rem;
+	font-weight: 500;
+}
+.search-result-time {
+	margin-left: auto;
+	flex-shrink: 0;
+}
+.search-snippet {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+.search-mark {
+	border-radius: 0.25rem;
+	background: color-mix(in srgb, var(--tiny-accent) 20%, transparent);
+	padding: 0 0.125rem;
+	color: var(--tiny-fg);
+}
+
+/* ---- add project: a folder browser ---- */
+.folder-roots {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.375rem;
+}
+.folder-root {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	border-width: 1px;
+	border-radius: 0.375rem;
+	padding: 0.125rem 0.5rem;
+	color: var(--tiny-muted);
+	font-size: 0.75rem;
+}
+.folder-root.active {
+	border-color: var(--tiny-border-strong);
+	color: var(--tiny-fg);
+}
+.folder-crumbs {
+	display: flex;
+	align-items: center;
+	gap: 0.125rem;
+	overflow-x: auto;
+	white-space: nowrap;
+	font-size: 0.875rem;
+}
+.folder-crumb {
+	display: inline-flex;
+	align-items: center;
+}
+.folder-crumb-btn {
+	border-radius: 0.25rem;
+	padding: 0.125rem 0.25rem;
+	color: var(--tiny-muted);
+}
+.folder-crumb-btn:hover {
+	background: var(--tiny-surface-2);
+}
+.folder-crumb-btn.current {
+	color: var(--tiny-fg);
+	font-weight: 500;
+}
+.folder-list {
+	min-height: 16rem;
+	transition: opacity 0.15s;
+}
+.folder-list.loading {
+	opacity: 0.5;
+}
+.folder-badge {
+	flex-shrink: 0;
+	border-radius: 9999px;
+	background: color-mix(in srgb, var(--tiny-accent) 10%, transparent);
+	padding: 0.125rem 0.5rem;
+	color: var(--tiny-accent);
+	font-size: 11px;
+}
+
+/* ---- workflows ---- */
+.wf-title {
+	display: flex;
+	min-width: 0;
+	align-items: center;
+	gap: 0.5rem;
+}
+.wf-back {
+	margin-left: -0.25rem;
+	padding: 0.25rem;
+}
+.wf-name {
+	font-size: 0.875rem;
+	font-weight: 500;
+}
+.wf-form {
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+	padding: 1rem;
+}
+.wf-section-label {
+	margin-bottom: 0.375rem;
+	color: var(--tiny-muted);
+	font-size: 0.75rem;
+	font-weight: 500;
+}
+.wf-examples {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.375rem;
+}
+.wf-example {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	border-width: 1px;
+	border-radius: 9999px;
+	padding: 0.25rem 0.75rem;
+	color: var(--tiny-muted);
+	font-size: 0.75rem;
+	transition:
+		border-color 0.15s,
+		color 0.15s;
+}
+.wf-example .icon {
+	color: var(--tiny-faint);
+}
+.wf-example:hover {
+	border-color: var(--tiny-border-strong);
+	color: var(--tiny-fg);
+}
+.wf-example.active {
+	border-color: color-mix(in srgb, var(--tiny-accent) 50%, transparent);
+	background: color-mix(in srgb, var(--tiny-accent) 10%, transparent);
+	color: var(--tiny-fg);
+}
+.wf-example.active .icon {
+	color: var(--tiny-accent);
+}
+.wf-input-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	margin-bottom: 0.375rem;
+}
+.wf-input-head .wf-section-label {
+	margin-bottom: 0;
+}
+.wf-modes {
+	display: flex;
+	border-width: 1px;
+	border-radius: 0.5rem;
+	padding: 0.125rem;
+	font-size: 0.75rem;
+}
+.wf-mode {
+	border-radius: 0.375rem;
+	padding: 0.125rem 0.5rem;
+	color: var(--tiny-muted);
+}
+.wf-mode:hover {
+	color: var(--tiny-fg);
+}
+.wf-mode.active {
+	background: var(--tiny-surface-2);
+	color: var(--tiny-fg);
+}
+.wf-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+}
+.wf-field-label {
+	display: flex;
+	align-items: baseline;
+	gap: 0.25rem;
+	margin-bottom: 0.25rem;
+	font-size: 13px;
+	font-weight: 500;
+}
+.wf-field-help {
+	margin-top: 0.25rem;
+	color: var(--tiny-faint);
+	font-size: 0.75rem;
+}
+.wf-error {
+	margin-bottom: 0.375rem;
+}
+.wf-error:empty {
+	display: none;
+}
+.wf-json {
+	width: 100%;
+	resize: vertical;
+	border-width: 1px;
+	border-radius: 0.75rem;
+	background: var(--tiny-code-bg);
+	padding: 0.625rem 0.75rem;
+	font-family: var(--tiny-mono);
+	font-size: 13px;
+	line-height: 1.625;
+	outline: none;
+}
+.wf-json:focus {
+	border-color: var(--tiny-border-strong);
+}
+.wf-json.invalid {
+	border-color: color-mix(in srgb, var(--tiny-danger) 50%, transparent);
+}
+
+/* ---- status rows: MCP servers, accounts ---- */
+.status-list > li + li {
+	border-top: 1px solid color-mix(in srgb, var(--tiny-border) 70%, transparent);
+}
+.status-row {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.75rem;
+	padding: 0.75rem 1rem;
+}
+.status-name {
+	font-weight: 500;
+}
+.status-line {
+	margin-top: 0.25rem;
+}
+.status-dot {
+	margin-top: 0.375rem;
+	width: 0.5rem;
+	height: 0.5rem;
+	flex-shrink: 0;
+	border-radius: 9999px;
+	background: var(--tiny-warn);
+}
+.status-dot.ok {
+	background: var(--tiny-success);
+}
+.status-dot.bad {
+	background: var(--tiny-danger);
+}
+.status-dot.pending {
+	animation: pulse 2s ease-in-out infinite;
+}
+.account-details {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 0.125rem 0.75rem;
+	margin-top: 0.375rem;
+}
+.account-signin {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem;
+	margin-top: 0.375rem;
+}
+.account-signin code {
+	border-radius: 0.25rem;
+	background: var(--tiny-surface-2);
+	padding: 0.125rem 0.25rem;
+	color: var(--tiny-muted);
+	font-family: var(--tiny-mono);
+}
+
+/* ---- context ---- */
+.context {
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+	padding: 1rem;
+	font-size: 0.875rem;
+}
+.context-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 0.5rem;
+}
+.context-total {
+	font-weight: 500;
+}
+.context-bar {
+	margin-top: 0.375rem;
+	height: 0.5rem;
+	overflow: hidden;
+	border-radius: 9999px;
+	background: var(--tiny-surface-2);
+}
+.context-bar > div {
+	height: 100%;
+	background: var(--tiny-accent);
+}
+.context-bar.row {
+	margin-top: 0.25rem;
+	height: 0.25rem;
+}
+.context-bar.row > div {
+	background: color-mix(in srgb, var(--tiny-muted) 60%, transparent);
+}
+.context-source {
+	margin-top: 0.375rem;
+}
+.context-rows {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+.context-rows p {
+	margin-top: 0.125rem;
+}
+.context-section {
+	margin-bottom: 0.375rem;
+	color: var(--tiny-muted);
+	font-size: 0.75rem;
+	font-weight: 500;
+	text-transform: uppercase;
+	letter-spacing: 0.025em;
+}
+.context-switch {
+	display: flex;
+	cursor: pointer;
+	align-items: center;
+	gap: 0.75rem;
+	border-radius: 0.5rem;
+	padding: 0.375rem 0.5rem;
+}
+.context-switch:hover {
+	background: var(--tiny-surface-2);
+}
+.context-switch input {
+	width: 1rem;
+	height: 1rem;
+	accent-color: var(--tiny-accent);
+}
+
+/* Last: an icon at the top of a two-line row lines up with the first line. */
+.dialog-row.top > .icon {
+	margin-top: 0.125rem;
+}

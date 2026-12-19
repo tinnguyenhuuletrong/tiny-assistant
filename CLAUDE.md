@@ -15,7 +15,8 @@
     server), and apps (MCP Apps), whose pages are other people's code and run only in the sandbox on its own port
     (`mcp/sandbox.ts`, host side in `apps/web/src/lib/mcpHost.ts`). What apps tell the model (`mcp/app-context.ts`) is
     data, never the user's words.
-  - `apps/web`: React + Vite + Tailwind client. `apps/tui`: pi-tui client.
+  - `apps/web`: the web client in plain TypeScript, DOM and CSS (no framework): `lib/dom.ts` has the few helpers
+    views are built with, `css/` one file per part, built by `build.ts` (Bun's bundler). `apps/tui`: pi-tui client.
   - `ui.ts` (server) and `packages/core/src/view.ts` (`/tiny.js`): the custom UI, see `docs/custom-ui.md`.
   - `docs/`: user guides (`getting-started`, `custom-ui`, `tools-and-workflows`, `engines`, `mcp`, `reference`); the
     README is the front page and links to them. `docs/design/` records decisions. Keep the guides true to the code:

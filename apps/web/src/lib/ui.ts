@@ -1,5 +1,3 @@
-import { createContext, useContext } from "react";
-
 export type WorkflowDialogOptions = {
 	name?: string;
 	/** JSON input text to prefill. */
@@ -9,7 +7,7 @@ export type WorkflowDialogOptions = {
 	sessionId?: number;
 };
 
-/** App-level actions any component may trigger (dialogs, sidebar, navigation helpers). */
+/** App-level actions any view may trigger (dialogs, sidebar, navigation helpers). The app sets them when it starts. */
 export type UiActions = {
 	showSidebar: () => void;
 	openSearch: () => void;
@@ -21,10 +19,16 @@ export type UiActions = {
 	newChat: (projectId?: string | null) => void;
 };
 
-export const UiContext = createContext<UiActions | null>(null);
+const unset = () => {
+	throw new Error("The app has not started");
+};
 
-export function useUi(): UiActions {
-	const ui = useContext(UiContext);
-	if (!ui) throw new Error("useUi outside UiContext");
-	return ui;
-}
+export const ui: UiActions = {
+	showSidebar: unset,
+	openSearch: unset,
+	openWorkflows: unset,
+	openAddProject: unset,
+	openMcp: unset,
+	openAccounts: unset,
+	newChat: unset,
+};

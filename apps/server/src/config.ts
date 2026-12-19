@@ -383,7 +383,7 @@ export function parseConfig(
 			...(file.access?.allowedHosts ?? []).map((host) => host.toLowerCase()),
 			...(publicUrl ? [new URL(publicUrl).hostname] : []),
 		],
-		// The Vite dev server needs no entry: it proxies with the browser's own Host, so its origin is the daemon's.
+		// A proxy in front needs no entry when it passes the browser's own Host: its origin is then the daemon's.
 		allowedOrigins: [...(file.access?.allowedOrigins ?? []), ...(publicUrl ? [publicUrl] : [])],
 		allowAnyNetwork: file.access?.allowAnyNetwork ?? false,
 		limits: { dailyUsd: file.limits?.dailyUsd },

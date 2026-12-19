@@ -46,7 +46,7 @@ describe("auth", () => {
 		});
 		expect(authorize(config, post({ origin: "null" }), "127.0.0.1")).toMatchObject({ ok: false });
 		expect(authorize(config, post({ origin: "http://127.0.0.1:7777" }), "127.0.0.1").ok).toBe(true); // the web app
-		// Another site on the Vite port is not us; the dev server proxies with its own Host, so its origin matches.
+		// Another site on another local port is not us; a proxy that passes its own Host has an origin that matches.
 		expect(authorize(config, post({ origin: "http://localhost:5173" }), "127.0.0.1")).toMatchObject({ ok: false });
 		const proxied = new Request("http://localhost:5173/api/sessions", {
 			method: "POST",

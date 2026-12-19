@@ -1,0 +1,176 @@
+/* The app's frame: boot screen, layout (sidebar, chat, custom UI), rail, drawer, mobile tabs. */
+#root {
+	height: 100%;
+}
+.boot {
+	display: flex;
+	height: 100%;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 1rem;
+	padding: 0 1.5rem;
+	text-align: center;
+}
+.boot-title {
+	font-size: 1.125rem;
+	font-weight: 600;
+}
+.boot-retry {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+.boot-form {
+	display: flex;
+	width: 100%;
+	max-width: 24rem;
+	flex-direction: column;
+	gap: 0.75rem;
+}
+.boot-form .input {
+	font-size: 1rem;
+}
+
+.layout {
+	display: flex;
+	height: 100dvh;
+	overflow: hidden;
+}
+.layout-sidebar {
+	display: none;
+}
+.layout-main {
+	display: flex;
+	min-width: 0;
+	flex: 1;
+	flex-direction: column;
+}
+.layout-main-body {
+	min-height: 0;
+	flex: 1;
+}
+.layout-main-body > * {
+	height: 100%;
+}
+.layout-view {
+	display: none;
+	min-width: 0;
+	flex: 1;
+	flex-direction: column;
+}
+.layout-view-frame {
+	min-height: 0;
+	flex: 1;
+}
+.custom-view {
+	height: 100%;
+	width: 100%;
+	background: var(--tiny-bg);
+}
+/* With a custom UI on a phone, the chat and the view take turns. */
+.layout.with-view .layout-view {
+	display: none;
+}
+.layout.with-view.show-view .layout-main {
+	display: none;
+}
+.layout.with-view.show-view .layout-view {
+	display: flex;
+}
+@media (min-width: 768px) {
+	.layout-sidebar {
+		display: block;
+		width: 18rem;
+		flex-shrink: 0;
+		border-right: 1px solid color-mix(in srgb, var(--tiny-border) 70%, transparent);
+	}
+	.layout.rail-mode .layout-sidebar {
+		width: auto;
+	}
+	.layout.with-view .layout-main {
+		width: 28rem;
+		flex: none;
+	}
+	.layout.with-view .layout-view {
+		display: flex;
+		border-left: 1px solid color-mix(in srgb, var(--tiny-border) 70%, transparent);
+	}
+}
+
+.rail {
+	display: flex;
+	height: 100%;
+	width: 3.5rem;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.25rem;
+	background: var(--tiny-sidebar);
+	padding-block: 0.5rem;
+}
+.rail .icon-btn {
+	padding: 0.5rem;
+}
+
+/* The sidebar on a phone: a drawer from the left over a dimmed page. */
+.drawer {
+	pointer-events: none;
+	position: fixed;
+	inset: 0;
+	z-index: 50;
+}
+.drawer.open {
+	pointer-events: auto;
+}
+.drawer-backdrop {
+	position: absolute;
+	inset: 0;
+	cursor: default;
+	background: var(--tiny-overlay);
+	opacity: 0;
+	transition: opacity 0.2s;
+}
+.drawer.open .drawer-backdrop {
+	opacity: 1;
+}
+.drawer-panel {
+	position: absolute;
+	inset-block: 0;
+	left: 0;
+	width: 85%;
+	max-width: 20rem;
+	box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+	transform: translateX(-100%);
+	transition: transform 0.2s ease-out;
+}
+.drawer.open .drawer-panel {
+	transform: none;
+}
+@media (min-width: 768px) {
+	.drawer {
+		display: none;
+	}
+}
+
+.mobile-tabs {
+	display: flex;
+	flex-shrink: 0;
+	gap: 0.25rem;
+	border-bottom: 1px solid color-mix(in srgb, var(--tiny-border) 70%, transparent);
+	padding: 0.375rem;
+}
+.mobile-tab {
+	flex: 1;
+	border-radius: 0.5rem;
+	padding: 0.375rem 0.75rem;
+	color: var(--tiny-muted);
+	font-size: 0.875rem;
+	text-align: center;
+}
+.mobile-tab:hover {
+	color: var(--tiny-fg);
+}
+.mobile-tab.active {
+	background: var(--tiny-surface-2);
+	color: var(--tiny-fg);
+}
