@@ -68,6 +68,10 @@
       "name": "@tiny/example-basic",
       "version": "0.1.0",
     },
+    "examples/canvas": {
+      "name": "@tiny/example-canvas",
+      "version": "0.1.0",
+    },
     "packages/core": {
       "name": "@tiny/core",
       "version": "0.1.0",
@@ -306,6 +310,8 @@
     "@tiny/core": ["@tiny/core@workspace:packages/core"],
 
     "@tiny/example-basic": ["@tiny/example-basic@workspace:examples/basic"],
+
+    "@tiny/example-canvas": ["@tiny/example-canvas@workspace:examples/canvas"],
 
     "@tiny/server": ["@tiny/server@workspace:apps/server"],
 
