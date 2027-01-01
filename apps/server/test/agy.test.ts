@@ -268,6 +268,19 @@ describe("agy chats", () => {
 		expect((await texts(session.id)).at(-1)).toContain('"optionId":"b"');
 	});
 
+	test("Stop while agy asks withdraws the question and keeps the process", async () => {
+		await open();
+		const session = await service!.createSession({ engine: "agy", text: "ask" });
+		const snapshot = () => service!.harness.snapshot(AgentDoc, session.id as never, BACKGROUND);
+		const question = await until("the question", async () => (await snapshot())?.question);
+		await service!.abort(session.id);
+		await until("no question", async () => (await snapshot())?.question === null);
+		await expect(service!.answerQuestion(session.id, question.id, { "Which color?": "Blue" })).rejects.toThrow();
+		await service!.send(session.id, "hello", "followUp", "r2");
+		await until("the answer", async () => (await texts(session.id)).includes("You said: hello"));
+		expect(sent().some((message) => message.method === "session/load")).toBe(false);
+	});
+
 	test("agy gets none of .env", async () => {
 		process.env.TINY_TEST_SECRET = "not for agy";
 		await open(["TINY_TEST_SECRET"]);

@@ -143,7 +143,7 @@ const ConfigFile = obj({
 	),
 	models: opt(obj({ providers: opt(arr(str())), default: opt(str()) })),
 	engines: opt(arr(oneOf(["claude-code", "agy"]))),
-	cliIdleMinutes: opt(num({ minimum: 0 })),
+	cliIdleMinutes: opt(num({ minimum: 0, maximum: 10_080 })),
 	agy: opt(obj({ command: opt(str({ minLength: 1 })) })),
 	claude: opt(
 		obj({

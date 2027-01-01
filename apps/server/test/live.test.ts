@@ -6,7 +6,7 @@ import { BACKGROUND_CONTEXT as BACKGROUND } from "@earendil-works/chord/context"
 import { AgentDoc } from "../src/agent.ts";
 import type { AssistantService } from "../src/service.ts";
 import { createClaudeCodeEngine } from "../src/vendors/claude-code/index.ts";
-import { type Engine, Inbox, type TurnInput } from "../src/vendors/types.ts";
+import { type Engine, type EngineEvents, Inbox, type TurnInput } from "../src/vendors/types.ts";
 import { type Fixture, fixture, until } from "./helpers.ts";
 
 let fx: Fixture;
@@ -86,6 +86,31 @@ async function transcript(id: number): Promise<string[]> {
 const says = (id: number, text: string) =>
 	until(text, async () => (await transcript(id)).some((line) => line.includes(text)));
 
+const tool = (name: string) => ({
+	name,
+	description: name,
+	inputSchema: { type: "object", properties: {} },
+	call: async () => ({ text: "pong", isError: false }),
+});
+function turnInput(prompt: string, more: Partial<TurnInput> = {}): TurnInput {
+	const inbox = new Inbox<never>();
+	return {
+		prompt,
+		attachments: [],
+		sessionId: 1,
+		cwd: join(fx.root, "project"),
+		model: null,
+		thinking: null,
+		resume: null,
+		mcp: [],
+		tools: [tool("ui_ping")],
+		signal: new AbortController().signal,
+		history: async () => "",
+		steering: { next: () => inbox.next(), close: () => void inbox.close() },
+		...more,
+	};
+}
+
 for (const driver of ["sdk", "cli"] as const) {
 	describe(`Claude Code kept open (${driver})`, () => {
 		test("one process for the chat's turns; its background work ends, and Claude goes on by itself", async () => {
@@ -140,6 +165,44 @@ for (const driver of ["sdk", "cli"] as const) {
 			expect(started()[1]!.args!.join(" ")).toMatch(new RegExp(`--resume[= ]${resume}`));
 		});
 
+		test("Stop as the answer comes in ends nothing else: the process, its background work, the next message", async () => {
+			engine = claude(driver);
+			const lost: unknown[] = [];
+			const work: string[] = [];
+			engine.connect!({
+				turnStarted() {},
+				background: (_, list) => work.splice(0, work.length, ...list.map((item) => item.text)),
+				lost: (_, list) => lost.push(list),
+				ask: () => Promise.reject(new Error("no")),
+			});
+			await Array.fromAsync(engine.run(turnInput("keep")));
+			const stop = new AbortController();
+			const stopped = (async () => {
+				for await (const event of engine.run(turnInput("hello", { resume: "any", signal: stop.signal }))) {
+					// The result is in by now, and not read yet.
+					if (event.type === "partial") await Bun.sleep(150).then(() => stop.abort(new Error("stopped")));
+				}
+			})();
+			await expect(stopped).rejects.toThrow("stopped");
+			const next = JSON.stringify(await Array.fromAsync(engine.run(turnInput("go on", { resume: "any" }))));
+			expect(next).toContain("You said: go on");
+			expect(started()).toHaveLength(1);
+			expect(work).toEqual(["bun run dev"]);
+			expect(lost).toEqual([]);
+		});
+
+		test("a process that dies by itself leaves a note of its background work", async () => {
+			await open(driver);
+			const { id } = await service!.createSession({ engine: "claude-code", text: "keep" });
+			await until("the background work", async () => (await doc(id))?.background?.length);
+			await idle(id);
+			process.kill(started()[0]!.started!, "SIGKILL");
+			await says(id, "The chat's CLI ended, and with it in the background: bun run dev");
+			await until("no background work", async () => (await doc(id))?.background?.length === 0);
+			await service!.send(id, "hello", "followUp", "r2");
+			await says(id, "You said: hello");
+		});
+
 		test("a session Claude Code lost starts anew with the messages tiny saved", async () => {
 			await open(driver);
 			const { id } = await service!.createSession({ engine: "claude-code", text: "remember me" });
@@ -159,34 +222,10 @@ for (const driver of ["sdk", "cli"] as const) {
 
 		test("tiny's tools, a new model and thinking level reach the open process", async () => {
 			engine = claude(driver);
-			const tool = (name: string) => ({
-				name,
-				description: name,
-				inputSchema: { type: "object", properties: {} },
-				call: async () => ({ text: "pong", isError: false }),
-			});
-			const input = (prompt: string, more: Partial<TurnInput> = {}): TurnInput => {
-				const inbox = new Inbox<never>();
-				return {
-					prompt,
-					attachments: [],
-					sessionId: 1,
-					cwd: join(fx.root, "project"),
-					model: null,
-					thinking: null,
-					resume: null,
-					mcp: [],
-					tools: [tool("ui_ping")],
-					signal: new AbortController().signal,
-					history: async () => "",
-					steering: { next: () => inbox.next(), close: () => void inbox.close() },
-					...more,
-				};
-			};
 			const run = async (turn: TurnInput) => JSON.stringify(await Array.fromAsync(engine.run(turn)));
-			expect(await run(input("tool"))).toContain("pong");
+			expect(await run(turnInput("tool"))).toContain("pong");
 			const next = { resume: "any", model: "opus", thinking: "high", tools: [tool("ui_ping"), tool("ui_new")] };
-			expect(await run(input("tool", next as Partial<TurnInput>))).toContain("pong");
+			expect(await run(turnInput("tool", next as Partial<TurnInput>))).toContain("pong");
 			expect(started()).toHaveLength(1);
 			const requests = logged().flatMap(({ type, request }) =>
 				type === "control_request" && request ? [request] : [],
@@ -224,4 +263,33 @@ test("after a restart the chat says what ended in the background, and goes on", 
 	expect((await doc(id))?.background).toEqual([]);
 	await service!.send(id, "hello", "followUp", "r2");
 	await says(id, "You said: hello");
+});
+
+test("a question asked between turns stays through the next turn, until it is answered", async () => {
+	let events: EngineEvents | undefined;
+	engine = {
+		id: "claude-code",
+		name: "Fake",
+		note: "",
+		media: { inline: [] },
+		availability: () => ({ available: true }),
+		connect: (connected) => {
+			events = connected;
+		},
+		async *run() {
+			yield { type: "session", id: "s" };
+			yield { type: "done" };
+		},
+	};
+	service = await fx.open({ engines: [engine] });
+	const { id } = await service.createSession({ engine: "claude-code", text: "hi" });
+	await idle(id);
+	const question = { title: "Allow this step?", questions: [{ question: "Allow?", options: [{ label: "Allow" }] }] };
+	const answer = events!.ask(id, question, new AbortController().signal);
+	const shown = await until("the question", async () => (await doc(id))?.question);
+	await service.send(id, "another message", "followUp", "r2");
+	expect((await idle(id)).question?.id).toBe(shown.id);
+	await service.answerQuestion(id, shown.id, { "Allow?": "Allow" });
+	expect(await answer).toEqual({ "Allow?": "Allow" });
+	await until("no question", async () => (await doc(id))?.question === null);
 });

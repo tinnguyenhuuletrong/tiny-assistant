@@ -47,6 +47,8 @@ export type ClaudeSessionEvents = {
 	turnStarted(): void;
 	/** Its background work, or whether it is busy, changed. */
 	changed(): void;
+	/** It ended although nobody asked it to, and with it this work. */
+	lost(work: AgentBackground[]): void;
 	ask(question: Omit<AgentQuestion, "id">, signal: AbortSignal): Promise<Record<string, string>>;
 };
 
@@ -75,6 +77,8 @@ export class ClaudeSession implements LiveCli {
 	/** Aborted with the process: what it asked wants no answer then. */
 	readonly #gone = new AbortController();
 
+	/** Claude Code is in a turn: between an `init` and its `result`. */
+	#working = false;
 	#turnRunning = false;
 	/** Claude Code runs a turn of its own that no tiny turn reads yet. */
 	#selfStarted = false;
@@ -170,8 +174,19 @@ export class ClaudeSession implements LiveCli {
 
 	close(): void {
 		if (!this.#open) return;
+		this.#tasks = [];
+		this.#schedules = [];
+		this.#kill();
+	}
+
+	#kill(): void {
 		this.#query.close();
 		this.#end();
+	}
+
+	/** Settles once a stopped turn has ended, or the process with it. */
+	get stopping(): Promise<void> | undefined {
+		return this.#stopping;
 	}
 
 	/** Run one turn of tiny: the message, or (`selfStarted`) the turn Claude Code began by itself. */
@@ -213,9 +228,11 @@ export class ClaudeSession implements LiveCli {
 	}
 
 	async *#run(input: TurnInput, warned: Set<string>): AsyncGenerator<TurnEvent> {
+		let over = false;
 		const unanswered = new Set<string>();
 		const seen = new Set<string>();
 		const steered: string[] = [];
+		const answered = new Set<string>();
 		const send = (prompt: string, attachments: TurnInput["attachments"], uuid: string) => {
 			unanswered.add(uuid);
 			this.#send(userMessage(prompt, attachments, uuid));
@@ -223,6 +240,8 @@ export class ClaudeSession implements LiveCli {
 		if (!input.selfStarted) send(input.prompt, input.attachments, randomUUID());
 		const steering = (async () => {
 			for (let message = await input.steering.next(); message; message = await input.steering.next()) {
+				// Too late for this turn: tiny runs it as the next one.
+				if (over || input.signal.aborted) return;
 				steered.push(message.id);
 				send(message.prompt, message.attachments, message.id);
 			}
@@ -238,6 +257,22 @@ export class ClaudeSession implements LiveCli {
 		const duplicates: DuplicateServer[] = [];
 		/** Usage of results that did not end the turn. */
 		let usage = emptyUsage();
+		/** Claude Code is between an `init` and its `result`, and the last such result. */
+		let working = false;
+		let ended: Extract<TurnEvent, { type: "done" }> | undefined;
+		const finish = async function* (this: ClaudeSession): AsyncGenerator<TurnEvent, boolean> {
+			// What fills its context now.
+			const context = await contextOf(this.#query);
+			if (context) yield { type: "context", context };
+			// No more messages; one Claude Code already has makes the turn go on.
+			input.steering.close();
+			await Promise.race([steering, Bun.sleep(2000)]);
+			if (unanswered.size > 0 || !ended) return false;
+			over = true;
+			yield* announce(() => true);
+			yield { ...ended, usage };
+			return true;
+		}.bind(this);
 		for (;;) {
 			const message = await this.#next(input.signal);
 			if (!message) break;
@@ -250,6 +285,14 @@ export class ClaudeSession implements LiveCli {
 				yield { type: "notice", level: "warn", text: duplicateWarning(duplicate) };
 			}
 			for (const uuid of taggedWith(frame)) seen.add(uuid);
+			if (frame.type === "system" && frame.subtype === "init") working = true;
+			if (frame.type === "command_lifecycle" && (frame.state === "completed" || frame.state === "cancelled")) {
+				answered.add(String(frame.command_uuid));
+				// A result may not list what it answered: then this is the sign that the turn is over.
+				if (!working && ended && unanswered.delete(String(frame.command_uuid)) && unanswered.size === 0) {
+					if (yield* finish()) return;
+				}
+			}
 			yield* announce((id) => seen.has(id));
 			for (const event of translator.push(message)) {
 				if (event.type === "toolResult") {
@@ -262,18 +305,12 @@ export class ClaudeSession implements LiveCli {
 					continue;
 				}
 				usage = sumUsage(usage, event.usage ?? emptyUsage());
+				working = false;
+				ended = event;
 				this.#settle(frame, unanswered, seen);
+				for (const uuid of answered) unanswered.delete(uuid);
 				if (unanswered.size > 0) continue;
-				// What fills its context now.
-				const context = await contextOf(this.#query);
-				if (context) yield { type: "context", context };
-				// No more messages; one Claude Code already has makes the turn go on.
-				input.steering.close();
-				await Promise.race([steering, Bun.sleep(2000)]);
-				if (unanswered.size > 0) continue;
-				yield* announce(() => true);
-				yield { ...event, usage };
-				return;
+				if (yield* finish()) return;
 			}
 		}
 		for (const event of translator.flush()) yield event;
@@ -357,6 +394,7 @@ export class ClaudeSession implements LiveCli {
 
 	#end(): void {
 		if (!this.#open) return;
+		const work = this.background;
 		this.#open = false;
 		this.#selfStarted = false;
 		this.#gone.abort();
@@ -364,12 +402,15 @@ export class ClaudeSession implements LiveCli {
 		this.#frameWaiting?.();
 		this.#stopped?.();
 		this.#events.changed();
+		if (work.length > 0) this.#events.lost(work);
 	}
 
 	#receive(message: SDKMessage): void {
 		const frame = message as unknown as Frame;
 		if (taggedWith(frame).length > 0) this.#tagsMessages = true;
 		if (frame.type === "system" && frame.subtype === "background_tasks_changed") this.#setTasks(frame.tasks);
+		if (frame.type === "system" && frame.subtype === "init") this.#working = true;
+		if (frame.type === "result") this.#working = false;
 		if (this.#stopping) {
 			if (frame.type === "result") this.#stopped?.();
 			return;
@@ -412,14 +453,16 @@ export class ClaudeSession implements LiveCli {
 		});
 		const interrupt = async () => {
 			while (this.#open && ((await this.#query.interrupt())?.still_queued.length ?? 0) > 0) await Bun.sleep(50);
-			await ended;
+			// Its frames come before its answer: let them in, then see whether there is a turn left to end.
+			await Bun.sleep(0);
+			if (this.#working) await ended;
 			return true;
 		};
 		this.#stopping = Promise.race([interrupt().catch(() => false), Bun.sleep(STOP_MS).then(() => false)]).then(
 			(stopped) => {
 				this.#stopping = undefined;
 				this.#stopped = undefined;
-				if (!stopped) this.close();
+				if (!stopped && this.#open) this.#kill();
 				this.#events.changed();
 			},
 		);

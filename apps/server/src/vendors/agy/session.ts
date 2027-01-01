@@ -31,6 +31,8 @@ export type AgySessionOptions = {
 	turnStarted(): void;
 	/** Its background work, or whether it is busy, changed. */
 	changed(): void;
+	/** It ended although nobody asked it to, and with it this work. */
+	lost(work: AgentBackground[]): void;
 	ask(question: Omit<AgentQuestion, "id">, signal: AbortSignal): Promise<Record<string, string>>;
 	quietMs?: number;
 };
@@ -64,8 +66,8 @@ export class AgySession implements LiveCli {
 	#background: AgentBackground[] = [];
 	/** Questions waiting for the user. */
 	#asking = 0;
-	/** Aborted with the process: what it asked wants no answer then. */
-	readonly #gone = new AbortController();
+	/** Aborted when the turn is stopped or the process ends: what it asked wants no answer then. */
+	#asked = new AbortController();
 	#turnRunning = false;
 	#selfStarted = false;
 	#stopping: Promise<void> | undefined;
@@ -121,8 +123,14 @@ export class AgySession implements LiveCli {
 
 	close(): void {
 		if (!this.#open) return;
+		this.#background = [];
 		this.#acp.kill();
 		this.#end();
+	}
+
+	/** Settles once a stopped turn has ended, or the process with it. */
+	get stopping(): Promise<void> | undefined {
+		return this.#stopping;
 	}
 
 	/** Run one turn of tiny: the message, or (`selfStarted`) what agy goes on with by itself. */
@@ -167,6 +175,7 @@ export class AgySession implements LiveCli {
 
 		const translator = new AgyTranslator(input.model ?? "agy", (key) => this.#recorded.get(key)?.shift());
 		const queue: TurnEvent[] = [];
+		let over = false;
 		// A message sent mid-turn is one more prompt: agy ends the running one and goes on with both asks. The turn ends
 		// with the answer to the last one.
 		const answers: { result?: AcpPromptResult; error?: unknown }[] = [];
@@ -187,6 +196,8 @@ export class AgySession implements LiveCli {
 		if (!input.selfStarted) send(prompt, input.attachments);
 		const steering = (async () => {
 			for (let message = await input.steering.next(); message; message = await input.steering.next()) {
+				// Too late for this turn: tiny runs it as the next one.
+				if (over || input.signal.aborted) return;
 				for (const update of this.#updates.splice(0)) queue.push(...translator.push(update));
 				queue.push(...translator.cut(), { type: "steered", id: message.id });
 				send(message.prompt, message.attachments);
@@ -216,6 +227,7 @@ export class AgySession implements LiveCli {
 				if (queue.length > 0 || this.#updates.length > 0 || (last ? answers.length > 1 : answers.length > 0)) continue;
 				if (last?.error) throw last.error;
 				if (!this.#open) await this.#acp.request("ping", {}); // says why agy is gone
+				over = true;
 				yield* translator.finish(last?.result ?? { stopReason: "end_turn" });
 				return;
 			}
@@ -324,9 +336,12 @@ export class AgySession implements LiveCli {
 		}
 		// A turn agy began by itself has no prompt whose answer says that it ended: let its last updates pass.
 		const settled = this.#selfStarted ? Bun.sleep(1000) : undefined;
+		this.#asked.abort();
+		this.#asked = new AbortController();
 		this.#acp.notify("session/cancel", { sessionId: this.#sessionId });
 		this.#stopping = Promise.all([this.#acp.idle(STOP_MS), settled]).then(([idle]) => {
 			this.#stopping = undefined;
+			// Cancelling ends agy's background work too.
 			this.#background = [];
 			if (!idle) this.close();
 			this.#options.changed();
@@ -335,12 +350,14 @@ export class AgySession implements LiveCli {
 
 	#end(): void {
 		if (!this.#open) return;
+		const work = this.background;
 		this.#open = false;
 		this.#selfStarted = false;
-		this.#gone.abort();
+		this.#asked.abort();
 		this.#mcp.stop();
 		this.#wake();
 		this.#options.changed();
+		if (work.length > 0) this.#options.lost(work);
 	}
 
 	/** agy asks to use a tool: a vendor CLI runs itself, so allow it, once. A question of its own goes to the user. */
@@ -366,7 +383,7 @@ export class AgySession implements LiveCli {
 					title: "agy has a question",
 					questions: [{ question, options: options.map(({ name, optionId }) => ({ label: name ?? optionId })) }],
 				},
-				this.#gone.signal,
+				this.#asked.signal,
 			);
 			return options.find(({ name, optionId }) => (name ?? optionId) === answers[question]);
 		} catch {

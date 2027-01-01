@@ -40,7 +40,7 @@ wakeup or a schedule it set.
   a question of Claude or agy, a plan to approve, or a step that `claude.permissionMode` does not allow by itself.
 - **When it ends.** After `cliIdleMinutes` (default 30) without a turn or background work, when you archive the chat,
   and when tiny stops. Your next message resumes the CLI's own session. What ran in the background is gone then, and the
-  chat says so after a restart.
+  chat says so after a restart or a crash of the CLI.
 - **A lost session.** If the CLI no longer has its session, tiny starts a new one with the messages it saved (the
   newest 100,000 characters) and says so.
 

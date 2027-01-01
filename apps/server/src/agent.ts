@@ -180,7 +180,6 @@ export function createAgentTask(
 				doc.run = null;
 				doc.message = null;
 				doc.retry = null;
-				doc.question = null;
 				doc.failure =
 					outcome.status === "completed"
 						? null
@@ -290,6 +289,8 @@ export function createAgentTask(
 			async next(): Promise<SteerMessage | null> {
 				const input = await inbox.next();
 				if (!input) return null;
+				// Kept before the wait: a turn that ends meanwhile hands it to the next one.
+				taken.set(input.id, { input, prepared: [] });
 				const prepared = await prepare(sessionId, input.attachments);
 				taken.set(input.id, { input, prepared });
 				return { id: input.id, prompt: withAppContext(input.prompt, input.apps), attachments: prepared };

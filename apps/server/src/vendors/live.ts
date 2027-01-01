@@ -36,7 +36,10 @@ export class LiveClis<C extends LiveCli> {
 		const cli = this.get(sessionId);
 		if (!cli) return;
 		if (!cli.busy) {
-			const timer = setTimeout(() => void this.release(sessionId), this.idleMs);
+			const timer = setTimeout(() => {
+				// It may just have begun a turn by itself.
+				if (!this.get(sessionId)?.busy) void this.release(sessionId);
+			}, this.idleMs);
 			timer.unref?.();
 			this.#timers.set(sessionId, timer);
 		}

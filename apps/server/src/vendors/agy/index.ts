@@ -132,6 +132,7 @@ export function createAgyEngine(options: AgyEngineOptions): Engine {
 			onModels: learn,
 			...(options.quietMs === undefined ? {} : { quietMs: options.quietMs }),
 			turnStarted: () => events.turnStarted(sessionId),
+			lost: (work) => events.lost(sessionId, work),
 			ask: (question, signal) => events.ask(sessionId, question, signal),
 			changed: () => {
 				// An older process of this chat has no say any more.
@@ -146,6 +147,7 @@ export function createAgyEngine(options: AgyEngineOptions): Engine {
 	};
 
 	async function* run(input: TurnInput): AsyncGenerator<TurnEvent> {
+		await clis.get(input.sessionId)?.stopping;
 		const current = clis.get(input.sessionId);
 		if (input.selfStarted && !current) {
 			yield { type: "done" };

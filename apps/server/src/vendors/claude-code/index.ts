@@ -78,6 +78,7 @@ export function createClaudeCodeEngine(options: ClaudeCodeEngineOptions): Engine
 					events.background(sessionId, cli.background);
 					clis.changed(sessionId);
 				},
+				lost: (work) => events.lost(sessionId, work),
 				ask: (question, signal) => events.ask(sessionId, question, signal),
 			},
 		});
@@ -86,6 +87,7 @@ export function createClaudeCodeEngine(options: ClaudeCodeEngineOptions): Engine
 	};
 
 	async function* run(input: TurnInput): AsyncGenerator<TurnEvent> {
+		await clis.get(input.sessionId)?.stopping;
 		const current = clis.get(input.sessionId);
 		if (input.selfStarted && !current) {
 			yield { type: "done" };

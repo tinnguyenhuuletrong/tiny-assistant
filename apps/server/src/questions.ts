@@ -35,15 +35,16 @@ export class Questions {
 	async #ask(sessionId: number, question: Omit<AgentQuestion, "id">, signal: AbortSignal): Promise<Answers> {
 		signal.throwIfAborted();
 		const id = crypto.randomUUID();
-		const answered = new Promise<Answers>((resolve, reject) => {
-			this.#open.set(sessionId, { id, answer: resolve });
-			signal.addEventListener("abort", () => reject(new Error("The question was withdrawn")), { once: true });
-		});
+		const { promise: answered, resolve, reject } = Promise.withResolvers<Answers>();
+		const withdraw = () => reject(new Error("The question was withdrawn"));
+		this.#open.set(sessionId, { id, answer: resolve });
+		signal.addEventListener("abort", withdraw, { once: true });
 		answered.catch(() => {});
 		try {
 			await this.show(sessionId, { id, ...question });
 			return await answered;
 		} finally {
+			signal.removeEventListener("abort", withdraw);
 			this.#open.delete(sessionId);
 			await this.show(sessionId, null).catch(() => undefined);
 		}

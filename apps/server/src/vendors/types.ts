@@ -216,6 +216,8 @@ export interface EngineEvents {
 	turnStarted(sessionId: number): void;
 	/** All the work that goes on in the background of a chat now; empty: none. */
 	background(sessionId: number, work: AgentBackground[]): void;
+	/** The CLI ended although nobody asked it to, and with it this background work. */
+	lost(sessionId: number, work: AgentBackground[]): void;
 	/** Ask the user, and wait for the answer: each question's text and what they chose or typed. Rejects when aborted. */
 	ask(sessionId: number, question: Omit<AgentQuestion, "id">, signal: AbortSignal): Promise<Record<string, string>>;
 }
@@ -224,6 +226,7 @@ export interface EngineEvents {
 export const NO_EVENTS: EngineEvents = {
 	turnStarted() {},
 	background() {},
+	lost() {},
 	ask: () => Promise.reject(new Error("Nobody can answer here")),
 };
 

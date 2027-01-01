@@ -787,7 +787,7 @@ export class AssistantService {
 				this.engines.get(session.engine)?.release?.(id);
 			}
 		}
-		if (change.archived) this.engines.get(session.engine)?.release?.(id);
+		if (change.archived && !this.session(id)?.busy) this.engines.get(session.engine)?.release?.(id);
 		if (Object.keys(agent).length > 0) await conversation.configure(agent as never, context);
 		await outsideDurableCommit();
 		this.db.updateSession(id, row);
@@ -1062,6 +1062,11 @@ export class AssistantService {
 			turnStarted: (id) =>
 				void this.#selfStarted(id).catch((error) => console.warn(`[engine] session ${id}: ${error}`)),
 			background: (id, work) => void this.#setBackground(id, work),
+			lost: (id, work) => {
+				if (this.#closing) return;
+				const text = `The chat's CLI ended, and with it in the background: ${workText(work)}`;
+				this.#notice(id, "warn", text).catch((error) => console.warn(`[engine] session ${id}: ${error}`));
+			},
 			ask: (id, question, signal) => this.#questions.ask(id, question, signal),
 		});
 	}
