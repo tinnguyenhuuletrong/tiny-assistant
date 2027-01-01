@@ -86,6 +86,10 @@ Both fonts are open (OFL 1.1), cover Latin and Vietnamese, and are served by the
 
 - While a turn runs, its steps show one by one. When it is answered and had three or more, they fold into "Did 6
   things"; failed steps and steps with an app stay in sight.
+- What runs beside the answer is one line above the message box, with up to three helpers and a count; it hides while the
+  keyboard is open. It opens the list, where each has its Stop. A helper has the same color there and at its step
+  (`helperColorOf(id)`).
+- A subagent's card holds its task, its steps as smaller cards, and its report.
 - A step is pending, running, waiting, done, stopped, or failed. Each has its icon and, where the icon is not enough, a
   word.
 

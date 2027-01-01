@@ -1,0 +1,132 @@
+/* What a chat's CLI does beside its answer: the line above the message box, and the list. */
+.running-line {
+	display: flex;
+	width: 100%;
+	max-width: 48rem;
+	min-height: var(--tiny-tap);
+	align-items: center;
+	gap: 0.5rem;
+	margin: 0 auto 0.5rem;
+	border-radius: 9999px;
+	background: var(--tiny-surface);
+	padding: 0 1rem 0 0.625rem;
+	color: var(--tiny-fg);
+	text-align: left;
+	font-size: 0.875rem;
+}
+.running-line:hover {
+	background: var(--tiny-surface-2);
+}
+/* The keyboard leaves little room. */
+.keyboard .running-line {
+	display: none;
+}
+.running-row > .buddy {
+	flex-shrink: 0;
+}
+.running-buddies {
+	display: flex;
+	flex-shrink: 0;
+}
+.running-buddies > .buddy + .buddy {
+	margin-left: -0.5rem;
+}
+.running-count {
+	flex-shrink: 0;
+	font-weight: 700;
+}
+.running-names {
+	min-width: 0;
+	flex: 1;
+	color: var(--tiny-muted);
+}
+.running {
+	padding: 0 1rem 0.75rem;
+}
+.running-row {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	padding: 0.5rem 0;
+}
+.running-text {
+	display: flex;
+	min-width: 0;
+	min-height: var(--tiny-tap);
+	flex: 1;
+	flex-direction: column;
+	justify-content: center;
+	text-align: left;
+}
+.running-title {
+	display: -webkit-box;
+	overflow: hidden;
+	font-weight: 700;
+	line-height: 1.3;
+	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+.running-step {
+	font-size: 0.875rem;
+}
+.running-facts {
+	display: flex;
+	flex-wrap: wrap;
+	column-gap: 0.5rem;
+	color: var(--tiny-muted);
+	font-size: 0.8125rem;
+	font-variant-numeric: tabular-nums;
+}
+.running-stop {
+	min-height: var(--tiny-tap);
+	flex-shrink: 0;
+}
+.running-empty {
+	padding: 1rem 0;
+	color: var(--tiny-muted);
+	text-align: center;
+}
+.running-footer > .btn {
+	width: 100%;
+	min-height: var(--tiny-tap);
+}
+@media (min-width: 768px) {
+	.dialog.running-dialog {
+		max-width: 32rem;
+	}
+	.running {
+		padding: 0 1.5rem 1rem;
+	}
+}
+
+/* ---- a subagent's steps, in its card ---- */
+.tool-steps {
+	padding: 0.25rem 0.5rem 0.5rem;
+}
+.tool-steps .tool-card {
+	border-radius: 1rem;
+}
+.tool-steps .tool-head {
+	padding: 0.5rem 0.75rem;
+}
+.tool-steps-dropped {
+	padding: 0.25rem 0.5rem;
+	color: var(--tiny-muted);
+	font-size: 0.8125rem;
+}
+.tool-prompt-text {
+	max-height: 9rem;
+	overflow: auto;
+	padding: 0.5rem 1rem;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.tool-report {
+	padding: 0.5rem 1rem 0.75rem;
+}
+.tool-count {
+	flex-shrink: 0;
+	color: var(--tiny-muted);
+	font-size: 0.75rem;
+}

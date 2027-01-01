@@ -454,6 +454,10 @@
 	font-family: var(--tiny-mono);
 	font-size: 0.75rem;
 }
+.tool-summary.words {
+	font-family: inherit;
+	font-size: 0.8125rem;
+}
 .tool-waiting {
 	flex-shrink: 0;
 	color: var(--tiny-warn);

@@ -501,9 +501,11 @@ type PermissionOption = { optionId: string; name?: string; kind?: string };
 type PermissionRequest = { options?: PermissionOption[]; toolCall?: { name?: string; title?: string } };
 
 function workOf({ id, name, arguments: args }: ToolCallBlock): AgentBackground {
-	if (name !== "schedule") return { id, kind: "task", text: String(args.CommandLine ?? "a command") };
+	const startedAt = Date.now();
+	if (name !== "schedule")
+		return { id, kind: "task", type: "command", text: String(args.CommandLine ?? "a command"), callId: id, startedAt };
 	const when = args.CronExpression ?? (args.DurationSeconds ? `in ${args.DurationSeconds} s` : undefined);
-	return { id, kind: "schedule", text: `${args.Prompt ?? "a schedule"}${when ? ` (${when})` : ""}` };
+	return { id, kind: "schedule", text: `${args.Prompt ?? "a schedule"}${when ? ` (${when})` : ""}`, startedAt };
 }
 
 function questionsOf(call: ToolCallBlock): Questions {

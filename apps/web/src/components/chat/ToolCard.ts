@@ -14,10 +14,11 @@ import {
 	Terminal,
 	Wrench,
 } from "lucide";
-import { type Child, cn, fill, h, icon, type View } from "../../lib/dom.ts";
-import { buddy, helperColor } from "../ui/Buddy.ts";
+import { type Child, cn, fill, h, icon, syncList, type View } from "../../lib/dom.ts";
+import { buddy, helperColorOf } from "../ui/Buddy.ts";
 import { copyButton } from "../ui/CopyButton.ts";
 import { spinner } from "../ui/Spinner.ts";
+import { markdown } from "./Markdown.ts";
 import { hasApp, type McpView, signInHint, signInHintServer } from "./McpView.ts";
 
 const str = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
@@ -37,10 +38,10 @@ function toolIcon(name: string): SVGElement {
 /** Tools that start a subagent: a helper in the chat. */
 const SUBAGENTS = new Set(["agent", "task"]);
 
-function statusIcon({ name, status }: ToolState): SVGElement {
+function statusIcon({ callId, name, status }: ToolState): SVGElement {
 	const running = status === "running" || status === "pending";
 	if (SUBAGENTS.has(name.toLowerCase()) && (running || status === "done"))
-		return buddy({ size: 22, mood: running ? "works" : "rests", color: helperColor(2) });
+		return buddy({ size: 22, mood: running ? "works" : "rests", color: helperColorOf(callId) });
 	switch (status) {
 		case "running":
 		case "pending":
@@ -114,7 +115,7 @@ function section(label: string, content: Child, copy?: string): HTMLElement {
 }
 
 /** The call's input and output, for the open card. Returns the live output, to follow it. */
-function toolBody(tool: ToolState): { nodes: Child[]; live: HTMLPreElement | null } {
+function toolBody(tool: ToolState, steps?: HTMLElement): { nodes: Child[]; live: HTMLPreElement | null } {
 	const name = tool.name.toLowerCase();
 	const args = tool.args;
 	const path = str(args.path) ?? str(args.file_path);
@@ -150,6 +151,21 @@ function toolBody(tool: ToolState): { nodes: Child[]; live: HTMLPreElement | nul
 			live,
 		};
 	}
+	if (SUBAGENTS.has(name)) {
+		const prompt = str(args.prompt);
+		const report = tool.report ?? tool.output;
+		return {
+			nodes: [
+				prompt && section("Task", h("div", { class: "tool-prompt-text scroll-thin" }, prompt), prompt),
+				steps && (tool.steps?.length ?? 0) > 0 && section("Steps", steps),
+				report &&
+					(error
+						? outputSection
+						: section("Report", h("div", { class: "tool-report msg-text" }, markdown(report)), report)),
+			],
+			live: null,
+		};
+	}
 	const argsJson = Object.keys(args).length > 0 ? JSON.stringify(args, null, 2) : "";
 	return { nodes: [argsJson && section("Input", output(argsJson, "muted")), outputSection], live };
 }
@@ -157,6 +173,12 @@ function toolBody(tool: ToolState): { nodes: Child[]; live: HTMLPreElement | nul
 function lastLine(text: string): string {
 	const trimmed = text.trimEnd();
 	return trimmed.slice(trimmed.lastIndexOf("\n") + 1).slice(0, 200);
+}
+
+/** What a running subagent does now: the line under its closed card. */
+function currentStep(steps: readonly ToolState[]): string {
+	const step = steps.findLast(({ status }) => status === "running") ?? steps[steps.length - 1];
+	return step ? `${step.name} ${toolSummary(step)}`.slice(0, 200) : "";
 }
 
 /** Where a call's app comes from: the message list keeps one per call, so it lives on when its card is built again. */
@@ -173,6 +195,36 @@ export function toolCard(appFor: AppSource): ToolCardView {
 	let drawnHead = "";
 	let drawnBody: ToolState | undefined;
 	let hint: { name: string; view: View } | undefined;
+
+	/** A subagent's steps, each a card that stays as it is while others come. */
+	const steps = new Map<string, ToolCardView>();
+	const stepsList = h("div");
+	const stepsDropped = h("div", { class: "tool-steps-dropped", hidden: true });
+	const stepsBox = h("div", { class: "tool-steps" }, stepsDropped, stepsList);
+
+	function drawSteps(next: ToolState) {
+		const list = next.steps ?? [];
+		stepsDropped.hidden = !next.dropped;
+		stepsDropped.textContent = next.dropped ? `${next.dropped} earlier steps are not shown` : "";
+		syncList(
+			stepsList,
+			list,
+			(step) => step.callId,
+			() => "",
+			(step) => {
+				const card = toolCard(appFor);
+				steps.set(step.callId, card);
+				return card.el;
+			},
+		);
+		for (const step of list) steps.get(step.callId)?.update(step);
+		const shown = new Set(list.map((step) => step.callId));
+		for (const [callId, card] of steps) {
+			if (shown.has(callId)) continue;
+			card.dispose();
+			steps.delete(callId);
+		}
+	}
 
 	const head = h("button", {
 		type: "button",
@@ -195,16 +247,27 @@ export function toolCard(appFor: AppSource): ToolCardView {
 
 		const summary = toolSummary(next);
 		const running = next.status === "running" || next.status === "pending";
-		const tailText = running && !open && next.output ? lastLine(next.output) : "";
-		const headSignature = JSON.stringify([next.status, next.name, summary, open, tailText]);
+		const subagent = SUBAGENTS.has(next.name.toLowerCase());
+		const count = next.steps ? next.steps.length + (next.dropped ?? 0) : 0;
+		const tailText =
+			!running || open
+				? ""
+				: next.steps
+					? currentStep(next.steps)
+					: // In the background, the result says only that it began.
+						next.args.run_in_background
+						? ""
+						: lastLine(next.output);
+		const headSignature = JSON.stringify([next.status, next.name, summary, open, tailText, count]);
 		if (headSignature !== drawnHead) {
 			drawnHead = headSignature;
 			head.setAttribute("aria-expanded", String(open));
 			fill(
 				head,
 				statusIcon(next),
-				h("span", { class: "tool-name" }, toolIcon(next.name), next.name),
-				h("span", { class: "tool-summary truncate" }, summary),
+				h("span", { class: "tool-name" }, !subagent && toolIcon(next.name), next.name),
+				h("span", { class: cn("tool-summary truncate", subagent && "words") }, summary),
+				count > 0 && h("span", { class: "tool-count" }, `${count} ${count === 1 ? "step" : "steps"}`),
 				next.status === "parked" && h("span", { class: "tool-waiting" }, "waiting"),
 				next.status === "stopped" && h("span", { class: "tool-stopped" }, "stopped"),
 				icon(ChevronRight, { class: cn("tool-chevron", open && "open") }),
@@ -239,9 +302,12 @@ export function toolCard(appFor: AppSource): ToolCardView {
 		if (!open) {
 			drawnBody = undefined;
 			body.replaceChildren();
-		} else if (!drawnBody || !sameTool(drawnBody, next)) {
+			return;
+		}
+		if (next.steps) drawSteps(next);
+		if (!drawnBody || !sameTool(drawnBody, next)) {
 			drawnBody = next;
-			const { nodes, live } = toolBody(next);
+			const { nodes, live } = toolBody(next, stepsBox);
 			fill(body, nodes);
 			// Follow live output while the tool runs.
 			if (live) live.scrollTop = live.scrollHeight;
@@ -251,11 +317,14 @@ export function toolCard(appFor: AppSource): ToolCardView {
 	return {
 		el,
 		update: draw,
-		dispose: () => hint?.view.dispose(),
+		dispose: () => {
+			hint?.view.dispose();
+			for (const card of steps.values()) card.dispose();
+		},
 	};
 }
 
-/** View data is immutable and structurally shared, so unchanged parts are the same references. */
+/** Steps aside. View data is immutable and structurally shared, so unchanged parts are the same references. */
 function sameTool(x: ToolState, y: ToolState): boolean {
 	return (
 		x.callId === y.callId &&
@@ -264,6 +333,8 @@ function sameTool(x: ToolState, y: ToolState): boolean {
 		x.name === y.name &&
 		x.args === y.args &&
 		x.details === y.details &&
-		x.writing === y.writing
+		x.writing === y.writing &&
+		x.report === y.report &&
+		!x.steps?.length === !y.steps?.length
 	);
 }

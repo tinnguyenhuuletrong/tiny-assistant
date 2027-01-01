@@ -223,6 +223,43 @@ describe("buildDisplay", () => {
 	});
 });
 
+test("what subagents did is at the calls that started them, also inside another subagent", () => {
+	const call = (id: string) => ({ type: "toolCall", id, name: "Agent", arguments: { description: id } });
+	const step = (id: string, name: string, status: string) => ({ id, name, args: {}, status, output: "" });
+	const entries = [
+		{
+			id: 1,
+			kind: "tiny.agent.assistant",
+			model: [{ role: "assistant", content: [call("a")], stopReason: "toolUse" }],
+		},
+		{ id: 2, kind: "tiny.agent.tool-result", model: [{ role: "toolResult", toolCallId: "a", content: "Launched" }] },
+		{
+			id: 3,
+			kind: "tiny.agent.subagent",
+			data: { callId: "b", status: "done", steps: [step("c", "Read", "done")], background: true, report: "Found it" },
+		},
+	];
+	const agent = {
+		engine: "claude-code",
+		run: null,
+		queue: [],
+		message: null,
+		background: [{ id: "t", kind: "task", text: "a", callId: "a" }],
+		subagents: { a: { callId: "a", status: "running", steps: [step("b", "Agent", "done")], dropped: 20 } },
+	};
+	const items = buildDisplay(entries as never, { "tiny.agent": agent } as never);
+	expect(items).toHaveLength(1);
+	const part = items[0]?.type === "assistant" ? items[0].parts[0] : undefined;
+	expect(part).toMatchObject({
+		type: "tool",
+		tool: {
+			status: "running",
+			dropped: 20,
+			steps: [{ callId: "b", name: "Agent", report: "Found it", steps: [{ callId: "c", name: "Read" }] }],
+		},
+	});
+});
+
 test("addresses of chats and of tool calls in them", () => {
 	expect(chatHash(7)).toBe("#/s/7");
 	expect(parseChatHash("#/s/7")).toEqual({ id: 7 });

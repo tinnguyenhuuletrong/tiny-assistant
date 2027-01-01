@@ -20,8 +20,8 @@ type RawBlock = { type: string; [key: string]: unknown };
 /**
  * Turns Claude Code's stream into turn events. Claude Code sends one `assistant` message per finished content block
  * (blocks of one API response share `message.id`), raw stream events for the block being written, `user` messages with
- * the tool results, and a `result` at the end. Subagent traffic (`parent_tool_use_id` set) is left out: the subagent's
- * report comes back as its tool call's result.
+ * the tool results, and a `result` at the end. Subagent traffic (`parent_tool_use_id` set) is left to `work.ts`: the
+ * subagent's report comes back as its tool call's result.
  */
 export class ClaudeTranslator {
 	#pending: { id: string; message: AssistantMessageData } | null = null;

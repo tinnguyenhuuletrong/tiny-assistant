@@ -131,22 +131,6 @@
 		display: none;
 	}
 }
-.chat-background {
-	border-radius: 9999px;
-	background: var(--tiny-surface);
-	padding: 0.5rem 0.5rem 0.5rem 0.75rem;
-	color: var(--tiny-fg);
-	font-weight: 600;
-}
-.chat-background > .truncate {
-	min-width: 0;
-	flex: 1;
-}
-.chat-background .btn {
-	flex-shrink: 0;
-	padding: 0.25rem 0.75rem;
-	font-size: 0.75rem;
-}
 .chat-status-question {
 	overflow: visible;
 }

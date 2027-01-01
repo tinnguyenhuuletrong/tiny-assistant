@@ -34,6 +34,7 @@ import {
 	chatConnectors,
 	chatHash,
 	type DisplayItem,
+	durationText,
 	type EngineInfo,
 	failureText,
 	formatBytes,
@@ -198,8 +199,9 @@ function toolText(tool: ToolState, expanded: boolean): string {
 	const summary = toolSummary(tool);
 	const head = `${icon} ${c.bold(tool.name)}${summary ? c.dim(`(${summary})`) : ""}`;
 	const app = appLine(tool);
-	const output = tool.output.replace(/\s+$/, "");
-	if (!output) return head + app;
+	const steps = stepLines(tool, expanded);
+	const output = (tool.report ?? tool.output).replace(/\s+$/, "");
+	if (!output) return head + steps + app;
 	const lines = output.split("\n");
 	const limit = expanded ? 400 : tool.status === "running" ? 6 : 3;
 	const shown = tool.status === "running" ? lines.slice(-limit) : lines.slice(0, limit);
@@ -209,7 +211,20 @@ function toolText(tool: ToolState, expanded: boolean): string {
 		"  ⎿ ",
 		"    ",
 	);
-	return `${head}\n${body}${more ? `\n${more}` : ""}${app}`;
+	return `${head}${steps}\n${body}${more ? `\n${more}` : ""}${app}`;
+}
+
+/** What a subagent did, under its call: the last steps, or all of them. */
+function stepLines(tool: ToolState, expanded: boolean): string {
+	const steps = tool.steps ?? [];
+	const shown = expanded ? steps : steps.slice(-3);
+	const hidden = steps.length - shown.length + (tool.dropped ?? 0);
+	const lines = shown.map((step) => {
+		const mark = step.status === "running" ? "…" : step.status === "done" ? "✓" : step.status === "error" ? "✗" : "⏹";
+		return c.dim(`    ${mark} ${step.name} ${toolSummary(step)}`.slice(0, 200));
+	});
+	if (hidden > 0) lines.unshift(c.dim(`    … ${hidden} earlier steps`));
+	return lines.map((line) => `\n${line}`).join("");
 }
 
 /** Where to see the app of a tool's result: only the web app can draw it. */
@@ -500,7 +515,7 @@ function render(): void {
 		status.setText(c.dim(`last run: ${failure} · /continue to resume`));
 	} else if (live?.background.length) {
 		const work = live.background.map((item) => terminalSafe(item.text)).join("; ");
-		status.setText(c.dim(`in the background: ${work.slice(0, 100)} · /stop ends it`));
+		status.setText(c.dim(`in the background: ${work.slice(0, 100)} · /running · /stop ends it`));
 	} else status.setText("");
 
 	const usage = view ? sessionUsage(view.value.docs) : undefined;
@@ -744,6 +759,36 @@ function pickSession(): void {
 	pick(items, (item) => openSession(Number(item.value)), "Sessions");
 }
 
+/** What runs beside the chat's answer; picking one stops it. */
+function pickWork(sessionId: number): void {
+	const view = client.views.get(sessionId);
+	const work = view ? summarizeLive(view.value.docs).background : [];
+	if (work.length === 0) {
+		notify("Nothing is running");
+		return;
+	}
+	const items = work.map((item) => ({
+		value: item.id,
+		label: item.text,
+		description: [
+			item.kind === "schedule" ? "runs later" : item.startedAt && durationText(Date.now() - item.startedAt),
+			item.step,
+			!item.stoppable && "ends with /stop",
+		]
+			.filter(Boolean)
+			.join(" · "),
+	}));
+	pick(
+		items,
+		async ({ value }) => {
+			const item = work.find(({ id }) => id === value);
+			if (item?.stoppable) await client.stopWork(sessionId, item.id);
+			else notify("This one ends with the chat's whole background work: /stop");
+		},
+		"Running (enter stops it)",
+	);
+}
+
 function pickProject(then: (project: ProjectInfo | null) => void): void {
 	const items: SelectItem[] = [
 		{ value: "", label: "No project", description: "plain chat" },
@@ -810,7 +855,7 @@ async function command(line: string): Promise<void> {
 	switch (name) {
 		case "help":
 			notify(
-				"/new /sessions /project [path] /engine /model /mcp /chrome /context /accounts /attach /detach /thinking <lvl> /run <wf> [json] /answer /rename /archive /pin /compact /reset /continue /steer /earlier /quit",
+				"/new /sessions /project [path] /engine /model /mcp /chrome /context /accounts /attach /detach /thinking <lvl> /run <wf> [json] /answer /rename /archive /pin /compact /reset /continue /steer /earlier /running /stop /quit",
 			);
 			return;
 		case "new":
@@ -1142,6 +1187,9 @@ async function command(line: string): Promise<void> {
 			notify("Attachments cleared");
 			render();
 			return;
+		case "running":
+			pickWork(needSession());
+			return;
 		case "stop": {
 			const sessionId = needSession();
 			const view = client.views.get(sessionId);
@@ -1223,6 +1271,7 @@ const commands: SlashCommand[] = [
 		argumentHint: "[path…]",
 	},
 	{ name: "detach", description: "Drop the files attached to the next message" },
+	{ name: "running", description: "What runs beside the answer; stop one of it" },
 	{ name: "stop", description: "Stop the running turn, or the background work" },
 	{ name: "help", description: "Show commands" },
 	{ name: "quit", description: "Exit" },

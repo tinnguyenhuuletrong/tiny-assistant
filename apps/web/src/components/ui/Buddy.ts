@@ -6,6 +6,9 @@ export type Mood = "idle" | "works" | "asks" | "rests";
 /** The colors helpers take, in turn (tiny.css). */
 const HELPERS = ["var(--tiny-helper-1)", "var(--tiny-helper-2)", "var(--tiny-helper-3)"];
 export const helperColor = (index: number): string => HELPERS[index % HELPERS.length]!;
+/** The color of one helper, by its id: the same wherever it is shown. */
+export const helperColorOf = (id: string): string =>
+	helperColor([...id].reduce((sum, char) => sum + char.charCodeAt(0), 0));
 
 const NS = "http://www.w3.org/2000/svg";
 /** Where the pupils look. */

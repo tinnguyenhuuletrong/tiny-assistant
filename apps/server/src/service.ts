@@ -33,6 +33,7 @@ import {
 	type AgentLiveData,
 	type AgentNoticeData,
 	type AgentQuestion,
+	type AgentSubagent,
 	type AppContext,
 	type AttachmentInfo,
 	type ContextReport,
@@ -54,6 +55,7 @@ import {
 import {
 	AgentDoc,
 	AgentNotice,
+	AgentSubagentEntry,
 	type AgentTaskDef,
 	agentDocOps,
 	createAgentExtension,
@@ -190,8 +192,10 @@ export class AssistantService {
 	/** Questions waiting for an answer, per session, as `<runId>:<key>`. */
 	readonly #waiting = new Map<number, Set<string>>();
 	readonly #questions = new Questions((id, question) => this.#showQuestion(id, question));
-	/** The last write of each chat's background work. */
-	readonly #backgrounds = new Map<number, Promise<void>>();
+	/** What each chat's CLI does, as far as it is not written yet. */
+	readonly #works = new Map<number, { background?: AgentBackground[]; subagents: Map<string, AgentSubagent> }>();
+	/** The writes of it that run. */
+	readonly #workWrites = new Map<number, Promise<void>>();
 	readonly #sessionsListeners = new Set<() => void>();
 	readonly #registryListeners = new Set<() => void>();
 	#sessionsTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1073,6 +1077,7 @@ export class AssistantService {
 				const text = `Stopped in the background: ${workText(work)}`;
 				this.#notice(id, "warn", text).catch((error) => console.warn(`[engine] session ${id}: ${error}`));
 			},
+			subagent: (id, subagent) => void this.#setSubagent(id, subagent),
 			ask: (id, question, signal) => this.#questions.ask(id, question, signal),
 		});
 	}
@@ -1101,20 +1106,82 @@ export class AssistantService {
 		);
 	}
 
-	/** One commit at a time per chat, so the last one told is the one that stays. */
 	#setBackground(id: number, work: AgentBackground[]): Promise<void> {
-		const next = (this.#backgrounds.get(id) ?? Promise.resolve()).then(async () => {
-			if (this.#closing) return;
-			const current = (await this.harness.snapshot(AgentDoc, id as never, context))?.background ?? [];
-			if (JSON.stringify(current) === JSON.stringify(work)) return;
-			const conversation = await this.#conversation(id);
-			await conversation.commit(async (tx) => {
-				(await tx.doc(AgentDoc, conversation.id)).background = work;
-			}, context);
-		});
-		const settled = next.catch((error) => console.warn(`[engine] session ${id}: ${error}`));
-		this.#backgrounds.set(id, settled);
-		return settled;
+		this.#workOf(id).background = work;
+		return this.#writeWork(id);
+	}
+
+	#setSubagent(id: number, subagent: AgentSubagent): Promise<void> {
+		this.#workOf(id).subagents.set(subagent.callId, subagent);
+		return this.#writeWork(id);
+	}
+
+	#workOf(id: number) {
+		let work = this.#works.get(id);
+		if (!work) {
+			work = { subagents: new Map() };
+			this.#works.set(id, work);
+		}
+		return work;
+	}
+
+	/** One commit at a time per chat. What is told meanwhile goes into the next one, so only the latest is written. */
+	#writeWork(id: number): Promise<void> {
+		const running = this.#workWrites.get(id);
+		if (running) return running;
+		const write = (async () => {
+			// What the caller tells in the same moment goes along.
+			await Promise.resolve();
+			for (let work = this.#works.get(id); work; work = this.#works.get(id)) {
+				this.#works.delete(id);
+				if (this.#closing) continue;
+				await this.#commitWork(id, work.background, [...work.subagents.values()]).catch((error) =>
+					console.warn(`[engine] session ${id}: ${error}`),
+				);
+			}
+			this.#workWrites.delete(id);
+		})();
+		this.#workWrites.set(id, write);
+		return write;
+	}
+
+	/** A subagent that ended leaves the live state for an entry of its own. */
+	async #commitWork(id: number, background: AgentBackground[] | undefined, subagents: AgentSubagent[]): Promise<void> {
+		const current = (await this.harness.snapshot(AgentDoc, id as never, context))?.background ?? [];
+		const changed = background && JSON.stringify(current) !== JSON.stringify(background);
+		if (!changed && subagents.length === 0) return;
+		const conversation = await this.#conversation(id);
+		await conversation.commit(async (tx) => {
+			const doc = await tx.doc(AgentDoc, conversation.id);
+			if (changed) doc.background = background;
+			for (const subagent of subagents) {
+				const { callId, steps } = subagent;
+				doc.subagents ??= {};
+				if (subagent.status !== "running") {
+					delete doc.subagents[callId];
+					await tx.appendEntry(conversation.id, { kind: AgentSubagentEntry.kind, data: subagent });
+					continue;
+				}
+				const known = doc.subagents[callId];
+				if (!known || known.dropped !== subagent.dropped) {
+					doc.subagents[callId] = subagent;
+					continue;
+				}
+				// Only the steps that changed go to the clients.
+				for (const [index, step] of steps.entries())
+					if (JSON.stringify(known.steps[index]) !== JSON.stringify(step)) known.steps[index] = step;
+			}
+		}, context);
+	}
+
+	/** Stop one subagent or command of a chat, also while a turn runs. */
+	async stopWork(id: number, workId: string): Promise<void> {
+		const agent = await this.harness.snapshot(AgentDoc, id as never, context);
+		const work = agent?.background?.find((item) => item.id === workId);
+		if (!(await this.engines.get(this.#engineOf(id))?.stopWork?.(id, workId)))
+			throw new HttpError(409, "This is not running any more");
+		// A subagent says so itself, where the chat shows it.
+		if (work && work.type !== "agent") await this.#notice(id, "info", `Stopped in the background: ${work.text}`);
 	}
 
 	/** End a chat's CLI and everything it does in the background. */
@@ -1150,9 +1217,17 @@ export class AssistantService {
 	/** After a restart: no CLI is open, so nothing runs in the background and no question waits. */
 	async #forgetClis(id: number, agent: AgentLiveData): Promise<void> {
 		if (agent.question) await this.#showQuestion(id, null);
+		for (const subagent of Object.values(agent.subagents ?? {})) {
+			const steps = subagent.steps.map((step) =>
+				step.status === "running" ? { ...step, status: "stopped" as const } : step,
+			);
+			await this.#setSubagent(id, { ...subagent, steps, status: "stopped" });
+		}
 		if (!agent.background?.length) return;
 		await this.#setBackground(id, []);
-		await this.#notice(id, "warn", `tiny restarted, which ended in the background: ${workText(agent.background)}`);
+		const lost = agent.background.filter((work) => !work.foreground);
+		if (lost.length > 0)
+			await this.#notice(id, "warn", `tiny restarted, which ended in the background: ${workText(lost)}`);
 	}
 
 	async abort(id: number): Promise<void> {

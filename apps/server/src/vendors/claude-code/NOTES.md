@@ -17,7 +17,13 @@ What tiny relies on, and what we saw. Recorded with **Claude Code 2.1.353**, che
   later. Each is noted in `<dataDir>/running/` while it runs, and the next tiny ends what is left (`../leftovers.ts`).
 - Live changes: `setModel`, `applyFlagSettings({ effortLevel })`, `setMcpServers`. Giving a server of the same name again
   keeps its old tools, so tiny sends none first, then the new set. Folder, Chrome, and project files need a new process.
-- Background work comes from `background_tasks_changed`; schedules from the Stop hook's `session_crons`.
+- Background work comes from `background_tasks_changed`, the full list each time; schedules from the Stop hook's
+  `session_crons`. How each task goes comes as `task_started`, `task_progress`, and `task_notification`, also for a
+  subagent the turn waits for and for plain foreground commands (`work.ts` leaves the latter out).
+- A subagent's messages carry `parent_tool_use_id`, the id of the call that started it: its tool calls and results, no
+  text (that needs `forwardSubagentText`). One it starts itself carries the id of its own call.
+- `stopTask` (the control request `stop_task` with `task_id`) ends one subagent or command, in the background or not,
+  with a `task_notification` of status `stopped`. A last rejected tool result of it may still follow.
 - Questions come through `canUseTool`: `AskUserQuestion` (the answers by question text), `ExitPlanMode`, and steps the
   permission mode does not allow.
 - A session that is gone: a `result` with the error "No conversation found", or the process ends saying so.

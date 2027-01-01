@@ -34,6 +34,7 @@ import {
 	AGENT_ENTRY_KINDS,
 	type AgentLiveData,
 	type AgentNoticeData,
+	type AgentSubagent,
 	type AppContext,
 	type ThinkingLevel,
 } from "@tiny/core/protocol";
@@ -94,6 +95,7 @@ export const AgentUser = defineEntry(AGENT_ENTRY_KINDS.user);
 export const AgentAssistant = defineEntry(AGENT_ENTRY_KINDS.assistant);
 export const AgentToolResult = defineEntry(AGENT_ENTRY_KINDS.toolResult);
 export const AgentNotice = defineEntry<AgentNoticeData>(AGENT_ENTRY_KINDS.notice);
+export const AgentSubagentEntry = defineEntry<AgentSubagent>(AGENT_ENTRY_KINDS.subagent);
 
 /** What a turn needs to know about its session, read when the turn starts (so model changes apply to the next turn). */
 export type AgentSession = { engine: string; model: string | null; thinking: ThinkingLevel | null; cwd: string | null };

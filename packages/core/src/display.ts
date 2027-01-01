@@ -9,6 +9,7 @@ import {
 	type AgentLiveData,
 	type AgentNoticeData,
 	type AgentQuestion,
+	type AgentSubagent,
 	type AppContext,
 	type AttachmentInfo,
 	type ConversationViewValue,
@@ -34,6 +35,10 @@ export type ToolState = {
 	/** Result text (done) or live output (running). */
 	output: string;
 	details?: unknown;
+	/** What the subagent it started has done, and its report when `output` does not have it (empty: none yet). */
+	steps?: ToolState[];
+	dropped?: number;
+	report?: string;
 };
 
 /** The web app's address of a chat, after the daemon's own; with a call: at that tool call. */
@@ -215,7 +220,7 @@ function messageKey(message: Msg, otherwise: string): string {
 }
 
 /** Entry kinds that are bookkeeping only. */
-const HIDDEN = new Set(["pi.system"]);
+const HIDDEN = new Set<string>(["pi.system", AGENT_ENTRY_KINDS.subagent]);
 
 /**
  * Build display items from the entries a client holds (the view's window plus any earlier pages it loaded) and the
@@ -478,8 +483,13 @@ export function buildDisplay(entries: readonly ViewEntry[], docs: ConversationVi
 		}
 		// The other calls without one go on in the background (agy's daemons and schedules), or were stopped.
 		const background = new Set((agent.background ?? []).map((work) => work.id));
-		for (const tool of tools.values())
+		const started = new Set((agent.background ?? []).flatMap((work) => work.callId ?? []));
+		for (const tool of tools.values()) {
 			if (tool.status === "pending" && !tool.writing) tool.status = background.has(tool.callId) ? "running" : "stopped";
+			// Its result says only that it began.
+			if (tool.status === "done" && started.has(tool.callId)) tool.status = "running";
+		}
+		addSubagents(tools, entries, agent);
 		if (agent.failure && !agent.run && agent.queue.length === 0) {
 			items.push({
 				type: "notice",
@@ -491,6 +501,38 @@ export function buildDisplay(entries: readonly ViewEntry[], docs: ConversationVi
 		}
 	}
 	return items;
+}
+
+/** Put what subagents did at the tool calls that started them, also where a subagent started another. */
+function addSubagents(tools: Map<string, ToolState>, entries: readonly ViewEntry[], agent: AgentLiveData): void {
+	const subagents = new Map<string, AgentSubagent>();
+	for (const entry of entries) {
+		if (entry.kind !== AGENT_ENTRY_KINDS.subagent) continue;
+		const subagent = entry.data as AgentSubagent;
+		subagents.set(subagent.callId, subagent);
+	}
+	for (const subagent of Object.values(agent.subagents ?? {})) subagents.set(subagent.callId, subagent);
+	const fill = (tool: ToolState) => {
+		const subagent = subagents.get(tool.callId);
+		if (!subagent) return;
+		subagents.delete(tool.callId);
+		tool.steps = subagent.steps.map(({ id, ...step }) => ({ callId: id, ...step }));
+		if (subagent.dropped) tool.dropped = subagent.dropped;
+		if (subagent.background) tool.report = subagent.report ?? "";
+		if (tool.status !== "running" && subagent.status !== "done") tool.status = subagent.status;
+		for (const step of tool.steps) fill(step);
+	};
+	for (const tool of tools.values()) fill(tool);
+}
+
+/** A time span for people: "45 s", "12 min", "2 h 5 min". */
+export function durationText(ms: number): string {
+	const seconds = Math.max(0, Math.floor(ms / 1000));
+	if (seconds < 60) return `${seconds} s`;
+	const minutes = Math.floor(seconds / 60);
+	if (minutes < 60) return `${minutes} min`;
+	const hours = Math.floor(minutes / 60);
+	return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
 }
 
 export function failureText(reason: string, detail?: string | null): string {
@@ -566,7 +608,14 @@ export function sessionUsage(docs: ConversationViewValue["docs"]): UsageInfo {
 export function toolSummary(tool: ToolState): string {
 	const args = tool.args;
 	const pick = (key: string) => (typeof args[key] === "string" ? (args[key] as string) : undefined);
-	const value = pick("command") ?? pick("path") ?? pick("file_path") ?? pick("pattern") ?? pick("query") ?? pick("url");
+	const value =
+		pick("command") ??
+		pick("path") ??
+		pick("file_path") ??
+		pick("pattern") ??
+		pick("query") ??
+		pick("url") ??
+		pick("description");
 	if (value !== undefined) return value.split("\n")[0]!.slice(0, 160);
 	const json = JSON.stringify(args);
 	return json === "{}" ? "" : json.slice(0, 160);

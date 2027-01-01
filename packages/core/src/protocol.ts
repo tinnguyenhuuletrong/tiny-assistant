@@ -378,12 +378,57 @@ export const AGENT_ENTRY_KINDS = {
 	toolResult: "tiny.agent.tool-result",
 	/** Something the engine reported that is not a message: loaded MCP servers, a compaction. */
 	notice: "tiny.agent.notice",
+	/** What a subagent did, written once it ended (`AgentSubagent`). */
+	subagent: "tiny.agent.subagent",
 } as const;
 
 export type AgentNoticeData = { level: "info" | "warn" | "error"; text: string };
 
-/** Work of a vendor CLI that goes on between turns: a background command or subagent, or a prompt it runs later. */
-export type AgentBackground = { id: string; kind: "task" | "schedule"; text: string };
+/**
+ * Work of a vendor CLI beside its answer: a command or subagent in the background, or a prompt it runs later; they go
+ * on between turns. A subagent the turn waits for is here too, as `foreground`. All but the first three fields are
+ * there only when the CLI says so.
+ */
+export type AgentBackground = {
+	id: string;
+	kind: "task" | "schedule";
+	text: string;
+	type?: "agent" | "command";
+	/** It ends with the turn. */
+	foreground?: true;
+	/** The tool call that started it. */
+	callId?: string;
+	/** Which subagent ("Explore"). */
+	agent?: string;
+	startedAt?: number;
+	/** What it does now, and how many tool calls and tokens it has used. */
+	step?: string;
+	steps?: number;
+	tokens?: number;
+	/** It can be stopped by itself (`stopWork`). */
+	stoppable?: true;
+};
+
+/** One tool call of a subagent; long arguments and results are cut. */
+export type AgentStep = {
+	id: string;
+	name: string;
+	args: { [key: string]: JsonLike };
+	status: "running" | "done" | "error" | "stopped";
+	output: string;
+};
+
+/** What a subagent does, by the tool call that started it: live in `AgentLiveData.subagents`, then an entry. */
+export type AgentSubagent = {
+	callId: string;
+	status: "running" | "done" | "error" | "stopped";
+	steps: AgentStep[];
+	/** Older steps that were left out. */
+	dropped?: number;
+	/** It ran in the background: its tool call's result says only that it began, and `report` what it found. */
+	background?: true;
+	report?: string;
+};
 
 /** What a vendor CLI asks the user: questions of its own, a plan to approve, or a step that needs permission. */
 export type AgentQuestion = {
@@ -426,8 +471,10 @@ export type AgentLiveData = {
 	chrome?: boolean;
 	/** What fills the engine's context, as it reported after its last turn (Claude Code). */
 	context?: EngineContext;
-	/** What its CLI does in the background, turn or no turn; absent: nothing. */
+	/** What its CLI does beside its answer, turn or no turn; absent: nothing. */
 	background?: AgentBackground[];
+	/** What the subagents that run now have done, by the tool call that started each. */
+	subagents?: { [callId: string]: AgentSubagent };
 	/** What it waits for the user to answer. */
 	question?: AgentQuestion | null;
 };
