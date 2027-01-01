@@ -104,7 +104,7 @@ export function mcpView(first: ToolState, sessionId: number): McpView {
 	function call(): AppCall {
 		const running = tool.status === "running" || tool.status === "parked";
 		if (running) ran = true;
-		const stopped = tool.status === "pending" && ran && !tool.writing;
+		const stopped = (tool.status === "pending" || tool.status === "stopped") && ran && !tool.writing;
 		return {
 			args: tool.args,
 			...(tool.writing ? { writing: true } : {}),

@@ -13,6 +13,8 @@ What tiny relies on, and what we saw. Recorded with **Claude Code 2.1.353**, che
   ended, a wakeup came due): tiny runs a `selfStarted` turn for it.
 - `interrupt` ends the turn and keeps background work. Messages it still has queued would run next, so tiny interrupts
   until `still_queued` is empty.
+- Killed outright (`kill -9`), tiny ends no CLI: an idle `claude` goes at once, one with background work about 30 s
+  later. Each is noted in `<dataDir>/running/` while it runs, and the next tiny ends what is left (`../leftovers.ts`).
 - Live changes: `setModel`, `applyFlagSettings({ effortLevel })`, `setMcpServers`. Giving a server of the same name again
   keeps its old tools, so tiny sends none first, then the new set. Folder, Chrome, and project files need a new process.
 - Background work comes from `background_tasks_changed`; schedules from the Stop hook's `session_crons`.

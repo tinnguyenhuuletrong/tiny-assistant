@@ -1,11 +1,12 @@
 // Claude Code kept open between turns, with a fake `claude` (./fake-claude.ts), through the Agent SDK and without it.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as BACKGROUND } from "@earendil-works/chord/context";
 import { AgentDoc } from "../src/agent.ts";
 import type { AssistantService } from "../src/service.ts";
 import { createClaudeCodeEngine } from "../src/vendors/claude-code/index.ts";
+import { Leftovers } from "../src/vendors/leftovers.ts";
 import { type Engine, type EngineEvents, Inbox, type TurnInput } from "../src/vendors/types.ts";
 import { type Fixture, fixture, until } from "./helpers.ts";
 
@@ -49,11 +50,13 @@ const alive = (pid: number) => {
 	}
 };
 
+const running = () => join(fx.root, "running");
 const claude = (driver: "sdk" | "cli", idleMs = 60_000) =>
 	createClaudeCodeEngine({
 		command: join(fx.root, "claude"),
 		driver,
 		idleMs,
+		runningDir: running(),
 		permissionMode: "default",
 		setup: "minimal",
 		chrome: undefined,
@@ -292,4 +295,57 @@ test("a question asked between turns stays through the next turn, until it is an
 	await service.answerQuestion(id, shown.id, { "Allow?": "Allow" });
 	expect(await answer).toEqual({ "Allow?": "Allow" });
 	await until("no question", async () => (await doc(id))?.question === null);
+});
+
+describe("CLIs that outlive tiny", () => {
+	/** A tiny that starts `sleep`, as either driver notes its CLI, and is killed outright. */
+	async function crashed(): Promise<number> {
+		const script = join(fx.root, "crash.ts");
+		writeFileSync(
+			script,
+			`import { Leftovers } from ${JSON.stringify(join(import.meta.dir, "../src/vendors/leftovers.ts"))};
+const child = Bun.spawn(["sleep", "60"], { stdio: ["ignore", "ignore", "ignore"] });
+new Leftovers(${JSON.stringify(running())}).add(child.pid, child.exited);
+console.log(child.pid);
+process.kill(process.pid, "SIGKILL");`,
+		);
+		const tiny = Bun.spawn(["bun", script], { stdout: "pipe" });
+		const pid = Number(await new Response(tiny.stdout).text());
+		await tiny.exited;
+		expect(alive(pid)).toBe(true);
+		return pid;
+	}
+
+	test("the next tiny ends them before its chats go on", async () => {
+		const pid = await crashed();
+		await open("cli");
+		expect(alive(pid)).toBe(false);
+		expect(readdirSync(running())).toEqual([]);
+	});
+
+	test("a process that only has the id of one, or whose tiny still runs, is left alone", async () => {
+		const pid = await crashed();
+		const note = join(running(), String(pid));
+		writeFileSync(note, JSON.stringify({ ...JSON.parse(readFileSync(note, "utf8")), started: 0 }));
+		const own = Bun.spawn(["sleep", "60"]);
+		const leftovers = new Leftovers(running());
+		leftovers.add(own.pid, own.exited);
+		expect(await leftovers.end()).toBe(0);
+		expect([alive(pid), alive(own.pid)]).toEqual([true, true]);
+		process.kill(pid);
+		own.kill();
+		await own.exited;
+		expect(readdirSync(running())).toEqual([]);
+	});
+
+	for (const driver of ["sdk", "cli"] as const) {
+		test(`a chat's claude is noted while it runs (${driver})`, async () => {
+			await open(driver);
+			const { id } = await service!.createSession({ engine: "claude-code", text: "hi" });
+			await idle(id);
+			expect(readdirSync(running())).toEqual([String(started()[0]!.started)]);
+			engine.release!(id);
+			await until("the note to go", () => readdirSync(running()).length === 0);
+		});
+	}
 });

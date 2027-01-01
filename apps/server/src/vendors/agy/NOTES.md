@@ -1,20 +1,28 @@
 # agy: notes
 
-What tiny relies on, and what we saw. Tested with **agy 1.6.1** (`agy --version`).
+What tiny relies on, and what we saw. Tested with **agy 1.6.7** (`agy --version`); models and speed as of 1.6.1.
 
 ## How tiny runs it
 
 - One `agy acp` process per chat, kept open between turns (`session.ts`): `initialize`, then `session/new` or
   `session/load`, and for each turn maybe `session/set_model`, then `session/prompt`. Stop sends `session/cancel`, then
   kills the process after 3 s. Another folder or other MCP servers need a new process.
-- From agy's changelog, not seen here: a prompt stays open until its background work ends, except for daemons (a dev
-  server) and schedules; agy then sends updates outside of a prompt when it has news. Nothing marks their end, so such a
-  turn is over after 10 s without an update. Cancelling also ends agy's background work.
-- agy does not report what runs in the background. tiny lists commands that ended without an exit code, and schedules.
+- A prompt stays open until its background commands end, except for daemons (`run_command` with `IsDaemon: true`).
+  A daemon's step stays `in_progress` when the prompt ends. When the daemon ends, its `completed` update comes outside
+  of any prompt, then agy's message. tiny lists a daemon while its step is open.
+- A `schedule` keeps the prompt open too: until a one-time timer has fired, and for a recurring one until it is
+  cancelled. So with a schedule set, tiny's turn ends once agy wrote text and then nothing for 10 s; the prompt stays
+  open (`#held`), and what comes later is a turn of its own. The next prompt ends the
+  one the schedule kept open; the schedule itself goes on.
+- Nothing marks the end of a turn agy began by itself: it is over after 10 s without an update, or when a held prompt
+  ends. `session/cancel` also ends agy's daemons and schedules, those of earlier turns too.
 - `session/load` replays the whole history as `session/update`s before it answers: tiny ignores updates until the
   session is open.
-- Permissions: agy asks with `session/request_permission`; tiny always allows once (a vendor CLI runs itself), except
-  for `ask_question`, which goes to the user. Its options are read as the choices; not yet seen from a real agy.
+- Permissions: agy asks with `session/request_permission`; tiny always allows once (a vendor CLI runs itself).
+- Questions: the `ask_question` step gets `status: "pending"`, agy writes the choices as text and ends the prompt. The
+  next prompt is the answer, and only then the step is `completed`, without saying what was chosen. tiny shows the card
+  from the step's `rawInput.questions`, and sends the answer as that prompt in the same turn. Should agy ask through
+  `session/request_permission` instead (never seen), its options are the choices.
 - Mid-turn messages: one more `session/prompt` while one runs. agy ends the running prompt (its answer comes back,
   often `cancelled`) and goes on with both asks; the tiny turn ends with the answer to the last prompt. Chunks of the
   first prompt that arrive after the second was sent join the next message.

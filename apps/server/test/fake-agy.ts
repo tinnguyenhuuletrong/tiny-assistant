@@ -2,8 +2,13 @@
 //
 //   echo           replays the recorded turn of vendors/agy/fixtures/echo-turn.jsonl
 //   call <json>    calls tools of tiny's MCP endpoint as agy does: {"server", "tool", "args"}; replies with their text
-//   serve          leaves a command running, ends the turn, and says more by itself a little later
-//   ask            asks the user a question, and says which option came back
+//   serve          starts a daemon and ends the turn; the daemon goes on
+//   serve briefly  the same, but the daemon ends a little later, and agy says so by itself
+//   timer          sets a one-time timer: the prompt stays open until it has fired
+//   cron           sets a recurring schedule: the prompt stays open until it is cancelled or another one comes
+//   ask            asks the user a question and ends the turn; the next prompt is the answer
+//   ask permission asks it as a permission request instead, and says which option came back
+//   run            begins a command, and waits as `wait` does
 //   wait           waits for session/cancel or another prompt, then ends the turn as cancelled
 //
 // Every message it gets is appended to $FAKE_AGY_LOG, one JSON per line; first a line `_start` with what it can see of
@@ -21,6 +26,7 @@ const fixture = readFileSync(join(import.meta.dir, "../src/vendors/agy/fixtures/
 type Server = { name: string; url: string; headers: { name: string; value: string }[] };
 const sessions = new Map<string, Server[]>();
 let cancelled: (() => void) | undefined;
+let question: object | undefined;
 let answered: ((result: unknown) => void) | undefined;
 if (log)
 	appendFileSync(
@@ -77,28 +83,75 @@ async function prompt(id: number, sessionId: string, text: string) {
 		send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 2 } } });
 		return;
 	}
-	if (text.startsWith("serve")) {
-		const step = { toolCallId: "serve_1", name: "run_command", rawInput: { CommandLine: "bun run dev" } };
-		update(sessionId, { sessionUpdate: "tool_call", status: "in_progress", ...step });
-		update(sessionId, {
-			sessionUpdate: "tool_call_update",
-			status: "completed",
-			rawOutput: { output: "Running in the background" },
-			...step,
-		});
-		update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Started" } });
+	const say = (words: string) =>
+		update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: words } });
+	const step = (sessionUpdate: string, status: string, call: object, more: object = {}) =>
+		update(sessionId, { sessionUpdate, status, ...call, ...more });
+	if (question) {
+		const asked = question;
+		question = undefined;
+		step("tool_call_update", "in_progress", asked);
+		step("tool_call_update", "completed", asked);
+		say(`PICKED ${text}`);
 		send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
-		setTimeout(
-			() =>
-				update(sessionId, {
-					sessionUpdate: "agent_message_chunk",
-					content: { type: "text", text: "The server is ready" },
-				}),
-			200,
-		);
 		return;
 	}
-	if (text.startsWith("ask")) {
+	if (text.startsWith("serve")) {
+		const call = {
+			toolCallId: "serve_1",
+			name: "run_command",
+			rawInput: { CommandLine: "bun run dev", IsDaemon: true, WaitMsBeforeAsync: 500 },
+		};
+		step("tool_call", "in_progress", call);
+		say("Started");
+		send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+		if (!text.startsWith("serve briefly")) return;
+		await Bun.sleep(200);
+		step("tool_call_update", "completed", call, {
+			rawOutput: { output: "bye", exit_code: 0 },
+			content: [{ type: "content", content: { type: "text", text: "bye" } }],
+		});
+		say("The server ended");
+		return;
+	}
+	if (text.startsWith("timer") || text.startsWith("cron")) {
+		const recurring = text.startsWith("cron");
+		const call = {
+			toolCallId: "schedule_1",
+			name: "schedule",
+			title: "Run schedule",
+			rawInput: recurring
+				? { CronExpression: "* * * * *", Prompt: "Reply TICK" }
+				: { DurationSeconds: 1, Prompt: "Reply WAKE" },
+		};
+		step("tool_call", "in_progress", call);
+		say("OK");
+		let over = false;
+		cancelled = () => {
+			over = true;
+			step("tool_call_update", "failed", { toolCallId: call.toolCallId, name: "schedule" });
+			send({ jsonrpc: "2.0", id, result: { stopReason: "cancelled", usage: { inputTokens: 7 } } });
+		};
+		do {
+			await Bun.sleep(800);
+			if (over) return;
+			if (!recurring) step("tool_call_update", "completed", call);
+			say(recurring ? "TICK" : "WAKE");
+		} while (recurring);
+		cancelled = undefined;
+		send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn", usage: { inputTokens: 7 } } });
+		return;
+	}
+	if (text === "ask") {
+		const questions = [{ is_multi_select: false, options: ["(Recommended) Red", "Blue"], question: "Which color?" }];
+		question = { toolCallId: "ask_1", name: "ask_question", rawInput: { questions } };
+		step("tool_call", "in_progress", question);
+		step("tool_call_update", "pending", question);
+		say("Which color?\n- [1] Red\n- [2] Blue");
+		send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+		return;
+	}
+	if (text.startsWith("ask permission")) {
 		const answer = new Promise<unknown>((resolve) => {
 			answered = resolve;
 		});
@@ -122,8 +175,16 @@ async function prompt(id: number, sessionId: string, text: string) {
 		send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
 		return;
 	}
-	if (text.startsWith("wait")) {
-		update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Working" } });
+	if (text.startsWith("run")) {
+		step("tool_call", "in_progress", {
+			toolCallId: "run_1",
+			name: "run_command",
+			rawInput: { CommandLine: "sleep 60" },
+		});
+	}
+	if (text.startsWith("wait") || text.startsWith("run")) {
+		if (text.startsWith("wait"))
+			update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Working" } });
 		await new Promise<void>((resolve) => {
 			cancelled = resolve;
 		});
@@ -190,6 +251,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 			return;
 		case "session/cancel":
 			cancelled?.();
+			cancelled = undefined;
 			return;
 	}
 });

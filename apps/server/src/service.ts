@@ -373,6 +373,7 @@ export class AssistantService {
 		loader.watch();
 		mcp.start();
 		service.#connectEngines();
+		await engines.endLeftovers();
 		harness.resume();
 		await service.#reattachBusySessions();
 		// Scheduled workflows: what is due now (missed while tiny was down), then every 30 seconds. A computer that
@@ -1065,6 +1066,11 @@ export class AssistantService {
 			lost: (id, work) => {
 				if (this.#closing) return;
 				const text = `The chat's CLI ended, and with it in the background: ${workText(work)}`;
+				this.#notice(id, "warn", text).catch((error) => console.warn(`[engine] session ${id}: ${error}`));
+			},
+			stopped: (id, work) => {
+				if (this.#closing) return;
+				const text = `Stopped in the background: ${workText(work)}`;
 				this.#notice(id, "warn", text).catch((error) => console.warn(`[engine] session ${id}: ${error}`));
 			},
 			ask: (id, question, signal) => this.#questions.ask(id, question, signal),

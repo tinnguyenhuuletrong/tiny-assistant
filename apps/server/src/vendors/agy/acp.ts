@@ -84,6 +84,11 @@ export class AcpClient {
 		});
 	}
 
+	/** A request waits for its answer. */
+	get busy(): boolean {
+		return this.#pending.size > 0;
+	}
+
 	/** True once every request is answered, false when that takes longer than `ms`. */
 	async idle(ms: number): Promise<boolean> {
 		const deadline = Date.now() + ms;

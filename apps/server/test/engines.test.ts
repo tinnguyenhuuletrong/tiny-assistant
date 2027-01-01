@@ -423,9 +423,29 @@ describe("engine session review fixes", () => {
 			.flatMap((item) => (item.type === "assistant" ? item.parts : []))
 			.flatMap((part) => (part.type === "tool" ? [[part.tool.callId, part.tool.status]] : []));
 		expect(tools).toEqual([
-			["old", "pending"],
+			["old", "stopped"],
 			["new", "running"],
 		]);
+	});
+	test("a call goes on running after a message sent mid-turn; once the turn is over it was stopped", () => {
+		const call = { type: "toolCall", id: "c", name: "Bash", arguments: {} };
+		const assistant = { role: "assistant", content: [call], stopReason: "toolUse", timestamp: 20 };
+		const entries: ViewEntry[] = [
+			{ id: 1, conversationId: 1, kind: AGENT_ENTRY_KINDS.assistant, model: [assistant] },
+			{
+				id: 2,
+				conversationId: 1,
+				kind: AGENT_ENTRY_KINDS.user,
+				model: [{ role: "user", content: "and", timestamp: 30 }],
+			},
+		];
+		const status = (run: unknown) => {
+			const doc = { run, queue: [], message: null, failure: null, usage: { models: {} } };
+			const [item] = buildDisplay(entries, { [AGENT_DOC]: doc as never });
+			return item?.type === "assistant" && item.parts[0]?.type === "tool" && item.parts[0].tool.status;
+		};
+		expect(status({ taskId: 1, startedAt: 10, turns: 1 })).toBe("running");
+		expect(status(null)).toBe("stopped");
 	});
 });
 
