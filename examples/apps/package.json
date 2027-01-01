@@ -1,0 +1,7 @@
+{
+	"name": "@tiny/example-apps",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"description": "Three custom UIs for one assistant: a trip map, a pixel studio, and a shop board. Copy it to assistant/ to start."
+}

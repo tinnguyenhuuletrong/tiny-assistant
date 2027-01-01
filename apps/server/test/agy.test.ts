@@ -502,14 +502,16 @@ describe("the custom UI in agy chats", () => {
 		expect(mcp[0]?.url).toStartWith("http://127.0.0.1:");
 		expect(mcp[0]?.headers[0]?.value).toMatch(/^Bearer [0-9a-f]{48}$/);
 
-		// You move the note; agy, which has not seen that, writes: refused with the board.
+		// You move the note; agy, which has not seen that, moves it too: refused until it has read the board.
 		await service!.act(agyChat.id, "moveNote", { id: "a", x: 500, y: 500 });
 		const call = { server: `tiny-${agyChat.id}`, tool: "ui_moveNote", args: { id: "a", x: 0, y: 0 } };
-		await service!.send(agyChat.id, `call ${JSON.stringify([call, call])}`, "followUp", "r2");
-		await until("both replies", async () => (await texts(agyChat.id)).some((text) => text.includes(" | ")));
-		const [first, second] = (await texts(agyChat.id)).at(-1)!.split(" | ");
-		expect(first).toContain("error: Refused: the user changed the UI");
-		expect(second).toBe("done");
+		const read = { ...call, tool: "ui_read", args: {} };
+		await service!.send(agyChat.id, `call ${JSON.stringify([call, call, read, call])}`, "followUp", "r2");
+		await until("the replies", async () => (await texts(agyChat.id)).some((text) => text.includes(" | ")));
+		const replies = (await texts(agyChat.id)).at(-1)!.split(" | ");
+		expect(replies[0]).toContain("error: Refused, nothing was changed");
+		expect(replies[1]).toBe(replies[0]!);
+		expect(replies[3]).toBe("done");
 		// Each process has its own token, and an ended one's no longer works.
 		engine.release!(agyChat.id);
 		await service!.send(agyChat.id, "hello", "followUp", "r3");

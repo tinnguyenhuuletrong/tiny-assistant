@@ -6,9 +6,9 @@
  * from the view (`act`), the model calls those with a `model` text as the tools `ui_<action>`, and reads them with
  * `ui_read`. One action is one commit.
  *
- * The model's writes follow "push without pull": per chat, `tiny.ui.meta` counts every change (`rev`) and remembers the
- * count the model last saw (`seen`, after its `ui_read` and after each of its own writes). A model write is refused
- * when someone else changed the documents since; the refusal carries the current documents so it can redo the change.
+ * You and the model may change the documents at the same time. Commits run one after the other, and the model's follow
+ * "push without pull" part by part: per chat, `tiny.ui.unseen` has the paths you changed since the model's last
+ * `ui_read` (`places/market/day`). A write of the model that touches one of them is refused; the rest pass.
  */
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -49,16 +49,55 @@ export function imageType(bytes: Uint8Array): "png" | "jpg" | "webp" | "gif" | u
 // biome-ignore lint/suspicious/noExplicitAny: a UI document's type is the user's
 type AnyDocToken = DocToken<any, any>;
 
-type Meta = { rev: number; seen: number };
-const MetaDoc = defineDoc<Meta>({
-	kind: "tiny.ui.meta",
+/** Where a value is in the documents: the document's name, then keys. `[]` is everything. */
+export type Path = string[];
+/** Past this many parts, whole documents are named instead. */
+const MAX_UNSEEN = 200;
+
+const UnseenDoc = defineDoc<{ paths: Path[] }>({
+	kind: "tiny.ui.unseen",
 	version: 1,
 	scope: "conversation",
 	history: "latest",
 	fork: "current",
-	initial: () => ({ rev: 0, seen: 0 }),
+	initial: () => ({ paths: [] }),
 	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= SNAPSHOT_EVERY,
 });
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+
+/** The smallest parts that differ. */
+export function changedPaths(before: unknown, after: unknown, at: Path = []): Path[] {
+	if (Object.is(before, after)) return [];
+	if (!isObject(before) || !isObject(after) || Array.isArray(before) !== Array.isArray(after)) return [at];
+	return [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((key) =>
+		Object.hasOwn(before, key) && Object.hasOwn(after, key)
+			? changedPaths(before[key], after[key], [...at, key])
+			: [[...at, key]],
+	);
+}
+
+/** Whether one is the other, or holds it. */
+function overlap(a: Path, b: Path): boolean {
+	const [short, long] = a.length < b.length ? [a, b] : [b, a];
+	return short.every((key, index) => key === long[index]);
+}
+
+function addPaths(known: readonly Path[], added: readonly Path[]): Path[] {
+	const paths = [...known];
+	for (const path of added) {
+		if (paths.some((each) => each.length <= path.length && overlap(each, path))) continue;
+		for (let i = paths.length - 1; i >= 0; i--) if (overlap(paths[i]!, path)) paths.splice(i, 1);
+		paths.push(path);
+	}
+	return paths.length > MAX_UNSEEN ? [...new Set(paths.map((path) => path[0]!))].map((name) => [name]) : paths;
+}
+
+function valueAt(values: unknown, path: Path): unknown {
+	let value = values;
+	for (const key of path) value = isObject(value) && Object.hasOwn(value, key) ? value[key] : undefined;
+	return value;
+}
 
 type Loaded = {
 	readonly folder: string;
@@ -236,7 +275,7 @@ export class CustomUI {
 				section(
 					"custom_ui",
 					() =>
-						"This assistant has a custom UI beside the chat. The user also edits it: call `ui_read` before you rely on its state. Change it only with the `ui_*` tools; if one is refused because the user changed something, redo your change on the state it returns.",
+						"This assistant has a custom UI beside the chat. The user also edits it: call `ui_read` before you rely on its state. Change it only with the `ui_*` tools; if one is refused because the user changed the same thing, call `ui_read` and redo your change.",
 				),
 			],
 		});
@@ -254,8 +293,9 @@ export class CustomUI {
 	}
 
 	/**
-	 * Run an action in `tx`, with arguments from `prepare`. For the model, apply the last-seen rule first: a refusal is returned as text (and the
-	 * model has now seen the current state); for you, there is no check, the view always has the newest state.
+	 * Run an action in `tx`, with arguments from `prepare`. Throws, and so stores nothing, when the model changes a part
+	 * that you changed and it has not read. Yours always run: the view shows the newest state. Returns what the model
+	 * should know.
 	 */
 	async run(
 		tx: Tx,
@@ -263,35 +303,40 @@ export class CustomUI {
 		name: string,
 		args: unknown,
 		caller: UICaller,
-	): Promise<{ ok: true } | { ok: false; refused: string }> {
-		this.#action(name, caller);
-		const loaded = this.#loaded!;
-		const meta = await tx.doc(MetaDoc, conversationId);
-		if (caller === "model" && meta.seen !== meta.rev) {
-			meta.seen = meta.rev;
-			return {
-				ok: false,
-				refused: `Refused: the user changed the UI since you last saw it. Its current state: ${JSON.stringify(await this.values(tx, conversationId))}. Redo your change on this state.`,
-			};
-		}
+	): Promise<string | undefined> {
+		const action = this.#action(name, caller);
+		const before = await this.values(tx, conversationId);
 		const docs: Record<string, unknown> = {};
-		for (const [docName, token] of loaded.tokens) docs[docName] = await tx.doc(token as never, conversationId);
-		await loaded.definition.actions[name]!.run(docs as never, args as never, caller);
-		meta.rev += 1;
-		if (caller === "model") meta.seen = meta.rev;
-		return { ok: true };
+		for (const [docName, token] of this.#loaded!.tokens) docs[docName] = await tx.doc(token as never, conversationId);
+		await action.run(docs as never, args as never, caller);
+		const changed = changedPaths(before, structuredCopy(docs));
+		const unseen = await tx.doc(UnseenDoc, conversationId);
+		if (caller === "you") {
+			unseen.paths = addPaths(unseen.paths, changed);
+			return undefined;
+		}
+		const theirs = unseen.paths.filter((path) => changed.some((each) => overlap(each, path)));
+		if (theirs.length > 0) {
+			const now = Object.fromEntries(theirs.map((path) => [path.join("/"), valueAt(before, path) ?? null]));
+			throw new ActionError(
+				`Refused, nothing was changed: the user changed this since you last read it. It is now ${JSON.stringify(now)} (null: removed). Call ui_read, then redo your change on what is there.`,
+			);
+		}
+		if (unseen.paths.length === 0) return undefined;
+		const places = unseen.paths.slice(0, 10).map((path) => path.join("/"));
+		return `The user changed other parts since you last read them (${places.join(", ")}${unseen.paths.length > 10 ? ", ..." : ""}): call ui_read before you rely on them.`;
 	}
 
 	/** `ui_read`: the documents, and the model has now seen them. */
 	async read(tx: Tx, conversationId: ConversationId): Promise<Record<string, unknown>> {
-		const meta = await tx.doc(MetaDoc, conversationId);
-		meta.seen = meta.rev;
+		const unseen = await tx.doc(UnseenDoc, conversationId);
+		if (unseen.paths.length > 0) unseen.paths = [];
 		return this.values(tx, conversationId);
 	}
 
 	/** Create a chat's documents if they are missing (or migrate them), so the feed can watch them. */
 	async touch(tx: Tx, conversationId: ConversationId): Promise<void> {
-		await tx.doc(MetaDoc, conversationId);
+		await tx.doc(UnseenDoc, conversationId);
 		for (const token of this.#loaded?.tokens.values() ?? []) await tx.doc(token as never, conversationId);
 	}
 }
@@ -321,8 +366,8 @@ async function callTool(
 			return { text: JSON.stringify(await commit((tx, id) => ui.read(tx, id))), isError: false };
 		}
 		const prepared = await ui.prepare(name, args, "model");
-		const result = await commit((tx, id) => ui.run(tx, id, name, prepared, "model"));
-		return result.ok ? { text: "done", isError: false } : { text: result.refused, isError: true };
+		const news = await commit((tx, id) => ui.run(tx, id, name, prepared, "model"));
+		return { text: news ? `done. ${news}` : "done", isError: false };
 	} catch (error) {
 		return { text: error instanceof Error ? error.message : String(error), isError: true };
 	}

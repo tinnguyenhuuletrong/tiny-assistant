@@ -13,6 +13,7 @@ import { parseConfig } from "../src/config.ts";
 import { createChatToolsBridge } from "../src/mcp/bridge.ts";
 import { startServer } from "../src/server.ts";
 import type { AssistantService } from "../src/service.ts";
+import { changedPaths } from "../src/ui.ts";
 import { type Fixture, fixture, until } from "./helpers.ts";
 
 type Board = { notes: Record<string, { text: string; x: number; y: number; color: string }> };
@@ -135,7 +136,7 @@ export default defineUI({
 		expect((await board(two.id)).notes).toEqual({});
 	});
 
-	test("the model's writes pass back to back, and are refused with the current board after yours", async () => {
+	test("the model's writes pass back to back; after yours, only those to the same part are refused", async () => {
 		fx.faux.setResponses([
 			fauxAssistantMessage([add("a"), add("b", 200)], { stopReason: "toolUse" }),
 			fauxAssistantMessage("Added two notes."),
@@ -146,23 +147,67 @@ export default defineUI({
 		expect([first!.isError, second!.isError]).toEqual([false, false]);
 		await until("the answer", () => service!.session(session.id)?.preview?.includes("Added"));
 
-		// You move a note; the model, which has not seen that, moves it back: refused, with the board as it is now.
+		// You move both notes. The model has not seen that: none of its moves may pass, also when it sends them at once.
 		await service.act(session.id, "moveNote", { id: "a", x: 500, y: 500 });
+		await service.act(session.id, "moveNote", { id: "b", x: 600, y: 600 });
 		fx.faux.setResponses([
-			fauxAssistantMessage(call("moveNote", { id: "a", x: 0, y: 0 }), { stopReason: "toolUse" }),
-			fauxAssistantMessage(call("editNote", { id: "b", text: "redone" }), { stopReason: "toolUse" }),
+			fauxAssistantMessage(
+				[
+					call("moveNote", { id: "a", x: 0, y: 0 }),
+					call("moveNote", { id: "b", x: 0, y: 0 }),
+					call("removeNote", { id: "b" }),
+					call("editNote", { id: "b", text: "renamed" }),
+					add("c"),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage(call("read", {}), { stopReason: "toolUse" }),
+			fauxAssistantMessage(call("moveNote", { id: "a", x: 1, y: 1 }), { stopReason: "toolUse" }),
 			fauxAssistantMessage("Done."),
 		]);
 		await service.send(session.id, "Tidy up", "followUp", crypto.randomUUID());
-		const results = await toolResults(session.id, 4);
-		expect(results[2]!.isError).toBe(true);
-		expect(results[2]!.content[0]!.text).toContain("the user changed the UI");
-		expect(results[2]!.content[0]!.text).toContain('"x":500');
-		// The refusal showed it the board: its next write passes.
-		expect(results[3]!.isError).toBe(false);
-		const now = await board(session.id);
-		expect(now.notes.a).toMatchObject({ x: 500, y: 500 });
-		expect(now.notes.b?.text).toBe("redone");
+		const results = (await toolResults(session.id, 9)).slice(2);
+		expect(results.map((result) => result.isError)).toEqual([true, true, true, false, false, false, false]);
+		expect(results[0]!.content[0]!.text).toContain('{"board/notes/a/x":500,"board/notes/a/y":500}');
+		// The other parts pass, and the model hears that there is news.
+		expect(results[3]!.content[0]!.text).toStartWith("done. The user changed other parts");
+		expect(results[6]!.content[0]!.text).toBe("done");
+		const { notes } = await board(session.id);
+		expect(notes.a).toMatchObject({ x: 1, y: 1 });
+		expect(notes.b).toMatchObject({ x: 600, y: 600, text: "renamed" });
+		expect(Object.keys(notes)).toEqual(["a", "b", "c"]);
+	});
+
+	test("you and the model at the same moment: every change is there", async () => {
+		const many = 20;
+		const ids = Array.from({ length: many }, (_, index) => index);
+		fx.faux.setResponses([
+			fauxAssistantMessage(
+				ids.map((index) => add(`ai${index}`)),
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage("Done."),
+		]);
+		service = await fx.open();
+		const session = await service.createSession({});
+		await service.send(session.id, "Add notes", "followUp", crypto.randomUUID());
+		await Promise.all(
+			ids.map((index) => service!.act(session.id, "addNote", { id: `me${index}`, text: "", x: 0, y: 0 })),
+		);
+		expect((await toolResults(session.id, many)).filter((result) => result.isError)).toEqual([]);
+		expect(Object.keys((await board(session.id)).notes)).toHaveLength(2 * many);
+	});
+
+	test("the parts that changed are the smallest ones", () => {
+		const before = { trip: { title: "a", places: { x: { day: 1, time: "9" }, y: { day: 2 } } }, list: [1, 2, 3] };
+		const after = { trip: { title: "a", places: { x: { day: 2, time: "9" }, z: { day: 1 } } }, list: [1, 2, 3, 4] };
+		expect(changedPaths(before, after).map((path) => path.join("/"))).toEqual([
+			"trip/places/x/day",
+			"trip/places/y",
+			"trip/places/z",
+			"list/3",
+		]);
+		expect(changedPaths(before, structuredClone(before))).toEqual([]);
 	});
 
 	test("ui_read gives the board and counts as seen", async () => {

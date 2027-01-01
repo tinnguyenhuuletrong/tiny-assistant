@@ -4,7 +4,9 @@ The chat is the default. Your assistant can also have its own screen beside it: 
 anything you can draw in a web page. You and the AI work on the same state: you click and drag, the AI calls tools,
 and both see each other's changes live.
 
-![An agy chat generated a pixel-art chicken and put it on the canvas, next to the note asking for it](media/canvas-agy.jpg)
+![A chat plans a trip on a map, draws a mascot, and makes a shop board; changes on the phone show on the laptop](media/three-apps.gif)
+
+_Three apps, one engine: [`examples/apps`](../examples/apps)._ ([MP4](media/three-apps.mp4))
 
 The whole idea fits in one line: **the state lives in the daemon, the view only draws it.**
 
@@ -30,6 +32,18 @@ The whole idea fits in one line: **the state lives in the daemon, the view only 
 - **Plain web.** A view is `index.html`, a script, and a stylesheet. No build step, no framework.
 - **Every engine.** The AI's tools work in Tiny, Claude Code, and agy chats alike.
 
+## Try the three apps
+
+```sh
+cp -R examples/apps assistant
+cp assistant/tiny.example.yaml assistant/tiny.yaml   # it says: ui: trip; or pixel, or shop
+make start
+```
+
+Start a chat and ask: "Plan three days in Da Lat". The places land on the map as the AI adds them. Move one to another
+day yourself, then ask: "It will rain on day 2, swap it with day 3". What to ask the other two is in
+[their README](../examples/apps/README.md).
+
 ## Try the canvas
 
 ```sh
@@ -39,9 +53,8 @@ make start
 ```
 
 Open <http://127.0.0.1:7777>, start a chat, and the canvas shows beside it. Double-click it to add a note, drag notes
-around, zoom (pinch, `+` `-` `0`, or Fit to see every note), click a picture to see it big, and ask the AI: "Group these notes by topic", or "Add three ideas for a game". For the picture above, turn on
-agy (`engines: [claude-code, agy]` in `tiny.yaml`, after `agy login`), start an agy chat, and ask it to draw something
-and put it on the board.
+around, zoom (pinch, `+` `-` `0`, or Fit to see every note), click a picture to see it big, and ask the AI: "Group these notes by topic", or "Add three ideas for a game". With
+agy (`engines: [claude-code, agy]` in `tiny.yaml`, after `agy login`) you can also ask for a picture on the board.
 
 ## Build one: a checklist in 3 files
 
@@ -165,10 +178,11 @@ import { action, defineUI, doc, file } from "tiny-assistant/define";
 - It gets `ui_read` (all documents, as JSON) and `ui_<action>` for each action with a `model` text, plus one line in
   its instructions saying the UI exists.
 - It is **not** shown the state on every message: it reads it when it needs to, the way you would refresh a page.
-- **Push without pull.** If you changed the state since the AI last read it, the AI's write is refused, and the
-  refusal carries the current state, so it redoes its change on what is there now. Like `git push` refusing a branch
-  you have not pulled. Its own writes one after another go through. Your actions are never refused: the view always
-  shows the newest state.
+- **You and the AI at the same time.** Changes go in one after the other, each whole or not at all, and tiny compares
+  them part by part: one value in a document (`places/market/day`) is the smallest part. If you changed a part since
+  the AI last read the state, the AI's change to that part is refused, and it has to call `ui_read` before it tries
+  again. Like `git push` refusing a branch you have not pulled, but only where you both changed the same thing: its
+  changes to other parts go through. Your own actions are never refused: the view always shows the newest state.
 - In Claude Code chats the tools come from an MCP server named `tiny`; in agy chats from one named `tiny-<chat id>`.
 
 ### The view
@@ -210,6 +224,11 @@ made on your canvas, but not a `.env` file. The view can pass `/ui-files/...` ad
 
 - **The state is per chat.** Each chat has its own board. Documents shared by all chats, undo, and a view that reloads
   itself are not there yet: each is small to add when a real UI needs it.
+- **Small parts, small actions.** Keep things that change on their own apart: an object by id (`places[id].day`)
+  rather than one long text or a list that is replaced whole. Then you and the AI are seldom in each other's way. What
+  belongs together goes in one action (the trip's `swapDays`), so nobody sees half of it.
+- **Store facts, work out the rest.** The shop board stores what was sold; the view adds it up. One corrected number
+  changes every chart, and there is no total that can be wrong.
 - **Ids as keys.** If a document keys things by an id that the AI or the view sends (`notes[id]`), limit ids to a
   pattern (`str({ pattern: "^[A-Za-z0-9_-]+$" })`) and look them up with `Object.hasOwn`, so `__proto__` is not an id.
   Or use an array, as the checklist does.

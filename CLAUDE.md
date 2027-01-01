@@ -32,7 +32,8 @@
   - `assistant/`: the user's whole project (settings, secrets, tools, workflows, an optional custom UI), out of git.
     Everything else is the library that runs it, so nothing the user edits may live outside this folder.
   - `examples/`: assistant folders to copy to `assistant/`. `basic` is the standard chat (its `tiny.example.yaml` lists
-    every setting); `canvas` adds a custom UI (`ui: canvas`, `apps/server/src/ui.ts`, docs/custom-ui.md).
+    every setting); `canvas` adds a custom UI (`ui: canvas`, `apps/server/src/ui.ts`, docs/custom-ui.md); `apps` has three
+    (`trip`, `pixel`, `shop`), tested in `apps.test.ts`.
 - Settings: `assistant/tiny.yaml` for everything, `assistant/.env` for secrets only; `apps/server/src/config.ts` is the one
   place that reads them. A new setting goes into its schema, `Config`, and `examples/basic/tiny.example.yaml` (a test keeps the example
   equal to the defaults).
