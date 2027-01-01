@@ -83,7 +83,7 @@ export function newChat(initialProject?: string | null): View {
 		h(
 			"header",
 			{ class: "newchat-header pt-safe chat-mobile-only" },
-			iconButton("Open sidebar", PanelLeft, () => ui.showSidebar(), { size: 5 }),
+			iconButton("Open sidebar", PanelLeft, () => ui.showSidebar(), { size: 5, class: "open-sidebar" }),
 		),
 		h(
 			"div",

@@ -7,6 +7,7 @@ import type { AttachmentInfo, MediaSupport, WorkflowInfo } from "@tiny/core";
 import { ArrowUp, Square } from "lucide";
 import { type Child, fill, h, icon, Scope, type View } from "../../lib/dom.ts";
 import { coarsePointer } from "../../lib/media.ts";
+import { visibleHeight } from "../../lib/phone.ts";
 import { KEYS, load, save } from "../../lib/storage.ts";
 import { toast } from "../../lib/toast.ts";
 import { attachButton, PendingFiles, pendingFilesView } from "./Attachments.ts";
@@ -83,14 +84,10 @@ export function composer(options: ComposerOptions): ComposerView {
 	const attachSlot = h("span", { class: "composer-attach-slot" });
 	const toolbarSlot = h("div", { class: "composer-toolbar" });
 	const actions = h("div", { class: "composer-actions" });
-	const box = h(
-		"div",
-		{ class: "composer-box" },
-		headerSlot,
-		filesSlot,
-		area,
-		h("div", { class: "composer-bar" }, attachSlot, toolbarSlot, actions),
-	);
+	// A tap on a button around the text keeps the keyboard, and with it the button's place.
+	const bar = h("div", { class: "composer-bar" }, attachSlot, toolbarSlot, actions);
+	bar.addEventListener("mousedown", (event) => coarsePointer.matches() && event.preventDefault());
+	const box = h("div", { class: "composer-box" }, headerSlot, filesSlot, area, bar);
 	const el = h("div", { class: "composer" }, suggestionsBox, box);
 
 	const setValue = (value: string) => {
@@ -104,7 +101,7 @@ export function composer(options: ComposerOptions): ComposerView {
 	};
 	const resize = () => {
 		area.style.height = "auto";
-		area.style.height = `${Math.min(area.scrollHeight, Math.round(window.innerHeight * 0.4))}px`;
+		area.style.height = `${Math.min(area.scrollHeight, Math.round(visibleHeight() * 0.4))}px`;
 	};
 	const onInput = () => {
 		clearTimeout(saveTimer);

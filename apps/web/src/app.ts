@@ -23,6 +23,7 @@ import { mountToasts } from "./components/ui/Toasts.ts";
 import { client, signIn } from "./lib/client.ts";
 import { fill, h, type View } from "./lib/dom.ts";
 import { desktop } from "./lib/media.ts";
+import { onBack, onSwipe } from "./lib/phone.ts";
 import { navigate, onRoute, route } from "./lib/router.ts";
 import { KEYS, load, save } from "./lib/storage.ts";
 import { watchClient } from "./lib/store.ts";
@@ -206,12 +207,18 @@ function shell(root: HTMLElement): void {
 		save(KEYS.sidebarCollapsed, value);
 		drawLayout();
 	};
+	let stopBack = () => {};
 	const setDrawer = (value: boolean) => {
+		stopBack();
+		stopBack = value ? onBack(() => setDrawer(false)) : () => {};
 		drawer.classList.toggle("open", value);
 		// Closed, it is out of reach of Tab and screen readers.
 		drawer.inert = !value;
 		drawer.setAttribute("aria-hidden", String(!value));
 	};
+	// The button for the chats is far from the thumb: a swipe opens them, too.
+	onSwipe(main, (direction) => direction === "right" && !desktop.matches() && setDrawer(true));
+	onSwipe(drawer, (direction) => direction === "left" && setDrawer(false));
 	/** One dialog at a time: a new one replaces the open one. */
 	const openDialog = (kind: string, open: () => DialogHandle): DialogHandle => {
 		setDrawer(false);
@@ -360,14 +367,22 @@ function shell(root: HTMLElement): void {
 		);
 
 	let lastUi = client.state?.ui;
+	const drawAsked = () => {
+		const asked = client.state?.sessions.some((one) => one.waitingForInput && !one.archived && one.id !== shownSession);
+		layout.classList.toggle("asked-elsewhere", Boolean(asked));
+	};
 	watchClient(() => {
+		drawAsked();
 		// The custom UI comes and goes with the assistant's folder.
 		if (client.state?.ui !== lastUi) {
 			lastUi = client.state?.ui;
 			drawLayout();
 		}
 	});
-	onRoute(() => drawMain());
+	onRoute(() => {
+		drawMain();
+		drawAsked();
+	});
 	desktop.onChange(() => drawLayout());
 	window.addEventListener("keydown", (event) => {
 		const mod = event.metaKey || event.ctrlKey;
@@ -388,4 +403,5 @@ function shell(root: HTMLElement): void {
 		}
 	});
 	drawMain(true);
+	drawAsked();
 }

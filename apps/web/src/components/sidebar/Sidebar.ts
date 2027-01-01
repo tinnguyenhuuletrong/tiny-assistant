@@ -166,6 +166,7 @@ export function sidebar(options: { mobile: boolean; onNavigate: () => void; onHi
 	const nav = h("nav", { class: "sidebar-nav" });
 	const list = h("div", { class: "sidebar-list scroll-thin" });
 	const footer = h("div", { class: "sidebar-footer" });
+	const start = h("button", { type: "button", class: "sidebar-new", onclick: () => newChat() }, icon(Plus), "New chat");
 	const el = h(
 		"aside",
 		{ class: "sidebar pt-safe" },
@@ -182,9 +183,9 @@ export function sidebar(options: { mobile: boolean; onNavigate: () => void; onHi
 				},
 			),
 		),
-		h("button", { type: "button", class: "sidebar-new", onclick: () => newChat() }, icon(Plus), "New chat"),
+		!options.mobile && start,
 		list,
-		h("div", { class: "sidebar-bottom pb-safe" }, nav, footer),
+		h("div", { class: "sidebar-bottom pb-safe" }, nav, options.mobile && start, footer),
 	);
 
 	const drawNav = () => {
@@ -197,7 +198,7 @@ export function sidebar(options: { mobile: boolean; onNavigate: () => void; onHi
 			mcp.length > 0 &&
 				navButton({
 					icon: icon(Plug),
-					label: "MCP servers",
+					label: options.mobile ? "MCP" : "MCP servers",
 					status: mcpDown > 0 ? `${mcpDown} not connected` : undefined,
 					onClick: () => ui.openMcp(),
 				}),

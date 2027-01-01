@@ -2,6 +2,7 @@ import { modelsForEngine, scheduleText, type ThinkingLevel, type WorkflowInfo } 
 import { ArrowLeft, Bot, Play, Sparkles, Workflow } from "lucide";
 import { client } from "../../lib/client.ts";
 import { fill, h, icon } from "../../lib/dom.ts";
+import { coarsePointer } from "../../lib/media.ts";
 import { navigate } from "../../lib/router.ts";
 import { type FormField, formFields, isFilled, sampleFromSchema } from "../../lib/schema.ts";
 import { attempt } from "../../lib/toast.ts";
@@ -206,7 +207,8 @@ export function openWorkflowDialog(options: WorkflowDialogOptions): DialogHandle
 		};
 		fill(dialog.body, h("div", { class: "dialog-sticky" }, filter), list);
 		drawList();
-		filter.focus();
+		// On a phone the keyboard would hide the list.
+		if (!coarsePointer.matches()) filter.focus();
 	};
 
 	const showForm = (workflow: WorkflowInfo, prefill: string | null) => {

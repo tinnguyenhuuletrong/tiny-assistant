@@ -195,6 +195,8 @@ export function messageList(options: { sessionId: number; onLoadEarlier: () => P
 		follow();
 	});
 	resize.observe(content);
+	// The keyboard takes room from the list: the last message stays in sight.
+	resize.observe(scroller);
 	scope.add(() => resize.disconnect());
 	scope.add(onRoute(() => (drawnInput ? update(drawnInput) : place(false))));
 

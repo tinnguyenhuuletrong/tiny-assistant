@@ -17,8 +17,9 @@
     (`mcp/sandbox.ts`, host side in `apps/web/src/lib/mcpHost.ts`). What apps tell the model (`mcp/app-context.ts`) is
     data, never the user's words.
   - `apps/web`: the web client in plain TypeScript, DOM and CSS (no framework): `lib/dom.ts` has the few helpers
-    views are built with, `css/` one file per part, built by `build.ts` (Bun's bundler). Its look is `tiny.css` (variables and the
-    palettes) and the rules of `docs/design/design-system.md`. `apps/tui`: pi-tui client.
+    views are built with, `css/` one file per part, built by `build.ts` (Bun's bundler). Phones come first
+    (`css/touch.css`, `lib/phone.ts`). Its look is `tiny.css` (variables and the palettes) and the rules of
+    `docs/design/design-system.md`. `apps/tui`: pi-tui client.
   - `ui.ts` (server) and `packages/core/src/view.ts` (`/tiny.js`): the custom UI, see `docs/custom-ui.md`.
   - `docs/`: user guides (`getting-started`, `custom-ui`, `tools-and-workflows`, `engines`, `mcp`, `reference`); the
     README is the front page and links to them. `docs/design/` records decisions. Keep the guides true to the code:

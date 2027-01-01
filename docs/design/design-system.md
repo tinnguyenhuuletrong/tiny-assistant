@@ -11,6 +11,23 @@ tiny is a small character, and the work it hands out goes to helpers that look l
 rests, and who needs you. Everything else stays quiet: cards on a plain ground, no borders, no shadows except on things
 that float.
 
+## The phone comes first
+
+tiny is used mostly on a phone. Design and check a screen there first, at 390 px wide with the keyboard open; the desktop
+gets more room, not more features.
+
+- **Size.** What you tap is at least `--tiny-tap` (44 px) high. `css/touch.css` gives the shared controls that size; a new
+  control uses the variable or joins the list there. Fields have 16 px text, or iOS zooms into them.
+- **Reach.** What you use often sits at the bottom: the message box, New chat, the sidebar's actions. Dialogs and menus
+  (`openDialog`, `openMenu`) are sheets at the bottom. Only what you need rarely sits at the top.
+- **Chats.** A swipe to the right, anywhere in a chat, opens the list; a swipe to the left closes it. A dot on the list's
+  button says that another chat waits for you. Areas that scroll sideways keep their own swipe.
+- **Keyboard.** The app takes the room that stays: `--app-height` and `--app-top` (`lib/phone.ts`), never `100vh`. A tap
+  next to the text keeps the keyboard, and the last message stays in sight. Only search takes the focus by itself.
+- **Edges.** `env(safe-area-inset-top)` above, `var(--safe-bottom)` below; the second is 0 while the keyboard is open.
+- **Back.** What opens over the chat closes with Android's back gesture (`onBack`).
+- **No hover.** Nothing may need a mouse over it to be seen.
+
 ## Buddies (`components/ui/Buddy.ts`)
 
 | Mood    | Looks                  | For                                      |

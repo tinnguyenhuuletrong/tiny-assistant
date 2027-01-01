@@ -16,6 +16,16 @@ html,
 body {
 	height: 100%;
 }
+/* Room for the home bar, and for the keyboard (lib/phone.ts). */
+:root {
+	--tiny-tap: 2.75rem;
+	--safe-bottom: env(safe-area-inset-bottom, 0px);
+	--app-top: 0px;
+	--app-height: 100dvh;
+}
+:root.keyboard {
+	--safe-bottom: 0px;
+}
 body {
 	background: var(--tiny-bg);
 	color: var(--tiny-fg);
@@ -124,7 +134,7 @@ textarea:focus-visible {
 	padding-top: env(safe-area-inset-top);
 }
 .pb-safe {
-	padding-bottom: env(safe-area-inset-bottom);
+	padding-bottom: var(--safe-bottom);
 }
 .icon {
 	flex-shrink: 0;
@@ -222,11 +232,6 @@ textarea:focus-visible {
 		background-color 0.15s,
 		color 0.15s;
 	font-weight: 600;
-}
-@media (max-width: 639px) {
-	.pill {
-		padding: 0.375rem 0.5rem;
-	}
 }
 .pill:hover {
 	background: var(--tiny-surface-2);
@@ -388,14 +393,15 @@ textarea:focus-visible {
 /* ---- dialog ---- */
 .dialog-root {
 	position: fixed;
-	inset: 0;
+	inset: var(--app-top) 0 auto;
+	height: var(--app-height);
 	z-index: 60;
 	display: flex;
 	align-items: flex-end;
 	justify-content: center;
 }
 .dialog-backdrop {
-	position: absolute;
+	position: fixed;
 	inset: 0;
 	cursor: default;
 	background: var(--tiny-overlay);
@@ -403,13 +409,13 @@ textarea:focus-visible {
 .dialog {
 	position: relative;
 	display: flex;
-	max-height: 88dvh;
+	max-height: calc(var(--app-height) * 0.88);
 	width: 100%;
 	flex-direction: column;
 	overflow: hidden;
 	border-radius: 1.75rem 1.75rem 0 0;
 	background: var(--tiny-surface);
-	padding-bottom: env(safe-area-inset-bottom);
+	padding-bottom: var(--safe-bottom);
 	box-shadow: var(--tiny-shadow);
 }
 .dialog-header {
@@ -469,6 +475,21 @@ textarea:focus-visible {
 	padding: 0.375rem;
 	font-size: 0.875rem;
 	box-shadow: var(--tiny-shadow);
+}
+/* On a phone: a sheet at the thumb, whatever opened it. */
+.menu-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 70;
+	background: var(--tiny-overlay);
+}
+.menu.sheet {
+	inset: auto 0 calc(100dvh - var(--app-top) - var(--app-height));
+	max-height: calc(var(--app-height) * 0.7);
+	border-radius: 1.75rem 1.75rem 0 0;
+	padding: 0.75rem 0.75rem calc(var(--safe-bottom) + 0.75rem);
+	font-size: 1rem;
+	overscroll-behavior: contain;
 }
 .menu-separator {
 	margin: 0.25rem 0;

@@ -183,7 +183,10 @@ export function chatView(sessionId: number): View {
 		h(
 			"div",
 			{ class: "chat-header-row" },
-			iconButton("Open sidebar", PanelLeft, () => ui.showSidebar(), { size: 5, class: "chat-mobile-only" }),
+			iconButton("Open sidebar", PanelLeft, () => ui.showSidebar(), {
+				size: 5,
+				class: "open-sidebar chat-mobile-only",
+			}),
 			headerInfo,
 			headerStatus,
 			iconButton("New chat", SquarePen, () => ui.newChat(current.projectId), { size: 5, class: "chat-mobile-only" }),

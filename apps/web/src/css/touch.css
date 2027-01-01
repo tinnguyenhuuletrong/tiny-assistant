@@ -1,0 +1,97 @@
+/*
+ * Fingers: everything you tap is at least --tiny-tap high. Last, so it wins over each part's own size. Small things
+ * inside text or a busy row keep their look and get a larger area around them instead.
+ */
+@media (pointer: coarse) {
+	body {
+		touch-action: manipulation;
+	}
+	.btn,
+	.pill,
+	.menu-item,
+	.dialog-row,
+	.folder-root,
+	.folder-crumb-btn,
+	.wf-example,
+	.wf-mode,
+	.wf-run-send,
+	.wf-run-choice,
+	.wf-run-logs-toggle,
+	.tool-head,
+	.thinking-toggle,
+	.tools-toggle,
+	.steps-toggle,
+	.composer-suggestion,
+	.newchat-workflows,
+	.msg-earlier-btn,
+	.mobile-tab,
+	.sidebar-group-toggle,
+	.sidebar-nav-btn,
+	.sidebar-row-link,
+	.sidebar-hint-btn,
+	.sidebar-more,
+	.search-input {
+		min-height: var(--tiny-tap);
+	}
+	.composer-suggestion {
+		align-items: center;
+	}
+	.icon-btn,
+	.icon-btn.sidebar-small-btn,
+	.icon-btn.wf-back,
+	.composer-square,
+	.folder-crumb-btn,
+	.sidebar-row-menu,
+	.msg-jump,
+	.toast-close {
+		min-width: var(--tiny-tap);
+		min-height: var(--tiny-tap);
+	}
+	.sidebar-row-menu,
+	.toast-close {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+	}
+	.icon-btn.wf-back {
+		margin-left: -0.75rem;
+	}
+	.sidebar-row-menu {
+		margin-right: 0;
+	}
+	.sidebar-group-header,
+	.sidebar-projects-header {
+		padding-right: 0;
+	}
+	.toast-close {
+		margin: -0.75rem -0.75rem -0.75rem 0;
+	}
+	.copy-btn,
+	.composer-file-remove {
+		position: relative;
+	}
+	.composer-file-remove {
+		position: absolute;
+		width: 1.75rem;
+		height: 1.75rem;
+	}
+	.copy-btn::after,
+	.composer-file-remove::after {
+		position: absolute;
+		inset: 50% auto auto 50%;
+		width: max(100%, var(--tiny-tap));
+		height: var(--tiny-tap);
+		content: "";
+		transform: translate(-50%, -50%);
+	}
+	/* iOS zooms into a field with smaller text, and stays there. */
+	.input,
+	.search-input,
+	.sidebar-rename,
+	.wf-run-answer,
+	.mcp-sign-in-input,
+	.dialog textarea,
+	.dialog select {
+		font-size: 1rem;
+	}
+}

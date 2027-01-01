@@ -89,7 +89,7 @@
 }
 .chat-composer {
 	flex-shrink: 0;
-	padding: 0 0.75rem max(env(safe-area-inset-bottom), 0.75rem);
+	padding: 0 0.75rem max(var(--safe-bottom), 0.75rem);
 }
 
 /* What is going on now, under the last message. */
@@ -270,14 +270,28 @@
 .composer-actions {
 	display: contents;
 }
+/* One line that scrolls sideways on a phone, so the keyboard leaves room for the chat. */
 .composer-toolbar {
 	display: flex;
 	min-width: 0;
 	flex: 1;
-	flex-wrap: wrap;
 	align-items: center;
 	gap: 0.25rem;
+	overflow-x: auto;
 	font-size: 0.8125rem;
+	scrollbar-width: none;
+}
+.composer-toolbar > * {
+	flex-shrink: 0;
+}
+@media (min-width: 768px) {
+	.composer-toolbar {
+		flex-wrap: wrap;
+		overflow: visible;
+	}
+	.composer-toolbar > * {
+		flex-shrink: 1;
+	}
 }
 .composer-square {
 	display: flex;
@@ -454,7 +468,7 @@
 	height: 3rem;
 	flex-shrink: 0;
 	align-items: center;
-	padding: 0 0.5rem;
+	padding-inline: 0.5rem;
 	box-sizing: content-box;
 }
 /* Only phones open the sidebar from here: elsewhere it is always there. */
@@ -468,7 +482,7 @@
 	min-height: 0;
 	flex: 1;
 	flex-direction: column;
-	padding: 0 0.75rem max(env(safe-area-inset-bottom), 0.75rem);
+	padding: 0 0.75rem max(var(--safe-bottom), 0.75rem);
 }
 .newchat-hello {
 	display: flex;
