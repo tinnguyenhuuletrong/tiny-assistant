@@ -50,12 +50,13 @@ export type AcpPromptResult = {
 /** Longest tool result text kept in the transcript. */
 const MAX_RESULT_TEXT = 100_000;
 
+export type { ToolCallBlock };
+
 export class AgyTranslator {
 	#message: AssistantMessageData | undefined;
 	/** Tool calls of the current message still waiting for their result, by id. */
 	readonly #open = new Map<string, ToolCallBlock>();
-	/** Tool calls whose message was already sent, waiting for their result. */
-	readonly #sent = new Map<string, ToolCallBlock>();
+	readonly #sent: Map<string, ToolCallBlock>;
 	/** Calls of tiny.yaml's MCP servers, by step ID: their key, to find what their result shows. */
 	readonly #mcpCalls = new Map<string, string>();
 
@@ -66,11 +67,32 @@ export class AgyTranslator {
 	constructor(
 		readonly model: string,
 		readonly details: (key: string) => McpToolDetails | undefined = () => undefined,
-	) {}
+		/** Tool calls whose message was already sent, waiting for their result; some come in a later turn. */
+		sent = new Map<string, ToolCallBlock>(),
+	) {
+		this.#sent = sent;
+	}
 
-	/** A tool call waits for its result. */
+	/** A tool call waits for its result, and agy for the call. */
 	get calling(): boolean {
-		return this.#open.size > 0 || this.#sent.size > 0;
+		return [...this.#open.values(), ...this.#sent.values()].some(
+			(call) => !runsOn(call) && call.name !== "ask_question",
+		);
+	}
+
+	/** The last thing agy did was to write text. */
+	get said(): boolean {
+		return this.#message?.content.at(-1)?.type === "text";
+	}
+
+	/** The user answered an `ask_question` step: agy itself reports no result for it. */
+	answered(id: string, text: string): TurnEvent[] {
+		return this.#result({
+			sessionUpdate: "tool_call_update",
+			toolCallId: id,
+			status: "completed",
+			content: [{ type: "content", content: { type: "text", text } }],
+		});
 	}
 
 	/** A message sent mid-turn goes in now: end the message being written, so the user's comes after it. */
@@ -145,6 +167,9 @@ export class AgyTranslator {
 			events.push({ type: "assistant", message: copy(message) });
 		}
 		this.#message = undefined;
+		for (const [id, call] of this.#open) this.#sent.set(id, call);
+		this.#open.clear();
+		for (const [id, call] of this.#sent) if (!runsOn(call)) this.#sent.delete(id);
 		const error =
 			result.stopReason === "refusal"
 				? "agy refused to go on"
@@ -213,12 +238,17 @@ export class AgyTranslator {
 	}
 }
 
+/** A step that goes on beside agy's turns: a daemon (a dev server), or a schedule. */
+export function runsOn(call: ToolCallBlock): boolean {
+	return call.name === "schedule" || (call.name === "run_command" && call.arguments.IsDaemon === true);
+}
+
 /**
  * A step as a tool call. agy reports calls of MCP tools as its own `call_mcp_tool` step: show the MCP tool itself,
  * named as the other engines name it: `mcp__<server>__<tool>`, and the chat's own tools (the custom UI's) by their
  * name (`ui_addImage`).
  */
-function toolCall(id: string, update: AcpUpdate): ToolCallBlock {
+export function toolCall(id: string, update: AcpUpdate): ToolCallBlock {
 	const args = asObject(update.rawInput ?? update.args);
 	if (update.name === "call_mcp_tool" && typeof args.ToolName === "string") {
 		const server = typeof args.ServerName === "string" ? args.ServerName : "";

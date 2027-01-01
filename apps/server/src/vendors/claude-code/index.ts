@@ -19,6 +19,7 @@ import { INLINE_IMAGE_TYPES } from "../../attachments.ts";
 import type { ClaudeTelemetry } from "../../config.ts";
 import { claudeCodeEnv } from "../../mcp/env.ts";
 import { telemetryEnv } from "../../telemetry.ts";
+import { Leftovers } from "../leftovers.ts";
 import { LiveClis } from "../live.ts";
 import { type Engine, type EngineEvents, NO_EVENTS, runStatus, type TurnEvent, type TurnInput } from "../types.ts";
 import { type RunClaude, runCli } from "./cli.ts";
@@ -44,6 +45,8 @@ export type ClaudeCodeEngineOptions = {
 	otel?: ClaudeTelemetry | undefined;
 	/** How long a chat's CLI stays open after its last turn, when it has no work in the background. */
 	idleMs: number;
+	/** Where the running CLIs are noted, to end those that outlive tiny. */
+	runningDir?: string;
 	/** Variables of the daemon that Claude Code gets only if it reads them itself (its login, say). */
 	secretNames: readonly string[];
 };
@@ -58,7 +61,9 @@ export function createClaudeCodeEngine(options: ClaudeCodeEngineOptions): Engine
 		options.permissionMode === "bypassPermissions" ? "full permissions" : `permission mode ${options.permissionMode}`;
 	/** Duplicate servers already reported, by session, so a chat says it once per daemon run. */
 	const warned = new Set<string>();
-	const runClaude = options.query ?? (options.driver === "cli" ? runCli : runSdk);
+	const leftovers = options.runningDir ? new Leftovers(options.runningDir) : undefined;
+	const start = options.query ?? (options.driver === "cli" ? runCli : runSdk);
+	const runClaude: RunClaude = (params) => start({ ...params, started: (pid, exited) => leftovers?.add(pid, exited) });
 	const clis = new LiveClis<ClaudeSession>(options.idleMs);
 	let events: EngineEvents = NO_EVENTS;
 
@@ -138,6 +143,7 @@ export function createClaudeCodeEngine(options: ClaudeCodeEngineOptions): Engine
 			events = connected;
 		},
 		release: (sessionId) => void clis.release(sessionId),
+		endLeftovers: async () => (await leftovers?.end()) ?? 0,
 		close: () => clis.close(),
 	};
 }

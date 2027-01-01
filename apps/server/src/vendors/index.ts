@@ -24,7 +24,12 @@ export function createEngines(config: Config): Engine[] {
 	const engines: Engine[] = [];
 	if (config.engines.includes("claude-code"))
 		engines.push(
-			createClaudeCodeEngine({ ...config.claude, idleMs: config.cliIdleMs, secretNames: config.secretNames }),
+			createClaudeCodeEngine({
+				...config.claude,
+				idleMs: config.cliIdleMs,
+				runningDir: join(config.dataDir, "running"),
+				secretNames: config.secretNames,
+			}),
 		);
 	if (config.engines.includes("agy"))
 		engines.push(
@@ -53,6 +58,14 @@ export class EngineRegistry {
 
 	connect(events: EngineEvents): void {
 		for (const engine of this.#engines.values()) engine.connect?.(events);
+	}
+
+	/** End the CLIs that outlived an earlier daemon, before any chat goes on. */
+	async endLeftovers(): Promise<void> {
+		for (const engine of this.#engines.values()) {
+			const ended = (await engine.endLeftovers?.()) ?? 0;
+			if (ended > 0) console.warn(`[engine] ended ${ended} ${engine.name} left running by an earlier tiny`);
+		}
 	}
 
 	/** End the CLIs kept open: the daemon is stopping. */

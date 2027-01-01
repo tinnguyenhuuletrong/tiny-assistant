@@ -4,7 +4,7 @@
  * whole turn itself, with its own tools, and allows its own steps without asking (it is a vendor CLI: it runs itself).
  * tiny gives it the chat's tools and the MCP servers of tiny.yaml through a loopback endpoint (`./mcp.ts`).
  *
- * Tested with agy 1.6.1. Notes on what we saw: `NOTES.md`.
+ * Tested with agy 1.6.7. Notes on what we saw: `NOTES.md`.
  */
 
 import { existsSync, mkdirSync } from "node:fs";
@@ -30,7 +30,7 @@ export type AgyEngineOptions = {
 	secretNames: readonly string[];
 };
 
-export const AGY_TESTED_VERSION = "1.6.1";
+export const AGY_TESTED_VERSION = "1.6.7";
 
 /** The models agy 1.6.1 offered; replaced by what agy says at start and at the start of each session. */
 const KNOWN_MODELS: AgyModelEntry[] = [

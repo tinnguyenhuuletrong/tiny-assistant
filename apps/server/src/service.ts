@@ -373,6 +373,7 @@ export class AssistantService {
 		loader.watch();
 		mcp.start();
 		service.#connectEngines();
+		await engines.endLeftovers();
 		harness.resume();
 		await service.#reattachBusySessions();
 		// Scheduled workflows: what is due now (missed while tiny was down), then every 30 seconds. A computer that

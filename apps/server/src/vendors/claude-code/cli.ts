@@ -33,7 +33,12 @@ export type ClaudeQuery = AsyncIterable<SDKMessage> &
 		exited?: Promise<unknown>;
 	};
 
-export type RunClaude = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => ClaudeQuery;
+export type RunClaude = (params: {
+	prompt: AsyncIterable<SDKUserMessage>;
+	options: Options;
+	/** Told the process id, and when it is gone. */
+	started?: ((pid: number, exited: Promise<unknown>) => void) | undefined;
+}) => ClaudeQuery;
 
 type Reply = { resolve(value: unknown): void; reject(error: Error): void };
 type ControlRequest = { request_id: string; request: Record<string, unknown> & { subtype: string } };
@@ -42,7 +47,7 @@ type ControlResponse = { response: { request_id: string; subtype: string; respon
 /** How long `claude` may take to end itself before it is killed. */
 export const EXIT_MS = 5000;
 
-export const runCli: RunClaude = ({ prompt, options }) => new CliQuery(prompt, options);
+export const runCli: RunClaude = ({ prompt, options, started }) => new CliQuery(prompt, options, started);
 
 /** The flags for tiny's options; those not listed here are not used by tiny. */
 export function cliFlags(options: Options): string[] {
@@ -76,7 +81,11 @@ class CliQuery implements ClaudeQuery {
 	#servers = new Map<string, InProcessServer>();
 	#closed = false;
 
-	constructor(prompt: AsyncIterable<SDKUserMessage>, options: Options) {
+	constructor(
+		prompt: AsyncIterable<SDKUserMessage>,
+		options: Options,
+		started?: (pid: number, exited: Promise<unknown>) => void,
+	) {
 		this.#options = options;
 		this.#child = Bun.spawn([options.pathToClaudeCodeExecutable ?? "claude", ...cliFlags(options)], {
 			cwd: options.cwd,
@@ -85,6 +94,7 @@ class CliQuery implements ClaudeQuery {
 			stdout: "pipe",
 			stderr: "pipe",
 		});
+		started?.(this.#child.pid, this.#child.exited);
 		void this.#readErrors();
 		void this.#start(prompt).catch(() => {
 			// The process is gone: reading its output says why.

@@ -39,12 +39,16 @@ wakeup or a schedule it set.
 - **Questions.** When the CLI asks you something, the chat shows the question with its choices (`/answer` in the TUI):
   a question of Claude or agy, a plan to approve, or a step that `claude.permissionMode` does not allow by itself.
 - **When it ends.** After `cliIdleMinutes` (default 30) without a turn or background work, when you archive the chat,
-  and when tiny stops. Your next message resumes the CLI's own session. What ran in the background is gone then, and the
+  and when tiny stops (one that outlives a crash of tiny is ended at its next start). Your next message resumes the CLI's own session. What ran in the background is gone then, and the
   chat says so after a restart or a crash of the CLI.
 - **A lost session.** If the CLI no longer has its session, tiny starts a new one with the messages it saved (the
   newest 100,000 characters) and says so.
 
-agy does not say when a command it left running ends, so it may stay listed until you end it.
+tiny lists only what the CLI itself keeps track of. A server the model starts with `nohup ... &` in a shell command is
+on its own: tiny does not list it, and ending the CLI may leave it running. Ask for it "in the background" instead.
+
+With a schedule or a timer set, an agy turn ends after 10 seconds without news, and each time the schedule comes due is
+a turn of its own.
 
 **Claude in Chrome** (Claude Code's browser tools) is off by default; switch it on in a chat with the plug button
 (web) or `/chrome on` (TUI). `claude.chrome: on` makes it the default.
@@ -88,7 +92,7 @@ agy:
   long as the chat's `agy`, with its own token: your `TINY_TOKEN` never reaches agy (which saves its sessions' settings on disk).
 - **Speed.** Each model round trip takes a few seconds; an image takes about a minute, mostly in a subagent that
   reports nothing meanwhile. Usage is shown in tokens: your plan's quota pays, so there is no cost.
-- Tested with agy 1.6.1; notes on its quirks are in
+- Tested with agy 1.6.7; notes on its quirks are in
   [`apps/server/src/vendors/agy/NOTES.md`](../apps/server/src/vendors/agy/NOTES.md).
 
 ## Monitoring Claude Code (OpenTelemetry)

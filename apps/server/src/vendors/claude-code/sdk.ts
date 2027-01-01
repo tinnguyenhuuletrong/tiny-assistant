@@ -7,7 +7,7 @@ import { EXIT_MS, type RunClaude } from "./cli.ts";
  * The SDK starts the process through tiny, so that tiny can end it at once and know when it is gone: the chat's next
  * process reads what this one writes as it ends (its session, its cost).
  */
-export const runSdk: RunClaude = ({ prompt, options }) => {
+export const runSdk: RunClaude = ({ prompt, options, started: tell }) => {
 	let child: ChildProcess | undefined;
 	const exited = Promise.withResolvers<void>();
 	const running = query({
@@ -19,6 +19,7 @@ export const runSdk: RunClaude = ({ prompt, options }) => {
 				started.stderr.on("data", (chunk: Buffer) => options.stderr?.(String(chunk)));
 				started.once("exit", () => exited.resolve());
 				started.once("error", () => exited.resolve());
+				if (started.pid !== undefined) tell?.(started.pid, exited.promise);
 				child = started;
 				return started;
 			},

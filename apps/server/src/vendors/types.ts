@@ -260,6 +260,8 @@ export interface Engine {
 	connect?(events: EngineEvents): void;
 	/** End a chat's CLI, and with it its background work. */
 	release?(sessionId: number): void;
+	/** End the CLIs that outlived an earlier daemon; returns how many. */
+	endLeftovers?(): Promise<number>;
 	/** End every CLI: the daemon is stopping. */
 	close?(): void;
 }

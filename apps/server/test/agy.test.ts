@@ -231,10 +231,9 @@ describe("agy chats", () => {
 		expect(JSON.stringify(items)).toContain("agy could not load its session");
 	});
 
-	test("one process for the chat's turns; what it leaves running shows, and its news is a turn of its own", async () => {
+	test("one process for the chat's turns; the daemon it leaves running shows until it is stopped", async () => {
 		await open();
 		const session = await service!.createSession({ engine: "agy", text: "serve" });
-		await until("agy's own turn", async () => (await texts(session.id)).includes("The server is ready"));
 		const doc = await finished(session.id);
 		expect(doc.background).toEqual([{ id: "serve_1", kind: "task", text: "bun run dev" }]);
 		await service!.send(session.id, "hello", "followUp", "r2");
@@ -254,7 +253,7 @@ describe("agy chats", () => {
 
 	test("agy's question goes to the user, and the answer back to agy", async () => {
 		await open();
-		const session = await service!.createSession({ engine: "agy", text: "ask" });
+		const session = await service!.createSession({ engine: "agy", text: "ask permission" });
 		const question = await until("the question", async () => {
 			const doc = await service!.harness.snapshot(AgentDoc, session.id as never, BACKGROUND);
 			return doc?.question;
@@ -270,7 +269,7 @@ describe("agy chats", () => {
 
 	test("Stop while agy asks withdraws the question and keeps the process", async () => {
 		await open();
-		const session = await service!.createSession({ engine: "agy", text: "ask" });
+		const session = await service!.createSession({ engine: "agy", text: "ask permission" });
 		const snapshot = () => service!.harness.snapshot(AgentDoc, session.id as never, BACKGROUND);
 		const question = await until("the question", async () => (await snapshot())?.question);
 		await service!.abort(session.id);
@@ -279,6 +278,93 @@ describe("agy chats", () => {
 		await service!.send(session.id, "hello", "followUp", "r2");
 		await until("the answer", async () => (await texts(session.id)).includes("You said: hello"));
 		expect(sent().some((message) => message.method === "session/load")).toBe(false);
+	});
+
+	const live = async (id: number) => (await service!.harness.snapshot(AgentDoc, id as never, BACKGROUND))!;
+	const entriesOf = async (id: number) => JSON.stringify((await service!.entries(id, undefined, 50)).items);
+
+	test("a daemon that ends leaves the list, its step gets its result, and agy's news is a turn of its own", async () => {
+		await open();
+		const session = await service!.createSession({ engine: "agy", text: "serve briefly" });
+		await until("agy's own turn", async () => (await texts(session.id)).includes("The server ended"));
+		expect((await finished(session.id)).background).toEqual([]);
+		expect(await texts(session.id)).toEqual(["serve briefly", "Started", "bye", "The server ended"]);
+		expect(await entriesOf(session.id)).toContain("agy went on by itself");
+	});
+
+	test("after a restart the chat says that agy's daemon ended", async () => {
+		await open();
+		const session = await service!.createSession({ engine: "agy", text: "serve" });
+		await finished(session.id);
+		await service!.close();
+		await open();
+		await until("the notice", async () =>
+			(await entriesOf(session.id)).includes("tiny restarted, which ended in the background: bun run dev"),
+		);
+	});
+
+	test("a timer does not keep the turn open: it shows as a schedule until it has fired", async () => {
+		await open();
+		const session = await service!.createSession({ engine: "agy", text: "timer" });
+		const doc = await finished(session.id);
+		expect(doc.background).toEqual([{ id: "schedule_1", kind: "schedule", text: "Reply WAKE (in 1 s)" }]);
+		expect(await texts(session.id)).toEqual(["timer", "OK"]);
+		await until("the timer", async () => (await texts(session.id)).includes("WAKE"));
+		const after = await finished(session.id);
+		expect(after.background).toEqual([]);
+		// The prompt ended with the timer: its usage counts.
+		expect(JSON.stringify(after.usage)).toContain('"input":7');
+	});
+
+	test("a recurring schedule: each time is a turn of its own, and a message goes through", async () => {
+		await open();
+		const session = await service!.createSession({ engine: "agy", text: "cron" });
+		expect((await finished(session.id)).background).toEqual([
+			{ id: "schedule_1", kind: "schedule", text: "Reply TICK (* * * * *)" },
+		]);
+		const ticks = async () => (await texts(session.id)).filter((text) => text === "TICK").length;
+		await until("two ticks", async () => (await ticks()) >= 2);
+		await service!.send(session.id, "hello", "followUp", "r2");
+		await until("the answer", async () => (await texts(session.id)).includes("You said: hello"));
+		await finished(session.id);
+	});
+
+	test("agy's question step goes to the user; the answer is its result and the next prompt, in the same turn", async () => {
+		await open();
+		const session = await service!.createSession({ engine: "agy", text: "ask" });
+		const question = await until("the question", async () => (await live(session.id)).question);
+		expect(question.questions).toEqual([
+			{ question: "Which color?", options: [{ label: "(Recommended) Red" }, { label: "Blue" }] },
+		]);
+		expect(service!.session(session.id)?.waitingForInput).toBe(true);
+		await service!.answerQuestion(session.id, question.id, { "Which color?": "Blue" });
+		expect((await finished(session.id)).question).toBeNull();
+		expect(await texts(session.id)).toEqual(["ask", "Which color?\n- [1] Red\n- [2] Blue", "Blue", "PICKED Blue"]);
+	});
+
+	test("a message instead of an answer withdraws agy's question", async () => {
+		await open();
+		const session = await service!.createSession({ engine: "agy", text: "ask" });
+		await until("the question", async () => (await live(session.id)).question);
+		await service!.send(session.id, "Green", "steer", "r2");
+		expect((await finished(session.id)).question).toBeNull();
+		expect((await texts(session.id)).slice(-2)).toEqual(["Green", "PICKED Green"]);
+		expect(sent().filter((message) => message.method === "session/prompt")).toHaveLength(2);
+	});
+
+	test("Stop while agy's question step waits: no card, and its daemon goes on", async () => {
+		await open();
+		const session = await service!.createSession({ engine: "agy", text: "serve" });
+		await finished(session.id);
+		await service!.send(session.id, "ask", "followUp", "r2");
+		await until("the question", async () => (await live(session.id)).question);
+		await service!.abort(session.id);
+		const doc = await until("no question", async () => {
+			const now = await live(session.id);
+			return now.question === null && now.run === null && now;
+		});
+		expect(doc.background).toHaveLength(1);
+		expect(sent().some((message) => message.method === "session/cancel")).toBe(false);
 	});
 
 	test("agy gets none of .env", async () => {
