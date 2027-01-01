@@ -1,6 +1,7 @@
 // A stand-in for `claude -p` with JSON lines on stdin and stdout, for both drivers, driven by the message's text:
 //
 //   serve   leaves a command running; 200 ms later the command ends and Claude Code begins a turn by itself
+//           ("serve until told": once the file $FAKE_CLAUDE_LOG.end is there)
 //   keep    leaves a command running that does not end
 //   ask     asks the user a question, and says what came back
 //   wait    runs until it is interrupted
@@ -13,7 +14,7 @@
 //
 // Anything else is answered with `You said: ...`. $FAKE_CLAUDE_LOG gets what it is started with and every message, one
 // JSON per line. Resuming the session "forgotten" fails, as for a session that is gone.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 type Json = Record<string, unknown>;
@@ -161,7 +162,8 @@ async function turn(text: string, uuid: string): Promise<void> {
 		say([{ type: "text", text: "Started" }]);
 		result(uuids);
 		if (text.startsWith("keep")) return;
-		await Bun.sleep(200);
+		if (text.includes("until told")) while (!existsSync(`${process.env.FAKE_CLAUDE_LOG}.end`)) await Bun.sleep(20);
+		else await Bun.sleep(200);
 		tasks([]);
 		send({ type: "system", subtype: "task_notification", summary: "the command ended\n\nWith a long report." });
 		init();

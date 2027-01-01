@@ -126,8 +126,9 @@ for (const driver of ["sdk", "cli"] as const) {
 	describe(`Claude Code kept open (${driver})`, () => {
 		test("one process for the chat's turns; its background work ends, and Claude goes on by itself", async () => {
 			await open(driver);
-			const { id } = await service!.createSession({ engine: "claude-code", text: "serve" });
+			const { id } = await service!.createSession({ engine: "claude-code", text: "serve until told" });
 			await until("the background work", async () => (await doc(id))?.background?.[0]?.text === "bun run dev");
+			writeFileSync(`${log}.end`, "");
 			await says(id, "It is done");
 			expect((await idle(id)).background).toEqual([]);
 			await service!.send(id, "hello", "followUp", "r2");
