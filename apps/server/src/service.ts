@@ -209,7 +209,7 @@ export class AssistantService {
 	/** Lets the message of a chat go that waits for the restart of an update. */
 	readonly #letGo = new Map<number, () => void>();
 	/** What the restart ended in the background of each chat, for the turn that goes on there. */
-	readonly #endedWork = new Map<number, string[]>();
+	readonly #endedWork = new Map<number, AgentBackground[]>();
 	/** Settles once the chats no longer show what the CLIs of the last tiny did. */
 	readonly #clisForgotten = Promise.withResolvers<void>();
 	readonly #sessionsListeners = new Set<() => void>();
@@ -1189,9 +1189,11 @@ export class AssistantService {
 		} catch (error) {
 			return `tiny stopped during this turn. ${error instanceof Error ? error.message : error}`;
 		}
-		const { began, calls } = await cutOffAt(this.#engineEntries(id), since);
-		const ended = this.#endedWork.get(id) ?? [];
+		const work = this.#endedWork.get(id) ?? [];
 		this.#endedWork.delete(id);
+		const background = work.flatMap(({ id, callId }) => [id, callId ?? id]);
+		const { began, calls } = await cutOffAt(this.#engineEntries(id), since, background);
+		const ended = work.map(({ text }) => text);
 		if (began || input.selfStarted) return { prompt: continuePrompt(calls, ended), repeat: false };
 		// A command of the CLI's own cannot carry a note, and may not run twice.
 		if (input.prompt.startsWith("/")) return "tiny stopped as this command began. Send it again if it did not run.";
@@ -1344,10 +1346,7 @@ export class AssistantService {
 		if (!agent.background?.length) return;
 		await this.#setBackground(id, []);
 		const lost = agent.background.filter((work) => !work.foreground);
-		this.#endedWork.set(
-			id,
-			lost.map((work) => workText([work])),
-		);
+		this.#endedWork.set(id, lost);
 		if (lost.length > 0)
 			await this.#notice(id, "warn", `tiny restarted, which ended in the background: ${workText(lost)}`);
 	}

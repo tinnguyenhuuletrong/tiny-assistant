@@ -303,6 +303,24 @@ describe("agy chats", () => {
 		);
 	});
 
+	test("an answer cut off by a restart goes on by itself, in the same session", async () => {
+		await open();
+		const { id } = await service!.createSession({ engine: "agy", text: "run" });
+		const agent = () => service!.harness.snapshot(AgentDoc, id as never, BACKGROUND);
+		await until("the command", async () => JSON.stringify(await agent()).includes("sleep 60"));
+		await service!.close();
+		await open();
+		const doc = await finished(id);
+		expect(doc.failure).toBeNull();
+		expect(await entriesOf(id)).toContain("tiny restarted during this answer: agy goes on by itself");
+		const answer = (await texts(id)).at(-1)!;
+		expect(answer).toContain("You said: [This is from tiny");
+		expect(answer).toContain('- run_command {"CommandLine":"sleep 60"}');
+		const methods = sent().map(({ method }) => method);
+		expect(methods).not.toContain("session/cancel");
+		expect(sent().find(({ method }) => method === "session/load")?.params?.sessionId).toBe(doc.resume);
+	});
+
 	test("a timer does not keep the turn open: it shows as a schedule until it has fired", async () => {
 		await open();
 		const session = await service!.createSession({ engine: "agy", text: "timer" });

@@ -101,8 +101,8 @@ with the same tests and the same way back, and tells you in that chat how it wen
 
 Good to know:
 
-- At the restart, Tiny chats and workflows continue by themselves, and so do Claude Code chats that were in the middle
-  of an answer. An agy chat stops there: send it a message to go on. What Claude Code or agy ran in the background ends
+- At the restart, Tiny chats and workflows continue by themselves, and so do Claude Code and agy chats that were in
+  the middle of an answer. What Claude Code or agy ran in the background ends
   ([more](engines.md#the-open-process)).
 - What you send while the new version is being watched waits until it is clear that it stays. What resumed chats did in
   those seconds is done again if tiny goes back.

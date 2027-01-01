@@ -171,6 +171,7 @@ export function createAgyEngine(options: AgyEngineOptions): Engine {
 		note: "Runs agy, Google's Antigravity CLI, in the project, on your Google plan: its own tools (shell, files, browser, images) and models (Gemini, Claude), allowed without asking. Its turns are recorded in this session.",
 		media: { inline: INLINE_IMAGE_TYPES },
 		steer: true,
+		continues: true,
 		models: () => grouped.map(modelInfo),
 		refreshModels: async () => {
 			const command = resolveCommand(options.command);

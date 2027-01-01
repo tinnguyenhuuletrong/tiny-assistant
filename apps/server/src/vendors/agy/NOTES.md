@@ -44,7 +44,8 @@ command, and looks at `steps.txt` and the running processes before it does anyth
 - SIGKILL leaves the command running. agy saw that, and waited for it instead of running it twice.
 - On SIGTERM agy still answers `session/prompt`, with `end_turn`, as if the turn had come to its end.
 
-tiny does not let agy go on by itself yet: that takes `continues: true` in `index.ts` (`Engine.continues`).
+So tiny lets agy go on by itself after a restart (`Engine.continues`). Should a later agy forget the command, or run it
+again without looking, take `continues` out of `index.ts`.
 
 ## What we saw
 

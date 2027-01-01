@@ -48,11 +48,11 @@ wakeup or a schedule it set.
 - **When it ends.** After `cliIdleMinutes` (default 30) without a turn or background work, when you archive the chat,
   and when tiny stops (one that outlives a crash of tiny is ended at its next start). Your next message resumes the CLI's own session. What ran in the background is gone then, and the
   chat says so after a restart or a crash of the CLI.
-- **A restart in the middle of an answer** (an update, a crash, a reboot). Claude Code goes on by itself, with a note in the chat:
-  tiny opens its session again and tells it which steps were cut off and what ended in the background, so that it checks
+- **A restart in the middle of an answer** (an update, a crash, a reboot). Claude Code and agy go on by themselves, with a note in the chat:
+  tiny opens the CLI's session again and tells it which steps were cut off and what ended in the background, so that it checks
   what they did before it does them again. This happens once per message. The chat waits for a message of yours instead
   if tiny stops again meanwhile, if `limits.dailyUsd` is reached, or if it was a command such as `/compact` that had
-  shown nothing yet. An agy chat always waits for you.
+  shown nothing yet.
 - **A lost session.** If the CLI no longer has its session, tiny starts a new one with the messages it saved (the
   newest 100,000 characters) and says so.
 

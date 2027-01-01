@@ -13,8 +13,13 @@ const MAX_CALL_TEXT = 500;
 /** What a turn that began at `since` had done when it was cut off. */
 export type CutOff = { began: boolean; calls: string[] };
 
-export async function cutOffAt(newestFirst: AsyncIterable<ViewEntry>, since: number): Promise<CutOff> {
-	const results = new Set<string>();
+/** `background`: calls whose work went on beside the answer, which is told apart. */
+export async function cutOffAt(
+	newestFirst: AsyncIterable<ViewEntry>,
+	since: number,
+	background: Iterable<string>,
+): Promise<CutOff> {
+	const results = new Set(background);
 	const calls: string[] = [];
 	let began = false;
 	for await (const entry of newestFirst) {
