@@ -24,6 +24,7 @@
   - `docs/`: user guides (`getting-started`, `custom-ui`, `tools-and-workflows`, `engines`, `mcp`, `reference`); the
     README is the front page and links to them. `docs/design/` records decisions. Keep the guides true to the code:
     `ui.test.ts` runs the custom UI guide's checklist as written.
+  - `scripts/demo/`: records `docs/media` (`bun install && bun record.ts`), with a daemon and a data folder of its own.
   - `site/`: published on GitHub Pages; `oauth/client.json` says who tiny is to login servers.
   - `assistant/`: the user's whole project (settings, secrets, tools, workflows, an optional custom UI), out of git.
     Everything else is the library that runs it, so nothing the user edits may live outside this folder.

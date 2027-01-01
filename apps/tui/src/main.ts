@@ -224,7 +224,7 @@ function workflowRunText(run: WorkflowRun, expanded: boolean): string {
 	const spin = SPINNER[ui.spinner % SPINNER.length]!;
 	const phase: Record<WorkflowRun["phase"], string> = {
 		running: c.accent(`${spin} running`),
-		waiting: c.inverse(c.accent(" waiting for you ")),
+		waiting: c.needsYou(" waiting for you "),
 		rolling_back: c.yellow(`${spin} rolling back`),
 		completed: c.green("✓ completed"),
 		failed: c.red("✗ failed"),
@@ -375,7 +375,7 @@ class ItemView {
 			const lines = part.redacted ? ["(redacted)"] : part.text.trim().split("\n");
 			const shown = expanded ? lines : lines.slice(0, 1);
 			const suffix = !expanded && lines.length > 1 ? c.dim(" …") : "";
-			this.container.addChild(new Text(c.dim(c.italic(`✻ ${shown.join("\n  ")}`)) + suffix, 1, 0));
+			this.container.addChild(new Text(c.dim(c.italic(`… ${shown.join("\n  ")}`)) + suffix, 1, 0));
 		} else this.container.addChild(new Text(toolText(part.tool, expanded), 1, 0));
 	}
 }
@@ -439,7 +439,7 @@ function engineLines(): string[] {
 function welcome(): string {
 	const project = projectName(ui.draftProject);
 	return [
-		c.bold(c.accent("✻ tiny")) + c.dim(` connected to ${baseUrl}`),
+		c.bold(c.accent("(••) tiny")) + c.dim(` connected to ${baseUrl}`),
 		"",
 		project ? `New chat in ${c.bold(project)}` : `New chat ${c.dim("(no project, /project to pick one)")}`,
 		...engineLines(),
@@ -478,7 +478,7 @@ function render(): void {
 	const asked = live?.question;
 	if (!ui.notice && (asked || session?.waitingForInput)) {
 		status.setText(
-			`${c.inverse(c.accent(" ? "))} ${c.bold(asked ? terminalSafe(asked.title) : "A workflow is waiting for your answer")} ${c.dim("· /answer")}`,
+			`${c.needsYou(" ? ")} ${c.bold(asked ? terminalSafe(asked.title) : "A workflow is waiting for your answer")} ${c.dim("· /answer")}`,
 		);
 	} else if (ui.notice) {
 		status.setText(ui.notice.level === "error" ? c.red(ui.notice.text) : c.cyan(ui.notice.text));
@@ -508,7 +508,7 @@ function render(): void {
 	const waiting = waitingSessions().filter((s) => s.id !== ui.sessionId);
 	const elsewhere =
 		waiting.length > 0
-			? `${c.inverse(c.accent(` ? ${waiting.length} question${waiting.length === 1 ? "" : "s"} waiting for you `))} ${c.dim("ctrl+g to answer · ")}`
+			? `${c.needsYou(` ? ${waiting.length} question${waiting.length === 1 ? "" : "s"} waiting for you `)} ${c.dim("ctrl+g to answer · ")}`
 			: "";
 	const hints = elsewhere
 		? "/ commands · ctrl+p sessions"

@@ -10,7 +10,9 @@ export const c = {
 	underline: sgr("4", "24"),
 	strike: sgr("9", "29"),
 	inverse: sgr("7", "27"),
-	accent: rgb(217, 119, 87), // Claude-ish terracotta
+	accent: rgb(110, 140, 255),
+	/** What waits for the user: tiny's yellow, as a fill like in the web app. */
+	needsYou: (text: string) => `\x1b[48;2;255;201;61m\x1b[38;2;22;24;31m${text}\x1b[39;49m`,
 	blue: rgb(97, 175, 239),
 	green: rgb(120, 190, 120),
 	yellow: rgb(229, 192, 123),
