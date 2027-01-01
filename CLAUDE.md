@@ -6,7 +6,10 @@
 - Layout:
   - `packages/core`: browser-safe protocol types (`protocol.ts`), the display model (`display.ts`), the one API client
     (`client.ts`), and the tool/workflow authoring API (`define.ts`, server-side only).
-  - `apps/server`: the daemon. `service.ts` owns the pi-durable Harness, sessions, live feeds, indexing;
+  - `apps/server`: `main.ts` starts the daemon (`daemon.ts`) and switches versions; it must run when nothing else does, so
+    it and `update/switch.ts` import only Bun's own modules, and its messages and the journal are only ever added to.
+    `update/updater.ts` prepares and tests a new version (`daemon.ts --check`), for the web app's button and the chat
+    tools (`update/tools.ts`) alike. `service.ts` owns the pi-durable Harness, sessions, live feeds, indexing;
     `server.ts` is REST + WebSocket; `workflows.ts` is the workflow engine (one durable task per run, steps memoized
     with `runtime.memo`); `loader.ts` hot-reloads `assistant/`. `vendors/` holds the engines other than pi, one module per vendor CLI
     (`claude-code/` over the Agent SDK or the plain CLI, `agy/` over ACP), so a vendor's changes stay in its module.

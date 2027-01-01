@@ -13,6 +13,7 @@ import { openColorsDialog } from "./components/dialogs/ColorsDialog.ts";
 import { openContextDialog } from "./components/dialogs/ContextDialog.ts";
 import { openMcpDialog } from "./components/dialogs/McpDialog.ts";
 import { openSearchDialog } from "./components/dialogs/SearchDialog.ts";
+import { openUpdateDialog } from "./components/dialogs/UpdateDialog.ts";
 import { openWorkflowDialog } from "./components/dialogs/WorkflowDialog.ts";
 import { sidebar } from "./components/sidebar/Sidebar.ts";
 import { buddy } from "./components/ui/Buddy.ts";
@@ -241,6 +242,7 @@ function shell(root: HTMLElement): void {
 		openMcp: () => void openDialog("mcp", openMcpDialog),
 		openAccounts: () => void openDialog("accounts", openAccountsDialog),
 		openColors: () => void openDialog("colors", openColorsDialog),
+		openUpdate: () => void openDialog("update", openUpdateDialog),
 		openContext: (sessionId) => openDialog("context", () => openContextDialog(sessionId)),
 		toggleView: () => setViewHidden(!viewHidden),
 		newChat: (projectId) => {

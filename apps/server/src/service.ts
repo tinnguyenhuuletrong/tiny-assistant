@@ -49,6 +49,7 @@ import {
 	type SessionInfo,
 	type ThinkingLevel,
 	type ToolSummary,
+	type UpdateWork,
 	USER_ENTRY_KIND,
 	type ViewEntry,
 } from "@tiny/core/protocol";
@@ -88,6 +89,9 @@ import { createProjectFilesExtension, createPromptExtension, PROJECT_FILES_EXTEN
 import { Questions } from "./questions.ts";
 import { nextRun, parseCron } from "./schedule.ts";
 import { ActionError, CustomUI } from "./ui.ts";
+import { DATABASE } from "./update/switch.ts";
+import { createUpdateExtension } from "./update/tools.ts";
+import type { Updater } from "./update/updater.ts";
 import { createEngines, type Engine, EngineRegistry, PI_ENGINE } from "./vendors/index.ts";
 import type { ChatTool } from "./vendors/types.ts";
 import {
@@ -172,6 +176,8 @@ export class AssistantService {
 	readonly uploads: UploadStore;
 	readonly images: ImageProcessor | undefined;
 	readonly ui: CustomUI;
+	/** Updates tiny itself; absent in tests and when a new version is only checked. */
+	readonly updater: Updater | undefined;
 	readonly #workflowTask: WorkflowTaskDef;
 	readonly #agentTask: AgentTaskDef;
 	/** The running turn of each vendor chat whose engine takes messages mid-turn. */
@@ -219,8 +225,10 @@ export class AssistantService {
 			uploads: UploadStore;
 			images: ImageProcessor | undefined;
 			ui: CustomUI;
+			updater: Updater | undefined;
 		},
 	) {
+		this.updater = parts.updater;
 		this.ui = parts.ui;
 		this.uploads = parts.uploads;
 		this.images = parts.images;
@@ -241,6 +249,7 @@ export class AssistantService {
 	 * `options.models` replaces the configured providers (tests pass pi-ai's faux provider); `options.engines` replaces
 	 * the configured engines (tests pass scripted ones); `options.images` replaces the Photon image processor (`null`:
 	 * none, images within the limits pass as they are); `options.mcpTiming` shortens the waits of the MCP layer.
+	 * With `options.idle`, nothing works until `begin`.
 	 */
 	static async open(
 		config: Config,
@@ -249,10 +258,12 @@ export class AssistantService {
 			engines?: Engine[];
 			images?: ImageProcessor | null;
 			mcpTiming?: Partial<McpTiming>;
+			updater?: Updater;
+			idle?: boolean;
 		} = {},
 	): Promise<AssistantService> {
 		mkdirSync(config.dataDir, { recursive: true });
-		const dbPath = join(config.dataDir, "assistant.sqlite");
+		const dbPath = join(config.dataDir, DATABASE);
 		const db = new AppDb(dbPath);
 		const models = options.models ?? createModelRegistry(config.providers);
 		const registry = createRegistry();
@@ -302,6 +313,8 @@ export class AssistantService {
 		registry.install(createProjectFilesExtension());
 		registry.install(createWorkflowExtension(workflowTask));
 		registry.install(createAgentExtension(agentTask));
+		const { updater } = options;
+		if (updater) registry.install(createUpdateExtension(updater, () => service!.updateWork()));
 
 		const ui = new CustomUI(
 			config.ui ? join(config.assistantDir, config.ui) : undefined,
@@ -372,20 +385,30 @@ export class AssistantService {
 			uploads,
 			images,
 			ui,
+			updater,
 		});
+		if (updater) {
+			updater.failedCode = () => loader.failed();
+			service.onClose(() => updater.close());
+		}
 		await service.refreshModels();
-		loader.watch();
-		mcp.start();
-		service.#connectEngines();
-		await engines.endLeftovers();
-		harness.resume();
-		await service.#reattachBusySessions();
+		if (!options.idle) await service.begin();
+		return service;
+	}
+
+	/** Start working: continue what the last tiny left unfinished, connect MCP servers, run schedules. */
+	async begin(): Promise<void> {
+		this.loader.watch();
+		this.mcp.start();
+		this.#connectEngines();
+		await this.engines.endLeftovers();
+		this.harness.resume();
+		await this.#reattachBusySessions();
 		// Scheduled workflows: what is due now (missed while tiny was down), then every 30 seconds. A computer that
 		// slept wakes to a late tick, which runs a missed workflow once.
-		void service.runDueWorkflows();
-		const schedules = setInterval(() => void service?.runDueWorkflows(), 30_000);
-		service.onClose(() => clearInterval(schedules));
-		return service;
+		void this.runDueWorkflows();
+		const schedules = setInterval(() => void this.runDueWorkflows(), 30_000);
+		this.onClose(() => clearInterval(schedules));
 	}
 
 	/** Run `callback` when the service closes. */
@@ -505,6 +528,7 @@ export class AssistantService {
 				engineModels: this.db.engineModels(),
 			},
 			version: VERSION,
+			update: this.updater?.state() ?? null,
 		};
 	}
 
@@ -549,6 +573,23 @@ export class AssistantService {
 			source: "builtin",
 		}));
 		return [...builtin, ...this.loader.tools(), ...this.ui.tools(), ...this.mcp.tools()];
+	}
+
+	/** What works now, and what a restart does to it. */
+	async updateWork(): Promise<UpdateWork[]> {
+		const found: UpdateWork[] = [];
+		for (const session of this.sessions()) {
+			const { id: sessionId, title, engine, waitingForInput } = session;
+			const resumes = engine === PI_ENGINE;
+			const add = (text: string) => found.push({ sessionId, title, engine, text, resumes });
+			if (session.workflowRunning) add(waitingForInput ? "a workflow that waits for an answer" : "a workflow");
+			else if (session.busy) add(waitingForInput ? "waiting for an answer" : "answering");
+			if (resumes) continue;
+			const agent = await this.harness.snapshot(AgentDoc, sessionId as never, context).catch(() => undefined);
+			const background = agent?.background?.filter((work) => !work.foreground) ?? [];
+			if (background.length > 0) add(`in the background: ${workText(background)}`);
+		}
+		return found;
 	}
 
 	// ---- projects ----

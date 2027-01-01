@@ -31,6 +31,8 @@ import type {
 	SessionChange,
 	SessionInfo,
 	ThinkingLevel,
+	UpdateInfo,
+	UpdateWork,
 	ViewEntry,
 	WorkflowInfo,
 } from "./protocol.ts";
@@ -206,6 +208,9 @@ export class AssistantClient {
 						ui: message.ui,
 					};
 				}
+				break;
+			case "update":
+				if (this.state) this.state = { ...this.state, update: message.update };
 				break;
 			case "view": {
 				const previous = this.views.get(message.sessionId);
@@ -539,6 +544,16 @@ export class AssistantClient {
 	/** Stop one subagent or command (`AgentBackground.stoppable`); the turn and the rest go on. */
 	stopWork(sessionId: number, workId: string): Promise<void> {
 		return this.#post(`/api/sessions/${sessionId}/background/${encodeURIComponent(workId)}/stop`, {});
+	}
+
+	/** Look for a new version of tiny, and at what a restart would interrupt. */
+	lookForUpdate(): Promise<UpdateInfo & { work: UpdateWork[] }> {
+		return this.#get("/api/update");
+	}
+
+	/** Update tiny to a commit that `lookForUpdate` showed. `ServerState.update` says how it goes, also after the restart. */
+	startUpdate(to: string): Promise<void> {
+		return this.#post("/api/update", { to });
 	}
 
 	search(query: string): Promise<SearchHit[]> {

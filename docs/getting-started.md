@@ -81,6 +81,35 @@ On the phone, open the tailnet URL and use "Add to Home Screen". Swipe right in 
 own address (or `server.publicUrl`), and only this machine's own names reach it: add another name to
 `access.allowedHosts`. `limits.dailyUsd` stops new messages and workflows once a day's runs cost that much.
 
+## Update tiny
+
+**Update**, at the bottom of the sidebar, shows what is new and updates tiny, also from your phone. It follows the branch
+that tiny's folder is on. tiny keeps working while it
+
+1. downloads the new version into a folder of its own, installs its packages and builds its web app;
+2. starts it there with your settings, your tools and a copy of your data, without running any chat. If that fails, the
+   update ends here and nothing was touched.
+
+Then tiny stops for a few seconds: it backs up the database, switches, and starts the new version. If that one does not start
+within a minute, or stops or hangs in the 15 seconds after, the old version and its data come back, and the app says
+why. This also holds when the computer goes down in the middle: the next start goes back.
+
+Or ask in a **Tiny** chat: "Is there a new version? Is it safe to update now?" The AI sees which chats are working, what
+changed, and can read the code of a change to the settings or the database. When you say yes it starts the same update,
+with the same tests and the same way back, and tells you in that chat how it went.
+
+Good to know:
+
+- At the restart, Tiny chats and workflows continue by themselves. Claude Code and agy chats stop in the middle of an
+  answer: send a message there to go on.
+- What you send while the new version is being watched waits until it is clear that it stays. What resumed chats did in
+  those seconds is done again if tiny goes back.
+- tiny does not update over changes of your own in its files (your `assistant/` folder does not count), or from a branch
+  that is gone from the remote.
+- It needs tiny to be started with `make start` or `make service-install`; `make dev` does not update.
+- A version from before this button has to be updated by hand once: `git pull && make install && make build`, then
+  restart tiny (`make service-install` does that for the service).
+
 ## The TUI from any machine
 
 The daemon serves the TUI as one file:

@@ -361,3 +361,24 @@
 .sidebar-version {
 	margin-left: auto;
 }
+.sidebar-update {
+	margin-right: -0.75rem;
+	border-radius: 9999px;
+	padding: 0.25rem 0.75rem;
+	background: var(--tiny-surface-2);
+	color: var(--tiny-fg);
+	font-weight: 700;
+}
+.sidebar-update:hover {
+	background: var(--tiny-border);
+}
+.sidebar-update.ready {
+	background: var(--tiny-action);
+	color: var(--tiny-action-fg);
+}
+@media (max-width: 767px) {
+	.sidebar-update {
+		min-height: 2.75rem;
+		padding-inline: 1rem;
+	}
+}

@@ -11,3 +11,6 @@ dist
 
 # What an MCP server offers, saved with `/mcp <server> json`: may be private
 mcp-*.json
+
+# A new version of tiny while it is prepared, and how the last update ended
+/.tiny-update/

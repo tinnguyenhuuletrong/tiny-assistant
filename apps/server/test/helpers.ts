@@ -6,6 +6,7 @@ import { type FauxProviderHandle, fauxProvider } from "@earendil-works/pi-ai/pro
 import type { Config } from "../src/config.ts";
 import type { McpTiming } from "../src/mcp/connection.ts";
 import { AssistantService } from "../src/service.ts";
+import type { Updater } from "../src/update/updater.ts";
 import type { Engine } from "../src/vendors/types.ts";
 
 export type Fixture = {
@@ -13,7 +14,7 @@ export type Fixture = {
 	config: Config;
 	faux: FauxProviderHandle;
 	/** `engines` replaces the configured engines (none by default, so tests never start a real CLI). */
-	open(options?: { engines?: Engine[]; mcpTiming?: Partial<McpTiming> }): Promise<AssistantService>;
+	open(options?: { engines?: Engine[]; mcpTiming?: Partial<McpTiming>; updater?: Updater }): Promise<AssistantService>;
 	cleanup(): void;
 };
 

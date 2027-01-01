@@ -32,31 +32,32 @@ daemon reads both at start and refuses to start on a mistake, naming each proble
 
 All clients use `@tiny/core`'s `AssistantClient`. Raw endpoints:
 
-|                                                                                                              |                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/state`                                                                                             | projects, sessions, models, engines, workflows, tools, the custom UI, defaults                                                |
-| `POST /api/projects` `{ path, name? }`                                                                       | add a project folder                                                                                                          |
-| `GET /api/fs?path=`                                                                                          | browse folders (within `projects.roots`)                                                                                      |
-| `POST /api/sessions` `{ projectId?, engine?, model?, thinking?, text?, attachments?, connectors?, chrome? }` | new session, optionally with its first message; remembers its engine and model; `connectors`: `{ server: on }` from the start |
-| `PATCH /api/sessions/:id` `{ title?, model?, thinking?, projectId?, pinned?, archived? }`                    | also `connectors: { <server>: bool }`, `projectFiles`, `chrome`: switches for this chat                                       |
-| `GET /api/sessions/:id/context`                                                                              | what the model sees, row by row with sizes, and what the chat can switch                                                      |
-| `GET /api/sessions/:id/file?path=`                                                                           | a file the chat links to, from its folder (inside it or `fsRoots`): text, image or PDF, never run as a page                   |
-| `GET /api/accounts`                                                                                          | each engine's account, as its CLI reports it (`claude auth status`, `agy usage`)                                              |
-| `POST /api/sessions/:id/messages` `{ text, mode?, attachments? }`                                            | `mode`: `followUp` (default) or `steer`; `attachments`: upload IDs                                                            |
-| `POST /api/uploads` (multipart, `file` fields)                                                               | upload files to attach; returns `{ id, name, mimeType, size }[]`                                                              |
-| `GET /api/uploads/:id`                                                                                       | the file (plain images and PDFs inline, anything else as a download)                                                          |
-| `POST /api/sessions/:id/answer` `{ questionId, answers }`                                                    | answer what the chat's CLI asks (`question` in its live document): each question's text and the answer                        |
-| `POST /api/sessions/:id/background/stop`                                                                     | end the chat's CLI and its background work                                                                                    |
-| `POST /api/sessions/:id/background/:work/stop`                                                               | stop one subagent or command of it (`background[].id`, if `stoppable`); the turn goes on                                      |
-| `POST /api/sessions/:id/abort` · `/compact` · `/reset`                                                       |                                                                                                                               |
-| `POST /api/sessions/:id/act` `{ action, args? }`                                                             | run an action of the custom UI in a chat (one commit; the error if `run` throws)                                              |
-| `GET /ui/*` · `/ui-files/*` · `/tiny.js` · `/tiny.css`                                                       | the custom UI's view, its stored images, and the view's library and look                                                      |
-| `GET /api/sessions/:id/entries?before=&limit=`                                                               | older transcript pages                                                                                                        |
-| `POST /api/workflows/run` `{ name, input?, sessionId?, projectId?, model?, thinking? }`                      | `model`, `thinking`: for the run's new chat (agent steps run on Tiny)                                                         |
-| `POST /api/workflows/:runId/answer` `{ sessionId, key, value }`                                              | answer a question a workflow is waiting on                                                                                    |
-| `GET /api/search?q=`                                                                                         | full-text search over all sessions                                                                                            |
-| `GET /api/stats?session=`                                                                                    | per-run metrics                                                                                                               |
-| `WS /ws`                                                                                                     | `state` / `sessions` broadcasts; `subscribe` to a session for its view, then delta `ops`                                      |
+|                                                                                                              |                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/state`                                                                                             | projects, sessions, models, engines, workflows, tools, the custom UI, defaults                                                     |
+| `POST /api/projects` `{ path, name? }`                                                                       | add a project folder                                                                                                               |
+| `GET /api/fs?path=`                                                                                          | browse folders (within `projects.roots`)                                                                                           |
+| `POST /api/sessions` `{ projectId?, engine?, model?, thinking?, text?, attachments?, connectors?, chrome? }` | new session, optionally with its first message; remembers its engine and model; `connectors`: `{ server: on }` from the start      |
+| `PATCH /api/sessions/:id` `{ title?, model?, thinking?, projectId?, pinned?, archived? }`                    | also `connectors: { <server>: bool }`, `projectFiles`, `chrome`: switches for this chat                                            |
+| `GET /api/sessions/:id/context`                                                                              | what the model sees, row by row with sizes, and what the chat can switch                                                           |
+| `GET /api/sessions/:id/file?path=`                                                                           | a file the chat links to, from its folder (inside it or `fsRoots`): text, image or PDF, never run as a page                        |
+| `GET /api/accounts`                                                                                          | each engine's account, as its CLI reports it (`claude auth status`, `agy usage`)                                                   |
+| `POST /api/sessions/:id/messages` `{ text, mode?, attachments? }`                                            | `mode`: `followUp` (default) or `steer`; `attachments`: upload IDs                                                                 |
+| `POST /api/uploads` (multipart, `file` fields)                                                               | upload files to attach; returns `{ id, name, mimeType, size }[]`                                                                   |
+| `GET /api/uploads/:id`                                                                                       | the file (plain images and PDFs inline, anything else as a download)                                                               |
+| `POST /api/sessions/:id/answer` `{ questionId, answers }`                                                    | answer what the chat's CLI asks (`question` in its live document): each question's text and the answer                             |
+| `POST /api/sessions/:id/background/stop`                                                                     | end the chat's CLI and its background work                                                                                         |
+| `POST /api/sessions/:id/background/:work/stop`                                                               | stop one subagent or command of it (`background[].id`, if `stoppable`); the turn goes on                                           |
+| `POST /api/sessions/:id/abort` · `/compact` · `/reset`                                                       |                                                                                                                                    |
+| `POST /api/sessions/:id/act` `{ action, args? }`                                                             | run an action of the custom UI in a chat (one commit; the error if `run` throws)                                                   |
+| `GET /ui/*` · `/ui-files/*` · `/tiny.js` · `/tiny.css`                                                       | the custom UI's view, its stored images, and the view's library and look                                                           |
+| `GET /api/sessions/:id/entries?before=&limit=`                                                               | older transcript pages                                                                                                             |
+| `POST /api/workflows/run` `{ name, input?, sessionId?, projectId?, model?, thinking? }`                      | `model`, `thinking`: for the run's new chat (agent steps run on Tiny)                                                              |
+| `POST /api/workflows/:runId/answer` `{ sessionId, key, value }`                                              | answer a question a workflow is waiting on                                                                                         |
+| `GET /api/update` · `POST /api/update` `{ to }`                                                              | look for a new version of tiny (and what a restart would interrupt); update to that commit: `update` in the state says how it goes |
+| `GET /api/search?q=`                                                                                         | full-text search over all sessions                                                                                                 |
+| `GET /api/stats?session=`                                                                                    | per-run metrics                                                                                                                    |
+| `WS /ws`                                                                                                     | `state` / `sessions` broadcasts; `subscribe` to a session for its view, then delta `ops`                                           |
 
 Live sync works like this: for each followed session the daemon holds one pi-durable conversation watch and forwards
 its value, then each commit's Chord delta ops, to every client; clients apply them with `applyImmutable`. Everything
@@ -77,7 +78,8 @@ on screen is committed state, so the web app and the TUI can't disagree.
 - `app_messages_fts`: FTS5 index of user and assistant text
 
 Next to it: `uploads/` (attached files), `ui-files/` (images the custom UI's actions stored), `agy/` (the folders of
-agy chats without a project).
+agy chats without a project), `update-backup/` (the database as it was before the last [update](getting-started.md#update-tiny);
+the next update replaces it).
 
 ```sh
 sqlite3 ~/.tiny-assistant/assistant.sqlite \
@@ -87,12 +89,13 @@ sqlite3 ~/.tiny-assistant/assistant.sqlite \
 ## Development
 
 ```sh
-make dev     # daemon with --watch + the web app rebuilt on every change (the daemon serves it)
+make dev     # the daemon alone (no updates), with --watch + the web app rebuilt on every change (the daemon serves it)
 make check   # format, then lint + typecheck + tests
 make ci      # the same, verify-only (for CI)
 ```
 
 Layout: `packages/core` (protocol, display model, client, authoring API, `view.ts` for `/tiny.js`) · `apps/server`
-(the daemon; `vendors/` for Claude Code and agy, `ui.ts` for the custom UI) · `apps/web` (plain TypeScript, DOM and CSS) · `apps/tui`
+(`main.ts` starts the daemon and switches versions, `daemon.ts` is the daemon, `update/` prepares and tests a new version;
+`vendors/` for Claude Code and agy, `ui.ts` for the custom UI) · `apps/web` (plain TypeScript, DOM and CSS) · `apps/tui`
 (pi-tui) · `examples/` (assistant folders to start from) · `docs/design/` (how things were decided). Tests use
 pi-ai's fake model and a fake agy: they never call a real model.
