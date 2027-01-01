@@ -21,7 +21,10 @@ What tiny relies on, and what we saw. Recorded with **Claude Code 2.1.353**, che
   `session_crons`. How each task goes comes as `task_started`, `task_progress`, and `task_notification`, also for a
   subagent the turn waits for and for plain foreground commands (`work.ts` leaves the latter out).
 - A subagent's messages carry `parent_tool_use_id`, the id of the call that started it: its tool calls and results, no
-  text (that needs `forwardSubagentText`). One it starts itself carries the id of its own call.
+  text (that needs `forwardSubagentText`). Of a subagent that it starts itself only the `task_*` frames come, not its
+  messages (seen with 2.1.358).
+- The result of a subagent's call wraps its report in notes for the model ("[Subagent hand-back]", `agentId`, usage).
+  `summary` of its `task_notification` is the same report without them, not shortened.
 - `stopTask` (the control request `stop_task` with `task_id`) ends one subagent or command, in the background or not,
   with a `task_notification` of status `stopped`. A last rejected tool result of it may still follow.
 - Questions come through `canUseTool`: `AskUserQuestion` (the answers by question text), `ExitPlanMode`, and steps the

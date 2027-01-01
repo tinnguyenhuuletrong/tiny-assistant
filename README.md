@@ -8,6 +8,11 @@ own that you and the AI both work on.
 
 _Above: the web app in its four palettes. Each has a day and a night version, and you pick one in the app._
 
+![A coding task typed on the phone, followed on the laptop](docs/media/web-demo.gif)
+
+_A chat in a project folder: the agent reads the code, edits it, and runs it. Waiting is shown four times faster._
+([MP4](docs/media/web-demo.mp4))
+
 ## Try it
 
 You need [Bun](https://bun.sh) and [Claude Code](https://code.claude.com), logged in (`claude auth login`).
@@ -41,6 +46,11 @@ For a screen beside the chat that you and the AI both edit, copy `examples/canva
 result. ([MP4](docs/media/approval-sync.mp4))
 
 ![The TUI starts an expense approval, the phone approves it, and both show the run complete](docs/media/approval-sync.gif)
+
+**See who is working:** subagents, background commands, and schedules are one tap away, and you can stop them.
+([MP4](docs/media/running-demo.mp4))
+
+![Two subagents at work, listed on the phone](docs/media/running-demo.gif)
 
 ## How it works
 

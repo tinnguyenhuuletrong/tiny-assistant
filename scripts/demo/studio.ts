@@ -2,7 +2,7 @@
  * The studio: a daemon of its own in a temporary folder (none of your chats), screens that show it, and a camera. Each
  * screen is a real browser page; its frames are put on one picture with ffmpeg.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -33,6 +33,9 @@ async function run(command: string[], what: string): Promise<void> {
 	if ((await child.exited) !== 0) throw new Error(`${what} failed:\n${errors.slice(-2000)}`);
 }
 
+/** Chats show paths in it: the temporary folder macOS gives each user is long, and says which Mac it is. */
+const TEMP = process.platform === "darwin" ? realpathSync("/tmp") : tmpdir();
+
 /** A ring where a finger or the mouse presses, so a viewer sees it. */
 const SHOW_TAPS = `addEventListener("pointerdown", (event) => {
 	const ring = document.createElement("div");
@@ -43,7 +46,7 @@ const SHOW_TAPS = `addEventListener("pointerdown", (event) => {
 
 export class Studio {
 	readonly url = `http://127.0.0.1:${PORT}`;
-	readonly root = mkdtempSync(join(tmpdir(), "tiny-demo-"));
+	readonly root = mkdtempSync(join(TEMP, "tiny-demo-"));
 	#daemon: Bun.Subprocess | undefined;
 	#terminal: Bun.Subprocess | undefined;
 	#browser: Browser | undefined;

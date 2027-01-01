@@ -2,21 +2,24 @@
  * What a chat's CLI does beside its answer: subagents, commands, and schedules. A line above the message box counts
  * them, and opens the list (a bottom sheet on phones), where each can be stopped and its step in the chat is a tap away.
  */
-import { type AgentBackground, chatHash, durationText, summarizeLive } from "@tiny/core";
+import { type AgentBackground, buildDisplay, chatHash, durationText, summarizeLive, type ToolState } from "@tiny/core";
 import { ChevronUp } from "lucide";
 import { client } from "../../lib/client.ts";
 import { fill, h, icon, Scope, syncList } from "../../lib/dom.ts";
 import { formatTokens } from "../../lib/format.ts";
+import { navigate } from "../../lib/router.ts";
 import { watchClient } from "../../lib/store.ts";
-import { attempt } from "../../lib/toast.ts";
+import { attempt, toast } from "../../lib/toast.ts";
 import { buddy, helperColorOf } from "../ui/Buddy.ts";
 import { button } from "../ui/Button.ts";
 import { type DialogHandle, openDialog } from "../ui/Dialog.ts";
 
 type Work = readonly AgentBackground[];
 
-/** How long to look for a step in the chat after going to it: earlier messages may have to load. */
+/** How long a step may take to be drawn after going to it. */
 const FIND_MS = 3000;
+/** Messages to load at once while looking for a step that began long ago. */
+const FIND_PAGE = 200;
 
 const helper = (work: AgentBackground, size: number) =>
 	buddy({ size, mood: work.kind === "schedule" ? "rests" : "works", color: helperColorOf(work.callId ?? work.id) });
@@ -98,7 +101,7 @@ export function openRunning(sessionId: number): DialogHandle {
 	const footer = h("div", { class: "running-footer" });
 	const show = (callId: string) => {
 		dialog.close();
-		showCall(sessionId, callId);
+		void attempt(() => showCall(sessionId, callId));
 	};
 
 	const dialog = openDialog({
@@ -143,17 +146,55 @@ export function openRunning(sessionId: number): DialogHandle {
 	return dialog;
 }
 
-/** Go to a tool call in the chat, and open it. */
-function showCall(sessionId: number, callId: string): void {
-	// Going to the same place twice is not a change of the address.
-	if (location.hash === chatHash(sessionId, callId)) history.replaceState(null, "", chatHash(sessionId));
-	location.hash = chatHash(sessionId, callId);
-	const until = Date.now() + FIND_MS;
-	const open = () => {
+/** The calls to open one after the other to get to this one: the subagents it works for, then itself. */
+function pathTo(calls: readonly ToolState[], callId: string): string[] | undefined {
+	for (const call of calls) {
+		if (call.callId === callId) return [callId];
+		const inside = pathTo(call.steps ?? [], callId);
+		if (inside) return [call.callId, ...inside];
+	}
+	return undefined;
+}
+
+/** The same in a chat, as far as its messages are loaded. */
+function pathInChat(sessionId: number, callId: string): string[] | undefined {
+	const view = client.views.get(sessionId);
+	if (!view) return undefined;
+	const items = buildDisplay(client.entries(sessionId), view.value.docs);
+	const parts = items.flatMap((item) => (item.type === "assistant" ? item.parts : []));
+	return pathTo(
+		parts.flatMap((part) => (part.type === "tool" ? [part.tool] : [])),
+		callId,
+	);
+}
+
+/** Open a call's card, once it is drawn. */
+async function openCard(callId: string): Promise<void> {
+	for (const until = Date.now() + FIND_MS; Date.now() < until; await new Promise((done) => setTimeout(done, 50))) {
 		const head = document.querySelector<HTMLElement>(`[data-call="${CSS.escape(callId)}"] > .tool-head`);
-		if (head) {
-			if (head.getAttribute("aria-expanded") !== "true") head.click();
-		} else if (Date.now() < until) setTimeout(open, 100);
-	};
-	setTimeout(open, 50);
+		if (!head) continue;
+		if (head.getAttribute("aria-expanded") !== "true") head.click();
+		return;
+	}
+}
+
+/** Go to a tool call in the chat, and open it. */
+async function showCall(sessionId: number, callId: string): Promise<void> {
+	let path = pathInChat(sessionId, callId);
+	for (let known = -1; !path && client.views.get(sessionId)?.hasEarlier; path = pathInChat(sessionId, callId)) {
+		const now = client.entries(sessionId).length;
+		if (now === known) break;
+		known = now;
+		await client.loadEarlier(sessionId, FIND_PAGE);
+	}
+	if (!path) {
+		toast("Its step is not in the chat.");
+		return;
+	}
+	// Going to the same place twice is not a change of the address, and the list would stay where it is.
+	if (location.hash === chatHash(sessionId, callId)) navigate({ name: "session", id: sessionId }, { replace: true });
+	navigate({ name: "session", id: sessionId, callId });
+	for (const call of path) await openCard(call);
+	// A subagent's own call is only there now that the cards around it are open.
+	if (path.length > 1) window.dispatchEvent(new HashChangeEvent("hashchange"));
 }

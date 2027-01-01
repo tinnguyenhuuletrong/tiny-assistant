@@ -247,7 +247,7 @@ export function chatView(sessionId: number): View {
 				? `${formatTokens(usage.input + usage.output + usage.cacheRead)} tokens${usage.cost > 0 ? ` · ${formatCost(usage.cost)}` : ""}`
 				: "";
 		const running = live?.background ?? [];
-		runningPart(JSON.stringify(running.map(({ id, kind, text }) => [id, kind, text])), () =>
+		runningPart(JSON.stringify(running.map(({ id, kind, text, callId }) => [id, kind, text, callId])), () =>
 			fill(runningSlot, running.length > 0 && runningLine(running, showRunning)),
 		);
 		headerPart(JSON.stringify([title, busy, project?.name, project?.path, connection, usageText]), () => {

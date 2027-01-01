@@ -481,8 +481,9 @@ export type AgentSubagent = {
 	steps: AgentStep[];
 	/** Older steps that were left out. */
 	dropped?: number;
-	/** It ran in the background: its tool call's result says only that it began, and `report` what it found. */
+	/** It ran in the background: its tool call's result says only that it began. */
 	background?: true;
+	/** What it found, in its own words. */
 	report?: string;
 };
 

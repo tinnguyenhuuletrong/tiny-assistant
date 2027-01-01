@@ -1208,6 +1208,7 @@ export class AssistantService {
 					doc.subagents[callId] = subagent;
 					continue;
 				}
+				if (subagent.background) known.background = true;
 				// Only the steps that changed go to the clients.
 				for (const [index, step] of steps.entries())
 					if (JSON.stringify(known.steps[index]) !== JSON.stringify(step)) known.steps[index] = step;

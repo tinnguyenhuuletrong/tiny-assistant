@@ -39,7 +39,8 @@ wakeup or a schedule it set.
   has its own Stop, also while a turn runs. "Stop everything" (`/stop` in the TUI) ends the CLI with all of it; agy can
   stop its work only this way, and Claude Code its schedules.
 - **A subagent's steps** are in its card in the chat: open it to see its task, every tool it used, and its report. They
-  are kept with the chat (the last 100 steps, long results cut). agy does not say what its subagents do.
+  are kept with the chat (the last 100 steps, long results cut). When a subagent starts another, Claude Code tells only
+  how that one goes, not its steps. agy does not say what its subagents do.
 - **Stop during a turn** ends the turn and the subagents it waits for. Claude Code's background work goes on, agy ends
   its own, and the chat says what ended.
 - **Questions.** When the CLI asks you something, the chat shows the question with its choices (`/answer` in the TUI):
