@@ -115,7 +115,7 @@ const demos: Record<string, { needs: string; record: () => Promise<void> }> = {
 				await api(studio).createSession({ projectId: project.id, title: "Two helpers", engine: "claude-code" });
 				const { id } = await chat(studio, "any");
 				const phone = await studio.phone(70, `/s/${id}`);
-				await studio.laptop(450, `/s/${id}`);
+				const laptop = await studio.laptop(450, `/s/${id}`);
 				await phone.tap(".composer-input");
 				await phone.keyboard.type(HELPERS);
 				await studio.record();
@@ -126,7 +126,13 @@ const demos: Record<string, { needs: string; record: () => Promise<void> }> = {
 				await phone.tap(".running-line");
 				await pause(3500);
 				await phone.tap(".running-dialog .icon-btn[aria-label=Close]");
-				await studio.wait(chat(studio, "idle"));
+				// Helpers in the background go on after the answer; each that ends may start a turn of its own.
+				const summedUp = async () => {
+					await laptop.waitForSelector(".running-line", { state: "detached", timeout: 5 * 60_000 });
+					await pause(2000);
+					await chat(studio, "idle");
+				};
+				await studio.wait(summedUp());
 				await pause(3000);
 				await studio.save("running-demo");
 			}),
@@ -144,7 +150,7 @@ const demos: Record<string, { needs: string; record: () => Promise<void> }> = {
 					color: "blue",
 				});
 				const phone = await studio.phone(70, `/s/${first.id}`);
-				await studio.laptop(450, `/s/${first.id}`);
+				const laptop = await studio.laptop(450, `/s/${first.id}`);
 				await phone.tap(".composer-input");
 				await phone.keyboard.type("Read the board, make the picture the note asks for, and put it next to the note.");
 				await phone.tap(".composer-send");
@@ -153,6 +159,10 @@ const demos: Record<string, { needs: string; record: () => Promise<void> }> = {
 				await pause(1500);
 				await phone.tap('.mobile-tab:has-text("Canvas")');
 				await pause(800);
+				// The whole board, on both screens.
+				await phone.frameLocator("iframe").locator('[data-zoom="fit"]').tap();
+				await laptop.frameLocator("iframe").locator('[data-zoom="fit"]').click();
+				await pause(1200);
 				await studio.picture("canvas-agy");
 			}),
 	},

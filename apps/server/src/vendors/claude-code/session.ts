@@ -50,6 +50,14 @@ const EFFORT = { minimal: "low", low: "low", medium: "medium", high: "high", xhi
 /** What tiny reads of a frame beyond the SDK's types. */
 type Frame = Record<string, unknown> & { type: string; subtype?: string };
 
+/** A subagent's summary is its whole report, which its card shows. */
+function firstLine(summary: unknown): string | undefined {
+	const line = String(summary ?? "")
+		.trim()
+		.split("\n")[0]!;
+	return line.length > 120 ? `${line.slice(0, 120)}…` : line || undefined;
+}
+
 export type ClaudeSessionEvents = {
 	/** Claude Code began a turn nobody asked for. */
 	turnStarted(): void;
@@ -447,7 +455,7 @@ export class ClaudeSession implements LiveCli {
 			this.#frameWaiting?.();
 			return;
 		}
-		if (frame.type === "system" && frame.subtype === "task_notification") this.#reason = String(frame.summary ?? "");
+		if (frame.type === "system" && frame.subtype === "task_notification") this.#reason = firstLine(frame.summary);
 		if (frame.type === "command_lifecycle" && frame.wakeup_source) this.#reason = "a wakeup it had set came due";
 		// Every turn begins with `init`, so this one is Claude Code's own.
 		if (frame.type === "system" && frame.subtype === "init") {

@@ -162,7 +162,7 @@ async function turn(text: string, uuid: string): Promise<void> {
 		if (text.startsWith("keep")) return;
 		await Bun.sleep(200);
 		tasks([]);
-		send({ type: "system", subtype: "task_notification", summary: "the command ended" });
+		send({ type: "system", subtype: "task_notification", summary: "the command ended\n\nWith a long report." });
 		init();
 		say([{ type: "text", text: "It is done" }]);
 		result([], { origin: { kind: "task-notification" } });

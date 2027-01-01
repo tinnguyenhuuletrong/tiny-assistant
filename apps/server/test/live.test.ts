@@ -136,6 +136,7 @@ for (const driver of ["sdk", "cli"] as const) {
 			expect(started()).toHaveLength(1);
 			const lines = await transcript(id);
 			expect(lines).toContain("Claude Code went on by itself: the command ended");
+			expect(lines).toContain("Claude Code went on by itself: the command ended");
 			expect(lines.filter((line) => line === "")).toEqual([]);
 		});
 
