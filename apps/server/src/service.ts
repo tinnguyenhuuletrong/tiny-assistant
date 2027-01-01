@@ -1192,9 +1192,11 @@ export class AssistantService {
 		const work = this.#endedWork.get(id) ?? [];
 		this.#endedWork.delete(id);
 		const background = work.flatMap(({ id, callId }) => [id, callId ?? id]);
-		const { began, calls } = await cutOffAt(this.#engineEntries(id), since, background);
+		const { began, calls, asked } = await cutOffAt(this.#engineEntries(id), since, background);
 		const ended = work.map(({ text }) => text);
-		if (began || input.selfStarted) return { prompt: continuePrompt(calls, ended), repeat: false };
+		// The first message is what the turn began with.
+		const added = input.selfStarted ? asked : asked - 1;
+		if (began || input.selfStarted) return { prompt: continuePrompt(calls, ended, added), repeat: false };
 		// A command of the CLI's own cannot carry a note, and may not run twice.
 		if (input.prompt.startsWith("/")) return "tiny stopped as this command began. Send it again if it did not run.";
 		return { prompt: repeatPrompt(input.prompt), repeat: true };

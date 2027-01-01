@@ -44,6 +44,11 @@ command, and looks at `steps.txt` and the running processes before it does anyth
 - SIGKILL leaves the command running. agy saw that, and waited for it instead of running it twice.
 - On SIGTERM agy still answers `session/prompt`, with `end_turn`, as if the turn had come to its end.
 
+Inside tiny, ended by Ctrl+C or `kill -9` of the daemon, the command ends with agy. agy looks at `steps.txt` and the
+processes, then runs what is missing, or sometimes all of it again. A message it took in before the restart ("Reply with
+exactly: BRAVO") made it drop the task before it, which it does not do without a restart. So `continuePrompt` says
+that such messages add to the answer.
+
 So tiny lets agy go on by itself after a restart (`Engine.continues`). Should a later agy forget the command, or run it
 again without looking, take `continues` out of `index.ts`.
 

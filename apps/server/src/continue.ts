@@ -10,8 +10,8 @@ type Block = { type: string; id?: string; name?: string; arguments?: unknown };
 
 const MAX_CALL_TEXT = 500;
 
-/** What a turn that began at `since` had done when it was cut off. */
-export type CutOff = { began: boolean; calls: string[] };
+/** What a turn that began at `since` had done when it was cut off. `asked`: how many messages of the user are in it. */
+export type CutOff = { began: boolean; calls: string[]; asked: number };
 
 /** `background`: calls whose work went on beside the answer, which is told apart. */
 export async function cutOffAt(
@@ -22,18 +22,20 @@ export async function cutOffAt(
 	const results = new Set(background);
 	const calls: string[] = [];
 	let began = false;
+	let asked = 0;
 	for await (const entry of newestFirst) {
 		const message = entry.model?.[0] as Message | undefined;
 		if (!message) continue;
 		if ((message.timestamp ?? 0) < since) break;
 		if (entry.kind === AGENT_ENTRY_KINDS.toolResult) results.add(String(message.toolCallId));
+		if (entry.kind === AGENT_ENTRY_KINDS.user) asked++;
 		if (entry.kind !== AGENT_ENTRY_KINDS.assistant) continue;
 		began = true;
 		const blocks = Array.isArray(message.content) ? message.content : [];
 		const open = blocks.filter((block) => block.type === "toolCall" && !results.has(String(block.id)));
 		calls.unshift(...open.map(callText));
 	}
-	return { began, calls };
+	return { began, calls, asked };
 }
 
 function callText({ name, arguments: args }: Block): string {
@@ -44,8 +46,12 @@ function callText({ name, arguments: args }: Block): string {
 const FROM_TINY = "[This is from tiny, the app you run in, not from the user.]";
 const list = (items: readonly string[]) => items.map((item) => `- ${item}`);
 
-/** For an answer that had begun. `ended`: the work in the background that the restart ended. */
-export function continuePrompt(calls: readonly string[], ended: readonly string[]): string {
+/**
+ * For an answer that had begun. `ended`: the work in the background that the restart ended. `added`: how many messages
+ * the user sent into the answer. agy took the last one ("Reply with exactly: BRAVO") for all that was left to do. Only
+ * such messages are spoken of: told to finish all that the user had asked for, it went on with a task they had stopped.
+ */
+export function continuePrompt(calls: readonly string[], ended: readonly string[], added = 0): string {
 	return [
 		`${FROM_TINY} tiny restarted in the middle of your answer, and you with it. What you did until then is above.`,
 		...(calls.length > 0
@@ -57,6 +63,11 @@ export function continuePrompt(calls: readonly string[], ended: readonly string[
 			: []),
 		...(ended.length > 0
 			? ["This ran in the background and ended. Start it again if it is still needed:", ...list(ended)]
+			: []),
+		...(added > 0
+			? [
+					`While you worked on this answer, the user sent ${added === 1 ? "one more message" : `${added} more messages`}. That adds to what this answer was for, and replaces it only if it says so. Do all of that, but do not answer again what you have answered already.`,
+				]
 			: []),
 		"If you were waiting for an answer of the user, ask again. Otherwise go on from where you were, and finish what the user asked for.",
 	].join("\n");
