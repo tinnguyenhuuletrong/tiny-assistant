@@ -346,6 +346,7 @@ describe("engine sessions", () => {
 			expect(doc.failure).toBeNull();
 			expect(calls.map(({ resume }) => resume)).toEqual(["fake-session", "fake-session"]);
 			expect(calls[0]!.prompt).toContain('cut off before their result came:\n- Bash {"command":"run stuck"}\nEach');
+			expect(calls[0]!.prompt).not.toContain("more message");
 			expect(calls[1]!.prompt).toBe("and then this");
 			const entries = await texts(id);
 			expect(entries.filter((entry) => entry.includes('"role":"user"'))).toHaveLength(2);
@@ -353,6 +354,22 @@ describe("engine sessions", () => {
 			const { items } = await service!.entries(id, undefined, 50);
 			const shown = JSON.stringify(buildDisplay(items, { [AGENT_DOC]: doc } as never));
 			expect(shown).toContain('"args":{"command":"run stuck"},"status":"stopped"');
+		});
+
+		test("is told that a message sent into the answer adds to it", async () => {
+			fx = fixture();
+			await open(async function* (input: TurnInput): AsyncGenerator<TurnEvent> {
+				yield { type: "steered", id: (await input.steering.next())!.id };
+				yield* stuckTurn(input);
+			});
+			const { id } = await service!.createSession({ engine: "fake", text: "work" });
+			await until("the turn", async () => (await agentDoc(id))?.run);
+			await service!.send(id, "and this", "steer", "r2");
+			await until("the command", async () => (await texts(id)).some((entry) => entry.includes("toolResult")));
+			await service!.close();
+			const calls = await open(toolTurn);
+			await ended(id);
+			expect(calls[0]!.prompt).toContain("the user sent one more message. That adds to");
 		});
 
 		test("goes on once: cut off again, it waits for you", async () => {
