@@ -54,6 +54,8 @@ function replay(lines: Line[]): typeof query {
 
 function claude(lines: Line[]) {
 	return createClaudeCodeEngine({
+		driver: "sdk",
+		idleMs: 60_000,
 		command: process.execPath, // any executable: the replay never starts it
 		permissionMode: "bypassPermissions",
 		setup: "minimal",
@@ -75,6 +77,7 @@ function turnInput(prompt: string, inbox: Inbox<SteerMessage>): TurnInput {
 		resume: null,
 		mcp: [],
 		tools: [],
+		history: async () => "",
 		signal: new AbortController().signal,
 		steering: { next: () => inbox.next(), close: () => void inbox.close() },
 	};

@@ -68,6 +68,11 @@ export class AgyTranslator {
 		readonly details: (key: string) => McpToolDetails | undefined = () => undefined,
 	) {}
 
+	/** A tool call waits for its result. */
+	get calling(): boolean {
+		return this.#open.size > 0 || this.#sent.size > 0;
+	}
+
 	/** A message sent mid-turn goes in now: end the message being written, so the user's comes after it. */
 	cut(): TurnEvent[] {
 		if (!this.#message || this.#message.content.length === 0) return [];

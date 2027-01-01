@@ -1,7 +1,7 @@
 /**
  * Claude Code's OpenTelemetry export (https://code.claude.com/docs/en/monitoring-usage), for both ways tiny runs
- * Claude Code: the Claude Code engine (the Agent SDK, one `claude` process per turn, given `telemetryEnv` with the
- * turn's tags) and the `claude-code` model provider of Tiny chats (pi-claude-code, one `claude -p` process per model
+ * Claude Code: the Claude Code engine (the Agent SDK, one open `claude` process per chat, given `telemetryEnv` with
+ * the process's tags) and the `claude-code` model provider of Tiny chats (pi-claude-code, one `claude -p` process per model
  * call, which inherits the daemon's environment: `enableDaemonTelemetry`).
  */
 import type { ClaudeTelemetry } from "./config.ts";
@@ -9,8 +9,8 @@ import type { ClaudeTelemetry } from "./config.ts";
 /**
  * The environment that turns Claude Code's export on: metrics, events (logs), and traces over OTLP/HTTP protobuf to
  * `otel.endpoint`. Metrics are cumulative, which Prometheus-style backends store (Claude Code defaults to delta).
- * Every signal is exported each second, as the Agent SDK docs advise for short-lived processes: a turn's process lives
- * only for the turn, and what is still batched when it is killed is lost. Every variable already set in `base` (the
+ * Every signal is exported each second, as the Agent SDK docs advise for short-lived processes: what is still
+ * batched when a process is killed is lost. Every variable already set in `base` (the
  * daemon's environment or `.env`) wins, except `OTEL_RESOURCE_ATTRIBUTES`, which gets `tags` (replacing base entries with the same
  * key), so a backend can tie what Claude Code did to the tiny session that ran it.
  */

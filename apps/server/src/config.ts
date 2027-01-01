@@ -52,6 +52,8 @@ export type Config = {
 	maxUploadBytes: number;
 	/** Engines offered for new sessions besides `pi` (always on): `claude-code` by default. */
 	engines: string[];
+	/** How long a chat's vendor CLI stays open after its last turn, when it has no background work (`cliIdleMinutes`). */
+	cliIdleMs: number;
 	/** The agy engine (`agy`, Google's Antigravity CLI). */
 	agy: {
 		/** `agy` executable, a name on the PATH or a path. */
@@ -61,6 +63,8 @@ export type Config = {
 	claude: {
 		/** `claude` executable, a name on the PATH or a path. */
 		command: string;
+		/** What runs it: the Claude Agent SDK, or the plain CLI over its JSON lines. */
+		driver: "sdk" | "cli";
 		permissionMode: "default" | "acceptEdits" | "bypassPermissions" | "plan" | "dontAsk" | "auto";
 		/**
 		 * `minimal`: Claude Code's own prompt and tools, the project's CLAUDE.md and settings, tiny's MCP servers.
@@ -139,10 +143,12 @@ const ConfigFile = obj({
 	),
 	models: opt(obj({ providers: opt(arr(str())), default: opt(str()) })),
 	engines: opt(arr(oneOf(["claude-code", "agy"]))),
+	cliIdleMinutes: opt(num({ minimum: 0, maximum: 10_080 })),
 	agy: opt(obj({ command: opt(str({ minLength: 1 })) })),
 	claude: opt(
 		obj({
 			command: opt(str({ minLength: 1 })),
+			driver: opt(oneOf(["sdk", "cli"])),
 			permissionMode: opt(oneOf(["default", "acceptEdits", "bypassPermissions", "plan", "dontAsk", "auto"])),
 			setup: opt(oneOf(["minimal", "full"])),
 			chrome: opt(oneOf(["on", "off", "settings", true, false])),
@@ -360,9 +366,11 @@ export function parseConfig(
 		defaultModel: file.models?.default || undefined,
 		maxUploadBytes: Math.round((file.uploads?.maxMb ?? 30) * 1024 * 1024),
 		engines: file.engines ?? ["claude-code"],
+		cliIdleMs: (file.cliIdleMinutes ?? 30) * 60_000,
 		agy: { command: file.agy?.command ?? "agy" },
 		claude: {
 			command: file.claude?.command ?? (env.PI_CLAUDE_CODE_COMMAND || "claude"),
+			driver: file.claude?.driver ?? "sdk",
 			permissionMode: file.claude?.permissionMode ?? "bypassPermissions",
 			setup: file.claude?.setup ?? "minimal",
 			chrome: chrome === "settings" ? undefined : chrome === "on" || chrome === true,

@@ -3,6 +3,7 @@
  * chat's view from the client and draws again what changed: the list per message, the rest per part.
  */
 import {
+	type AgentBackground,
 	type AttachmentInfo,
 	buildDisplay,
 	chatChrome,
@@ -18,6 +19,7 @@ import {
 	CircleAlert,
 	Ellipsis,
 	Gauge,
+	Hourglass,
 	Layers,
 	MessageCircleQuestion,
 	PanelLeft,
@@ -38,6 +40,7 @@ import { spinner } from "../ui/Spinner.ts";
 import { composer, type SlashCommand } from "./Composer.ts";
 import { type MessageListView, messageList } from "./MessageList.ts";
 import { connectorsPicker, modelPicker, thinkingPicker } from "./Pickers.ts";
+import { questionCard } from "./QuestionCard.ts";
 import { questionBox } from "./WorkflowRunCard.ts";
 
 export const CHAT_COMMANDS: SlashCommand[] = [
@@ -62,6 +65,26 @@ function cached<T>(): (signature: string, draw: () => T) => T {
 		if (last?.signature !== signature) last = { signature, value: draw() };
 		return last.value;
 	};
+}
+
+/** What the chat's CLI goes on with after its answer, and a button that ends it. */
+function backgroundLine(work: readonly AgentBackground[], busy: boolean, sessionId: number): HTMLElement {
+	const text = work.map((item) => item.text).join("; ");
+	return h(
+		"div",
+		{ class: "chat-status-line chat-background" },
+		icon(Hourglass, { size: 3.5 }),
+		h("span", { class: "truncate", title: text }, `In the background: ${text}`),
+		button(
+			{
+				variant: "ghost",
+				disabled: busy,
+				title: busy ? "Stop the running turn first" : "End this chat's background work",
+				onclick: () => void attempt(() => client.stopBackground(sessionId)),
+			},
+			"Stop",
+		),
+	);
 }
 
 export function chatView(sessionId: number): View {
@@ -269,7 +292,9 @@ export function chatView(sessionId: number): View {
 			const questionCardIsLast = questionIndex === items.length - 1;
 			const lastItem = items[items.length - 1];
 			const streamingNow = lastItem?.type === "assistant" && lastItem.streaming;
-			const waiting = Boolean(session?.waitingForInput && !live?.busy);
+			const asked = live?.question ?? null;
+			const waiting = Boolean(asked || (session?.waitingForInput && !live?.busy));
+			const background = live?.background ?? [];
 			const answerHere = waiting && pendingQuestion && !questionCardIsLast;
 			const working = !waiting && busy && !streamingNow && !live?.retry && !live?.compacting;
 			const footer = footerPart(
@@ -278,8 +303,11 @@ export function chatView(sessionId: number): View {
 					live?.compacting ?? false,
 					waiting,
 					answerHere ? `${pendingQuestion.runId}:${pendingQuestion.key}` : null,
+					asked?.id ?? null,
 					working,
 					live?.queued ?? 0,
+					background,
+					background.length > 0 && busy,
 				]),
 				() =>
 					live &&
@@ -289,18 +317,21 @@ export function chatView(sessionId: number): View {
 						live.retry &&
 							h("div", { class: "chat-status-line warn" }, spinner(3), `Retrying after an error: ${live.retry.error}`),
 						live.compacting && h("div", { class: "chat-status-line" }, spinner(3), "Compacting context…"),
-						waiting
-							? answerHere
-								? // The run card is further up (agent turns came after it): answer here, next to the composer.
-									h("div", { class: "chat-status-question" }, questionBox(pendingQuestion, sessionId))
-								: h(
-										"div",
-										{ class: "chat-status-line accent" },
-										icon(MessageCircleQuestion, { size: 3.5 }),
-										"Waiting for your answer",
-									)
-							: working && h("div", { class: "chat-status-line" }, spinner(3), "Working…"),
+						asked
+							? h("div", { class: "chat-status-question" }, questionCard(asked, sessionId))
+							: waiting
+								? answerHere
+									? // The run card is further up (agent turns came after it): answer here, next to the composer.
+										h("div", { class: "chat-status-question" }, questionBox(pendingQuestion, sessionId))
+									: h(
+											"div",
+											{ class: "chat-status-line accent" },
+											icon(MessageCircleQuestion, { size: 3.5 }),
+											"Waiting for your answer",
+										)
+								: working && h("div", { class: "chat-status-line" }, spinner(3), "Working…"),
 						live.queued > 0 && h("div", null, `${live.queued} message${live.queued === 1 ? "" : "s"} queued`),
+						background.length > 0 && backgroundLine(background, busy, sessionId),
 					),
 			);
 			if (bodyMode !== "list") {

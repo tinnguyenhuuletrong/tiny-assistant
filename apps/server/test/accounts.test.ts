@@ -28,6 +28,8 @@ function cli(name: string, out: string, code = 0) {
 
 const claude = (command: string) =>
 	createClaudeCodeEngine({
+		driver: "sdk",
+		idleMs: 60_000,
 		command,
 		permissionMode: "default",
 		setup: "minimal",
@@ -74,7 +76,8 @@ describe("accounts", () => {
 			"Gemini Models\tWeekly Limit Remaining\t68%\t2026-12-23T03:40:23Z",
 			"Claude and GPT models\tFive Hour Limit Remaining\t100%\t",
 		].join("\n");
-		const agy = (command: string) => createAgyEngine({ command, chatsDir: join(fx!.root, "agy"), secretNames: [] });
+		const agy = (command: string) =>
+			createAgyEngine({ command, chatsDir: join(fx!.root, "agy"), secretNames: [], idleMs: 60_000 });
 		expect(await agy(cli("agy", usage)).account?.()).toEqual({
 			signedIn: true,
 			details: [

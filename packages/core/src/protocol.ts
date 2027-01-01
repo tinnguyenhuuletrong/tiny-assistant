@@ -382,6 +382,24 @@ export const AGENT_ENTRY_KINDS = {
 
 export type AgentNoticeData = { level: "info" | "warn" | "error"; text: string };
 
+/** Work of a vendor CLI that goes on between turns: a background command or subagent, or a prompt it runs later. */
+export type AgentBackground = { id: string; kind: "task" | "schedule"; text: string };
+
+/** What a vendor CLI asks the user: questions of its own, a plan to approve, or a step that needs permission. */
+export type AgentQuestion = {
+	id: string;
+	title: string;
+	/** What it is about, in Markdown: the plan, or the step. */
+	detail?: string;
+	/** Besides an option, any text is an answer. With `multiSelect`, several options may be picked. */
+	questions: {
+		question: string;
+		header?: string;
+		options: { label: string; description?: string }[];
+		multiSelect?: boolean;
+	}[];
+};
+
 /** The view document that carries an engine session's live state, beside pi-durable's `pi.live`. */
 export const AGENT_DOC = "tiny.agent";
 
@@ -408,6 +426,10 @@ export type AgentLiveData = {
 	chrome?: boolean;
 	/** What fills the engine's context, as it reported after its last turn (Claude Code). */
 	context?: EngineContext;
+	/** What its CLI does in the background, turn or no turn; absent: nothing. */
+	background?: AgentBackground[];
+	/** What it waits for the user to answer. */
+	question?: AgentQuestion | null;
 };
 
 /** The account an engine's CLI is signed in to, as the CLI reports it (`claude auth status`, `agy usage`). */

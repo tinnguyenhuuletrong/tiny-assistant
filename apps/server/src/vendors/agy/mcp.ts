@@ -1,6 +1,6 @@
 /**
  * tiny's tools for agy: agy takes MCP servers per session (`session/new`, `session/load`), as HTTP endpoints. For each
- * turn tiny opens one loopback server on a free port, with a fresh token that agy sends as a header. Paths:
+ * `agy acp` tiny opens one loopback server on a free port, with a fresh token that agy sends as a header. Paths:
  *
  *   /mcp/tiny-<chat>    the chat's own tools (the custom UI's)
  *   /mcp/<server>       each MCP server of tiny.yaml, through tiny's connection

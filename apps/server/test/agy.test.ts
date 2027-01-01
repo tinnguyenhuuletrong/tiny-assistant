@@ -8,7 +8,7 @@ import { AgentDoc } from "../src/agent.ts";
 import type { AssistantService } from "../src/service.ts";
 import { createAgyEngine, groupModels, variantFor } from "../src/vendors/agy/index.ts";
 import { type AcpPromptResult, type AcpUpdate, AgyTranslator } from "../src/vendors/agy/translate.ts";
-import type { TurnEvent } from "../src/vendors/types.ts";
+import type { Engine, TurnEvent } from "../src/vendors/types.ts";
 import { startFakeMcp } from "./fake-mcp.ts";
 import { type Fixture, fixture, until } from "./helpers.ts";
 
@@ -95,6 +95,7 @@ describe("agy's stream", () => {
 
 let fx: Fixture;
 let service: AssistantService | undefined;
+let engine: Engine;
 let log: string;
 
 beforeEach(() => {
@@ -116,9 +117,11 @@ afterEach(async () => {
 });
 
 async function open(secretNames: string[] = []): Promise<AssistantService> {
-	const engine = createAgyEngine({
+	engine = createAgyEngine({
 		command: join(fx.root, "agy"),
 		chatsDir: join(fx.root, "data/agy"),
+		idleMs: 60_000,
+		quietMs: 300,
 		secretNames,
 	});
 	service = await fx.open({ engines: [engine] });
@@ -173,7 +176,7 @@ describe("agy chats", () => {
 		expect(variantFor(models, "gemini-4-hydrogen-high", "low")).toBe("gemini-4-hydrogen-high"); // a chat from before
 	});
 
-	test("offers agy's own models; a turn is recorded; the next one loads agy's session, without its replayed history", async () => {
+	test("offers agy's own models; a turn is recorded; a new process loads agy's session, without its replayed history", async () => {
 		await open();
 		// At start tiny asks agy for its models: one entry per model, its effort variants behind the thinking level.
 		const agyModels = () =>
@@ -200,6 +203,7 @@ describe("agy chats", () => {
 		]);
 		// A plain chat works in its own folder, outside the assistant folder.
 		expect(existsSync(join(fx.root, "data/agy", String(session.id)))).toBe(true);
+		engine.release!(session.id);
 		await service!.send(session.id, "hello again", "followUp", "r2");
 		await until("the second answer", async () => (await texts(session.id)).includes("You said: hello again"));
 		expect(sent().find((message) => message.method === "session/load")?.params?.sessionId).toBe(doc.resume);
@@ -218,9 +222,63 @@ describe("agy chats", () => {
 			}, BACKGROUND),
 		);
 		await service!.send(session.id, "still there?", "followUp", "r2");
-		await until("the answer", async () => (await texts(session.id)).includes("You said: still there?"));
+		const answer = await until("the answer", async () =>
+			(await texts(session.id)).find((text) => text.startsWith("You said: <earlier")),
+		);
+		expect(answer).toContain("User: hi\nYou: You said: hi");
+		expect(answer).toEndWith("still there?");
 		const { items } = await service!.entries(session.id, undefined, 50);
 		expect(JSON.stringify(items)).toContain("agy could not load its session");
+	});
+
+	test("one process for the chat's turns; what it leaves running shows, and its news is a turn of its own", async () => {
+		await open();
+		const session = await service!.createSession({ engine: "agy", text: "serve" });
+		await until("agy's own turn", async () => (await texts(session.id)).includes("The server is ready"));
+		const doc = await finished(session.id);
+		expect(doc.background).toEqual([{ id: "serve_1", kind: "task", text: "bun run dev" }]);
+		await service!.send(session.id, "hello", "followUp", "r2");
+		await until("the answer", async () => (await texts(session.id)).includes("You said: hello"));
+		await finished(session.id);
+		const opened = sent().filter(
+			(message) => message.method === "session/new" && /\/\d+$/.test(String(message.params?.cwd)),
+		);
+		expect(opened).toHaveLength(1);
+		expect(sent().some((message) => message.method === "session/load")).toBe(false);
+
+		await service!.stopBackground(session.id);
+		const { items } = await service!.entries(session.id, undefined, 50);
+		expect(JSON.stringify(items)).toContain("Stopped in the background: bun run dev");
+		expect((await finished(session.id)).background).toEqual([]);
+	});
+
+	test("agy's question goes to the user, and the answer back to agy", async () => {
+		await open();
+		const session = await service!.createSession({ engine: "agy", text: "ask" });
+		const question = await until("the question", async () => {
+			const doc = await service!.harness.snapshot(AgentDoc, session.id as never, BACKGROUND);
+			return doc?.question;
+		});
+		expect(question).toMatchObject({
+			questions: [{ question: "Which color?", options: [{ label: "Red" }, { label: "Blue" }] }],
+		});
+		expect(service!.session(session.id)?.waitingForInput).toBe(true);
+		await service!.answerQuestion(session.id, question!.id, { "Which color?": "Blue" });
+		expect((await finished(session.id)).question).toBeNull();
+		expect((await texts(session.id)).at(-1)).toContain('"optionId":"b"');
+	});
+
+	test("Stop while agy asks withdraws the question and keeps the process", async () => {
+		await open();
+		const session = await service!.createSession({ engine: "agy", text: "ask" });
+		const snapshot = () => service!.harness.snapshot(AgentDoc, session.id as never, BACKGROUND);
+		const question = await until("the question", async () => (await snapshot())?.question);
+		await service!.abort(session.id);
+		await until("no question", async () => (await snapshot())?.question === null);
+		await expect(service!.answerQuestion(session.id, question.id, { "Which color?": "Blue" })).rejects.toThrow();
+		await service!.send(session.id, "hello", "followUp", "r2");
+		await until("the answer", async () => (await texts(session.id)).includes("You said: hello"));
+		expect(sent().some((message) => message.method === "session/load")).toBe(false);
 	});
 
 	test("agy gets none of .env", async () => {
@@ -321,7 +379,10 @@ describe("the custom UI in agy chats", () => {
 		const [first, second] = (await texts(agyChat.id)).at(-1)!.split(" | ");
 		expect(first).toContain("error: Refused: the user changed the UI");
 		expect(second).toBe("done");
-		// Each turn has its own token, and the first one's no longer works.
+		// Each process has its own token, and an ended one's no longer works.
+		engine.release!(agyChat.id);
+		await service!.send(agyChat.id, "hello", "followUp", "r3");
+		await until("the third answer", async () => (await texts(agyChat.id)).includes("You said: hello"));
 		const loaded = sent().find((message) => message.method === "session/load")?.params?.mcpServers as typeof mcp;
 		expect(loaded[0]?.headers[0]?.value).toMatch(/^Bearer [0-9a-f]{48}$/);
 		expect(loaded[0]?.headers[0]?.value).not.toBe(mcp[0]?.headers[0]?.value);

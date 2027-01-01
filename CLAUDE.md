@@ -9,7 +9,8 @@
   - `apps/server`: the daemon. `service.ts` owns the pi-durable Harness, sessions, live feeds, indexing;
     `server.ts` is REST + WebSocket; `workflows.ts` is the workflow engine (one durable task per run, steps memoized
     with `runtime.memo`); `loader.ts` hot-reloads `assistant/`. `vendors/` holds the engines other than pi, one module per vendor CLI
-    (`claude-code.ts` over the Agent SDK, `agy/` over ACP), so a vendor's changes stay in its module; `agent.ts` runs their turns as durable tasks and records them as entries plus the `tiny.agent`
+    (`claude-code/` over the Agent SDK or the plain CLI, `agy/` over ACP), so a vendor's changes stay in its module.
+    Each chat keeps its CLI open between turns (`live.ts`); `agent.ts` runs their turns as durable tasks and records them as entries plus the `tiny.agent`
     live document, which the feed merges into the view. `mcp/` connects the MCP servers of `tiny.yaml` for both engines:
     connections, sign-in (OAuth, logins encrypted with `TINY_MASTER_KEY`; `client-id.ts` picks who tiny is to the login
     server), and apps (MCP Apps), whose pages are other people's code and run only in the sandbox on its own port
@@ -31,6 +32,6 @@
   equal to the defaults).
 - Every client change to the API goes through `protocol.ts` + `client.ts` first, so the web app and the TUI stay in
   sync. Live state is the pi-durable conversation view, forwarded as Chord delta ops; don't invent parallel state.
-- Server tests use pi-ai's faux provider (`apps/server/test/helpers.ts`) and a fake agy (`test/fake-agy.ts`, replaying
-  a recorded turn), so they cost nothing and need no login.
+- Server tests use pi-ai's faux provider (`apps/server/test/helpers.ts`) and fake CLIs (`test/fake-agy.ts`,
+  `test/fake-claude.ts`), so they cost nothing and need no login.
 - Don't call real models in tests. For a manual end-to-end check against a running daemon: `bun scripts/smoke.ts`.

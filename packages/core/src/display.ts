@@ -5,8 +5,10 @@
 import {
 	AGENT_DOC,
 	AGENT_ENTRY_KINDS,
+	type AgentBackground,
 	type AgentLiveData,
 	type AgentNoticeData,
+	type AgentQuestion,
 	type AppContext,
 	type AttachmentInfo,
 	type ConversationViewValue,
@@ -131,6 +133,10 @@ export type LiveSummary = {
 	queued: number;
 	failure: { reason: string; detail: string | null } | null;
 	turns: number;
+	/** A vendor CLI's work that goes on between turns. */
+	background: AgentBackground[];
+	/** What a vendor CLI waits for the user to answer. */
+	question: AgentQuestion | null;
 };
 
 type Msg = { role?: string; content?: unknown; [key: string]: unknown };
@@ -452,6 +458,8 @@ export function buildDisplay(entries: readonly ViewEntry[], docs: ConversationVi
 			for (const entry of current) {
 				const message = entry.model?.[0] as Msg | undefined;
 				if (message?.role !== "assistant" || !Array.isArray(message.content)) continue;
+				// A turn the CLI began by itself has no message of the user before it.
+				if (Number(message.timestamp) < agent.run.startedAt) continue;
 				for (const block of message.content as Msg[]) {
 					const tool = block.type === "toolCall" ? tools.get(String(block.id)) : undefined;
 					if (tool?.status === "pending") tool.status = "running";
@@ -515,6 +523,8 @@ export function summarizeLive(docs: ConversationViewValue["docs"]): LiveSummary 
 			queued: Math.max(0, agent.queue.length - (agent.run ? 0 : 1)),
 			failure: agent.failure && !busy ? { reason: agent.failure.reason, detail: agent.failure.detail ?? null } : null,
 			turns: agent.run?.turns ?? 0,
+			background: agent.background ?? [],
+			question: agent.question ?? null,
 		};
 	}
 	const live = (docs["pi.live"] ?? {}) as Record<string, unknown>;
@@ -530,6 +540,8 @@ export function summarizeLive(docs: ConversationViewValue["docs"]): LiveSummary 
 		queued: Array.isArray(inbox.items) ? inbox.items.length : 0,
 		failure: failure && !run ? { reason: failure.reason, detail: failure.detail ?? null } : null,
 		turns: run?.turns ?? 0,
+		background: [],
+		question: null,
 	};
 }
 

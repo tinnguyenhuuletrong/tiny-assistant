@@ -526,6 +526,16 @@ export class AssistantClient {
 		return `${this.#base}/api/sessions/${sessionId}/file?${params}`;
 	}
 
+	/** Answer what a vendor CLI asks (`AgentLiveData.question`): each question's text, and the choice or free text. */
+	answerQuestion(sessionId: number, questionId: string, answers: Record<string, string>): Promise<void> {
+		return this.#post(`/api/sessions/${sessionId}/answer`, { questionId, answers });
+	}
+
+	/** End a chat's CLI, and what it does in the background. The chat goes on with the next message. */
+	stopBackground(sessionId: number): Promise<void> {
+		return this.#post(`/api/sessions/${sessionId}/background/stop`, {});
+	}
+
 	search(query: string): Promise<SearchHit[]> {
 		return this.#get(`/api/search?q=${encodeURIComponent(query)}`);
 	}

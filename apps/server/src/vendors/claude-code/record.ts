@@ -40,6 +40,8 @@ async function record(name: string, prompt: string, steer?: { after: (event: Tur
 	};
 	const engine = createClaudeCodeEngine({
 		command: "claude",
+		driver: "sdk",
+		idleMs: 0,
 		permissionMode: "bypassPermissions",
 		setup: "minimal",
 		chrome: false,
@@ -60,6 +62,7 @@ async function record(name: string, prompt: string, steer?: { after: (event: Tur
 		mcp: [],
 		tools: [],
 		signal: new AbortController().signal,
+		history: async () => "",
 		steering: { next: () => inbox.next(), close: () => void inbox.close() },
 	})) {
 		console.log(

@@ -894,3 +894,49 @@
 .wf-run-send:disabled {
 	opacity: 0.4;
 }
+
+/* What a vendor CLI asks in the middle of its turn. */
+.question-card {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	border-top: 0;
+	color: var(--tiny-fg);
+}
+.question-detail {
+	max-height: 24rem;
+	overflow: auto;
+	border: 1px solid var(--tiny-border);
+	border-radius: 0.5rem;
+	background: var(--tiny-surface);
+	padding: 0.5rem 0.75rem;
+	font-size: 0.875rem;
+}
+.question-item {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+.question-options {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+.question-option {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	text-align: left;
+}
+.question-option[aria-pressed="true"] {
+	border-color: var(--tiny-accent);
+}
+.question-option-note {
+	color: var(--tiny-muted);
+	font-size: 0.75rem;
+	font-weight: 400;
+}
+.question-send {
+	display: flex;
+	justify-content: flex-end;
+}

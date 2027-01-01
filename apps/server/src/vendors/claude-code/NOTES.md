@@ -1,10 +1,24 @@
 # Claude Code: notes
 
-What tiny relies on, and what we saw. Tested with **Claude Code 2.1.353** and the Agent SDK **0.3.348** (pinned).
+What tiny relies on, and what we saw. Recorded with **Claude Code 2.1.353**, checked with **2.1.358**, and the Agent SDK **0.3.348** (pinned).
 
 ## How tiny runs it
 
-- One `claude` process per turn, started by the Agent SDK's `query()`, resumed by session id (`resume`).
+- One `claude` process per chat, kept open between turns (`session.ts`, `../live.ts`), started by the Agent SDK's
+  `query()` (`sdk.ts`) or by tiny without the SDK (`cli.ts`). A new one resumes by session id (`resume`). Before that
+  tiny waits until the old one is gone: it writes the session and its cost as it ends.
+- Resuming on every message, as tiny did before, lost what the CLI left running (background commands, wakeups,
+  schedules, the folder of its last `cd`), and the first `result` after a resume was sometimes one of its own.
+- Every turn begins with `system init`. One without a message of tiny's is Claude Code's own (a background command
+  ended, a wakeup came due): tiny runs a `selfStarted` turn for it.
+- `interrupt` ends the turn and keeps background work. Messages it still has queued would run next, so tiny interrupts
+  until `still_queued` is empty.
+- Live changes: `setModel`, `applyFlagSettings({ effortLevel })`, `setMcpServers`. Giving a server of the same name again
+  keeps its old tools, so tiny sends none first, then the new set. Folder, Chrome, and project files need a new process.
+- Background work comes from `background_tasks_changed`; schedules from the Stop hook's `session_crons`.
+- Questions come through `canUseTool`: `AskUserQuestion` (the answers by question text), `ExitPlanMode`, and steps the
+  permission mode does not allow.
+- A session that is gone: a `result` with the error "No conversation found", or the process ends saying so.
 - Input is streamed (an async iterable of user messages), each with a `uuid`. The first is the turn's message; more
   come from `TurnInput.steering` while the turn runs.
 - Every frame of a turn carries `user_message_uuids`: the messages the turn has taken in so far. A message sent
@@ -13,7 +27,6 @@ What tiny relies on, and what we saw. Tested with **Claude Code 2.1.353** and th
 - A `result` ends one Claude Code turn. If a message sent mid-turn is not in the result's `user_message_uuids` (it came
   too late), Claude Code runs it as another turn on the same input: tiny reads on, and the tiny turn ends at the result
   that has answered them all. Usage is summed; cost is Claude Code's running total.
-- Streaming input keeps the CLI waiting for more, so tiny ends it (`close()`) when the turn is over.
 - Slash commands (`/compact`) work as streamed messages.
 - `setup: minimal`: `settingSources: ["project", "local"]` and `strictMcpConfig`. The CLI still loads its 8 built-in
   plugins and 20 skills (about 20k tokens of context, against 28k with a full user setup).

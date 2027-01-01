@@ -8,7 +8,7 @@ import { INLINE_IMAGE_TYPES } from "../attachments.ts";
 import type { Config } from "../config.ts";
 import { createAgyEngine } from "./agy/index.ts";
 import { createClaudeCodeEngine } from "./claude-code/index.ts";
-import type { Engine } from "./types.ts";
+import type { Engine, EngineEvents } from "./types.ts";
 
 export type { Engine } from "./types.ts";
 
@@ -23,12 +23,15 @@ export const PI_MEDIA = { inline: INLINE_IMAGE_TYPES };
 export function createEngines(config: Config): Engine[] {
 	const engines: Engine[] = [];
 	if (config.engines.includes("claude-code"))
-		engines.push(createClaudeCodeEngine({ ...config.claude, secretNames: config.secretNames }));
+		engines.push(
+			createClaudeCodeEngine({ ...config.claude, idleMs: config.cliIdleMs, secretNames: config.secretNames }),
+		);
 	if (config.engines.includes("agy"))
 		engines.push(
 			createAgyEngine({
 				command: config.agy.command,
 				chatsDir: join(config.dataDir, "agy"),
+				idleMs: config.cliIdleMs,
 				secretNames: config.secretNames,
 			}),
 		);
@@ -46,6 +49,15 @@ export class EngineRegistry {
 		readonly pi = true,
 	) {
 		for (const engine of engines) this.#engines.set(engine.id, engine);
+	}
+
+	connect(events: EngineEvents): void {
+		for (const engine of this.#engines.values()) engine.connect?.(events);
+	}
+
+	/** End the CLIs kept open: the daemon is stopping. */
+	close(): void {
+		for (const engine of this.#engines.values()) engine.close?.();
 	}
 
 	/** An external engine by id; undefined for `pi` and unknown ids. */
