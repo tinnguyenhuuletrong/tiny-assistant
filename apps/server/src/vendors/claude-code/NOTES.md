@@ -41,7 +41,7 @@ What tiny relies on, and what we saw. Recorded with **Claude Code 2.1.353**, che
 - Ended in the middle of a turn and resumed, Claude Code still has the turn. SIGTERM or SIGKILL: the cut-off call has a
   result that says so ("This command was cut off", or that its outcome is unknown), and Claude goes on with the next
   message. After an `interrupt` the result says that the user rejected the call, so tiny sends none when it stops
-  (`Engine.stopping`). `CLAUDE_CODE_RESUME_INTERRUPTED_TURN` is not used: it dropped the cut-off call, and the command
+  (`Engine.stopping`), and starts `claude` out of reach of the terminal's Ctrl+C, which does the same. `CLAUDE_CODE_RESUME_INTERRUPTED_TURN` is not used: it dropped the cut-off call, and the command
   ran twice.
 - Slash commands (`/compact`) work as streamed messages.
 - `setup: minimal`: `settingSources: ["project", "local"]` and `strictMcpConfig`. The CLI still loads its 8 built-in

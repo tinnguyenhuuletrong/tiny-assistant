@@ -48,6 +48,8 @@ export class AcpClient {
 			cwd: options.cwd,
 			env: options.env as NodeJS.ProcessEnv,
 			stdio: ["pipe", "pipe", "pipe"],
+			// Out of reach of the terminal's Ctrl+C: tiny ends it.
+			detached: true,
 		});
 		this.#child.stderr.on("data", (chunk: Buffer) => {
 			this.#stderr.push(String(chunk));

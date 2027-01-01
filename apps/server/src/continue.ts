@@ -47,7 +47,7 @@ export function continuePrompt(calls: readonly string[], ended: readonly string[
 			? [
 					"These tool calls were cut off before their result came:",
 					...list(calls),
-					"Each may have done its work in full, in part, or not at all, and a command may still be running. Look at what it did before you do it again.",
+					"Each may have done its work in full, in part, or not at all, and a command may still be running. Look at what it did before you do it again. If the conversation says that the user rejected or interrupted one, that was this restart.",
 				]
 			: []),
 		...(ended.length > 0

@@ -15,7 +15,13 @@ export const runSdk: RunClaude = ({ prompt, options, started: tell }) => {
 		options: {
 			...options,
 			spawnClaudeCodeProcess: ({ command, args, cwd, env }) => {
-				const started = spawn(command, args, { ...(cwd ? { cwd } : {}), env, stdio: ["pipe", "pipe", "pipe"] });
+				const started = spawn(command, args, {
+					...(cwd ? { cwd } : {}),
+					env,
+					stdio: ["pipe", "pipe", "pipe"],
+					// As in `cli.ts`: out of reach of the terminal's Ctrl+C.
+					detached: true,
+				});
 				started.stderr.on("data", (chunk: Buffer) => options.stderr?.(String(chunk)));
 				started.once("exit", () => exited.resolve());
 				started.once("error", () => exited.resolve());
