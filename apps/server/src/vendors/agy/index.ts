@@ -132,6 +132,7 @@ export function createAgyEngine(options: AgyEngineOptions): Engine {
 			onModels: learn,
 			...(options.quietMs === undefined ? {} : { quietMs: options.quietMs }),
 			turnStarted: () => events.turnStarted(sessionId),
+			cutOff: () => clis.stopping,
 			lost: (work) => events.lost(sessionId, work),
 			stopped: (work) => events.stopped(sessionId, work),
 			ask: (question, signal) => events.ask(sessionId, question, signal),
@@ -188,6 +189,9 @@ export function createAgyEngine(options: AgyEngineOptions): Engine {
 			events = connected;
 		},
 		release: (sessionId) => void clis.release(sessionId),
+		stopping: () => {
+			clis.stopping = true;
+		},
 		close: () => clis.close(),
 	};
 }

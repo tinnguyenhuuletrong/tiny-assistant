@@ -68,6 +68,11 @@ export class EngineRegistry {
 		}
 	}
 
+	/** The daemon is about to stop: the turns that end now are cut off (`Engine.stopping`). */
+	stopping(): void {
+		for (const engine of this.#engines.values()) engine.stopping?.();
+	}
+
 	/** End the CLIs kept open: the daemon is stopping. */
 	close(): void {
 		for (const engine of this.#engines.values()) engine.close?.();

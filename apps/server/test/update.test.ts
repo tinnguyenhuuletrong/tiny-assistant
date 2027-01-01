@@ -41,6 +41,8 @@ const server = Bun.serve({
 	hostname: "127.0.0.1",
 	async fetch(request) {
 		const { pathname, searchParams } = new URL(request.url);
+		if (pathname === "/busy") updater.answering = () => 1;
+		if (pathname === "/now") return Response.json(updater.hurry());
 		if (pathname === "/look") return Response.json(await updater.look());
 		if (pathname === "/start") {
 			const run = updater.start({ to: searchParams.get("to")!, testOnly: searchParams.has("test") });
@@ -191,6 +193,35 @@ describe.concurrent("updating tiny", () => {
 		expect(tiny.git(tiny.root, "branch", "--show-current")).toBe("main");
 		expect(readdirSync(join(tiny.root, ".tiny-update"))).toEqual(["journal.json"]);
 		expect(tiny.git(tiny.root, "worktree", "list").split("\n")).toHaveLength(1);
+	}, 40_000);
+
+	test("lets answers finish before the restart, unless told to hurry", async () => {
+		const tiny = await setup();
+		tiny.run();
+		await tiny.settled(() => true);
+		await tiny.ask("/busy");
+		expect(await tiny.ask<boolean>("/now")).toBe(false);
+		await tiny.ask(`/start?to=${tiny.publish("two")}`);
+		const waits = () => tiny.ask<State>("/").then((state) => state.running?.step === "wait");
+		await until("the wait", waits, 20_000);
+		await Bun.sleep(400);
+		expect(await waits()).toBe(true);
+		expect(await tiny.ask<boolean>("/now")).toBe(true);
+		expect(await tiny.settled((now) => now.last !== null)).toMatchObject({ name: "two", last: { ok: true } });
+	}, 40_000);
+
+	test("stops when tiny's files changed during the wait, and answers again", async () => {
+		const tiny = await setup();
+		tiny.run();
+		await tiny.settled(() => true);
+		await tiny.ask("/busy");
+		await tiny.ask(`/start?to=${tiny.publish("two")}`);
+		await until("the wait", () => tiny.ask<State>("/").then((state) => state.running?.step === "wait"), 20_000);
+		writeFileSync(join(tiny.root, "package.json"), "{}");
+		await tiny.ask("/now");
+		const state = await tiny.settled((now) => now.last !== null);
+		expect(state).toMatchObject({ name: "one", last: { ok: false, stage: "test" } });
+		expect(state.last?.reason).toContain("changes of your own");
 	}, 40_000);
 
 	for (const [how, reason] of [

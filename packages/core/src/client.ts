@@ -556,6 +556,11 @@ export class AssistantClient {
 		return this.#post("/api/update", { to });
 	}
 
+	/** Restart now: the update waits for answers that run (step `wait`). */
+	hurryUpdate(): Promise<void> {
+		return this.#post("/api/update/now", {});
+	}
+
 	search(query: string): Promise<SearchHit[]> {
 		return this.#get(`/api/search?q=${encodeURIComponent(query)}`);
 	}

@@ -90,7 +90,8 @@ that tiny's folder is on. tiny keeps working while it
 2. starts it there with your settings, your tools and a copy of your data, without running any chat. If that fails, the
    update ends here and nothing was touched.
 
-Then tiny stops for a few seconds: it backs up the database, switches, and starts the new version. If that one does not start
+Then answers of Claude Code and agy that are still running get up to 10 minutes to finish (**Update now** skips the wait);
+what you send those chats meanwhile is answered after the restart. tiny stops for a few seconds: it backs up the database, switches, and starts the new version. If that one does not start
 within a minute, or stops or hangs in the 15 seconds after, the old version and its data come back, and the app says
 why. This also holds when the computer goes down in the middle: the next start goes back.
 
@@ -100,8 +101,9 @@ with the same tests and the same way back, and tells you in that chat how it wen
 
 Good to know:
 
-- At the restart, Tiny chats and workflows continue by themselves. Claude Code and agy chats stop in the middle of an
-  answer: send a message there to go on.
+- At the restart, Tiny chats and workflows continue by themselves, and so do Claude Code chats that were in the middle
+  of an answer. An agy chat stops there: send it a message to go on. What Claude Code or agy ran in the background ends
+  ([more](engines.md#the-open-process)).
 - What you send while the new version is being watched waits until it is clear that it stays. What resumed chats did in
   those seconds is done again if tiny goes back.
 - tiny does not update over changes of your own in its files (your `assistant/` folder does not count), or from a branch

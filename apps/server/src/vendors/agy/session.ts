@@ -42,6 +42,8 @@ export type AgySessionOptions = {
 	turnStarted(): void;
 	/** Its background work, or whether it is busy, changed. */
 	changed(): void;
+	/** tiny stops, which ends the turn: nobody asked agy to stop it. */
+	cutOff(): boolean;
 	/** It ended although nobody asked it to, and with it this work. */
 	lost(work: AgentBackground[]): void;
 	/** Stopping the turn ended this work too. */
@@ -175,7 +177,10 @@ export class AgySession implements LiveCli {
 		} finally {
 			input.signal.removeEventListener("abort", wake);
 			input.steering.close();
-			if (!finished && this.#open) this.#stop();
+			if (!finished && this.#open) {
+				if (this.#options.cutOff()) this.close();
+				else this.#stop();
+			}
 			this.#turnRunning = false;
 			this.#selfStarted = false;
 			for (const update of this.#updates.splice(0)) this.#receive(update);

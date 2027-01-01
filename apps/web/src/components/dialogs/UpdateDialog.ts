@@ -97,7 +97,11 @@ export function openUpdateDialog(): DialogHandle {
 				"will pause for the restart and continue after it.",
 			),
 			line(
-				work.filter((item) => !item.resumes),
+				work.filter((item) => !item.resumes && item.waits),
+				"may finish first, for up to 10 minutes. After that it stops: send a message there to continue.",
+			),
+			line(
+				work.filter((item) => !item.resumes && !item.waits),
 				"will stop at the restart. Send a message there to continue.",
 			),
 		];
@@ -133,18 +137,33 @@ export function openUpdateDialog(): DialogHandle {
 			seen = update.running.id;
 			const { step } = update.running;
 			// The switch is when tiny itself is away; what comes next, the next tiny tells.
-			return show([
-				steps(step),
-				h(
-					"p",
-					{ class: "muted small" },
-					step === "switch" || offline
-						? "tiny restarts now and is back in a moment."
-						: step === "watch"
-							? "Messages you send now are answered once the new version has proved itself."
-							: "You can go on working, or close this.",
-				),
-			]);
+			const waits = step === "wait" && !offline;
+			return show(
+				[
+					steps(step),
+					h(
+						"p",
+						{ class: "muted small" },
+						step === "switch" || offline
+							? "tiny restarts now and is back in a moment."
+							: step === "watch"
+								? "Messages you send now are answered once the new version has proved itself."
+								: waits
+									? "Claude Code and agy may finish their answers, for up to 10 minutes. What you send them now is answered after the restart."
+									: "You can go on working, or close this.",
+					),
+				],
+				waits &&
+					button(
+						{
+							onclick: (event: MouseEvent) => {
+								(event.currentTarget as HTMLButtonElement).disabled = true;
+								void attempt(() => client.hurryUpdate());
+							},
+						},
+						"Update now",
+					),
+			);
 		}
 		const last = update?.last;
 		if (last && last.id === seen) {

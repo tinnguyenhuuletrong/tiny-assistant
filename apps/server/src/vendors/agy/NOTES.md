@@ -34,6 +34,13 @@ What tiny relies on, and what we saw. Tested with **agy 1.6.7** (`agy --version`
 - Working folder: the chat's project, or `<dataDir>/agy/<chat id>` for a plain chat. Never the assistant folder:
   with every step allowed, agy must not be able to rewrite `state.ts` or a view.
 
+## Cut off in the middle of a turn
+
+Not known yet: whether agy, ended in the middle of a turn, still knows the cut-off step after `session/load`. So tiny
+does not let it go on by itself after a restart (`Engine.continues` is not set). `bun apps/server/src/vendors/agy/cut-off.ts`
+finds out with the real agy, apart from tiny and its data. If it knows its request and the cut-off command both times,
+and looks before it runs the command again, set `continues: true` in `index.ts` and write here what it said.
+
 ## What we saw
 
 - Each model round trip takes about 3.5 to 4 s; the first use of a tool in a session adds a schema-file read.

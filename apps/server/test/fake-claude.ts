@@ -4,6 +4,7 @@
 //   keep    leaves a command running that does not end
 //   ask     asks the user a question, and says what came back
 //   wait    runs until it is interrupted
+//   stuck   runs a command that never ends
 //   tool    calls `ui_ping` of tiny's MCP server, and says what came back
 //   explore a subagent the turn waits for: it takes two steps, and its report is the call's result
 //   late    a subagent in the background, which takes a step and ends right after the turn's result
@@ -183,6 +184,10 @@ async function turn(text: string, uuid: string): Promise<void> {
 		say([{ type: "text", text: JSON.stringify(answer) }]);
 		result(uuids);
 		return;
+	}
+	if (text.startsWith("stuck")) {
+		say([use("toolu_s", "Bash", { command: "make everything" })]);
+		return new Promise(() => {});
 	}
 	if (text.startsWith("wait")) {
 		say([{ type: "text", text: "Working" }]);

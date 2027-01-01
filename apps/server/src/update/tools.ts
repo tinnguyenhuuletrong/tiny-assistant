@@ -25,7 +25,7 @@ export function createUpdateExtension(updater: Updater, work: () => Promise<Upda
 	const update = defineTool({
 		name: "update_tiny",
 		description:
-			"Update tiny to a commit that tiny_status showed. It installs and tests the new version beside the running one with a copy of the data, backs the data up, restarts tiny, and goes back by itself if the new version does not run. This chat continues after the restart, and you get the result. Takes a few minutes. Call it only when the user said in this chat that they want the update; with test_only, nothing is switched. Never update tiny with git or bun commands instead.",
+			"Update tiny to a commit that tiny_status showed. It installs and tests the new version beside the running one with a copy of the data, backs the data up, lets the answers of Claude Code and agy chats finish (up to 10 minutes), restarts tiny, and goes back by itself if the new version does not run. This chat continues after the restart, and you get the result. Takes a few minutes. Call it only when the user said in this chat that they want the update; with test_only, nothing is switched. Never update tiny with git or bun commands instead.",
 		parameters: obj({
 			commit: str({ description: "Full hash, from tiny_status" }),
 			test_only: opt(bool({ description: "Install and test the new version, but do not switch to it" })),
@@ -85,6 +85,11 @@ function describeResult(result: UpdateResult): string {
 		: `The new version ${to} did not run, so tiny went back to ${from} with the data from before the switch. ${result.reason}`;
 }
 
+function afterRestart({ waits, resumes }: UpdateWork): string {
+	const then = resumes ? "continues after a restart" : "a restart stops it";
+	return waits ? `an update waits up to 10 minutes for it to end; otherwise it ${resumes ? then : "stops"}` : then;
+}
+
 function describeStatus(updater: Updater, info: UpdateInfo, running: UpdateWork[], files: string): string {
 	const { last } = updater.state();
 	const lines = [
@@ -93,9 +98,7 @@ function describeStatus(updater: Updater, info: UpdateInfo, running: UpdateWork[
 	if (last) lines.push(`Last update, ${new Date(last.at).toISOString()}: ${describeResult(last)}`);
 	lines.push("", running.length > 0 ? "Working right now:" : "No chat is working right now.");
 	for (const item of running)
-		lines.push(
-			`- chat ${item.sessionId} "${item.title}" (${item.engine}), ${item.text}: ${item.resumes ? "continues after a restart" : "a restart stops it"}`,
-		);
+		lines.push(`- chat ${item.sessionId} "${item.title}" (${item.engine}), ${item.text}: ${afterRestart(item)}`);
 	lines.push("");
 	if (info.blocked) lines.push(`An update is not possible now: ${info.blocked}`);
 	if (!info.next) {

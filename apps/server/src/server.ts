@@ -431,6 +431,12 @@ export function startServer(service: AssistantService): Server<SocketData> {
 				return json({ ok: true }, 202);
 			},
 		},
+		"/api/update/now": {
+			POST: async () => {
+				if (!updater().hurry()) throw new HttpError(409, "The update does not wait for an answer");
+				return json({ ok: true });
+			},
+		},
 		"/api/search": {
 			GET: async (_request, url) => json(service.db.search((url.searchParams.get("q") ?? "").slice(0, 200))),
 		},

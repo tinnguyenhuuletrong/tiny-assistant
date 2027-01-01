@@ -291,6 +291,7 @@ export const UPDATE_STEPS = {
 	install: "Installing its packages",
 	build: "Building the web app",
 	test: "Testing it with a copy of your data",
+	wait: "Letting running answers finish",
 	switch: "Backing up your data and restarting",
 	watch: "Watching the new version",
 } as const;
@@ -336,7 +337,16 @@ export type UpdateInfo = {
 };
 
 /** A chat that works, and what a restart does to it. */
-export type UpdateWork = { sessionId: number; title: string; engine: string; text: string; resumes: boolean };
+export type UpdateWork = {
+	sessionId: number;
+	title: string;
+	engine: string;
+	text: string;
+	/** It goes on by itself after the restart. */
+	resumes: boolean;
+	/** The restart waits for it to end, for up to 10 minutes. */
+	waits: boolean;
+};
 
 export type SearchHit = {
 	sessionId: number;

@@ -306,6 +306,21 @@ for (const driver of ["sdk", "cli"] as const) {
 			expect(answer).toEndWith("who am I?");
 		});
 
+		test("an answer cut off by a restart goes on by itself, in the same session", async () => {
+			await open(driver);
+			const { id } = await service!.createSession({ engine: "claude-code", text: "stuck" });
+			await until("the command", async () => JSON.stringify(await doc(id)).includes("make everything"));
+			const session = (await doc(id))!.resume!;
+			await service!.close();
+			// Claude would take an interrupt for the user's wish to stop.
+			expect(logged().some(({ request }) => request?.subtype === "interrupt")).toBe(false);
+			await open(driver);
+			await says(id, "You said: [This is from tiny");
+			expect((await idle(id)).failure).toBeNull();
+			expect((await transcript(id)).join()).toContain('- Bash {"command":"make everything"}');
+			expect(started()[1]!.args!.join(" ")).toContain(session);
+		});
+
 		test("tiny's tools, a new model and thinking level reach the open process", async () => {
 			engine = claude(driver);
 			const run = async (turn: TurnInput) => JSON.stringify(await Array.fromAsync(engine.run(turn)));

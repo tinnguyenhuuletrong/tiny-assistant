@@ -70,6 +70,10 @@ export class AcpClient {
 		});
 	}
 
+	get pid(): number | undefined {
+		return this.#child.pid;
+	}
+
 	/** The last of what the agent wrote to stderr. */
 	stderr(): string {
 		return this.#stderr.join("");

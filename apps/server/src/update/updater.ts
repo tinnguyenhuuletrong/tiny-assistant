@@ -25,6 +25,8 @@ type Options = {
 	requestSwitch?: (update: Update) => void;
 	startMs?: number;
 	watchMs?: number;
+	/** How long running answers may go on before the restart cuts them off. */
+	finishMs?: number;
 };
 
 export class Updater {
@@ -38,6 +40,10 @@ export class Updater {
 	readonly #listeners = new Set<() => void>();
 	/** The user's tools and workflows that this version cannot load either. */
 	failedCode: () => string[] = () => [];
+	/** How many answers of vendor CLIs run: the restart would cut them off. */
+	answering: () => number = () => 0;
+	#hold: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+	#hurry = false;
 
 	constructor(options: Options) {
 		this.#options = options;
@@ -66,6 +72,18 @@ export class Updater {
 		if (this.#running?.step === "watch") this.#running = null;
 		this.#settled.resolve();
 		this.#changed();
+	}
+
+	/** Set from when an update waits to restart tiny: settles if it does not come to that. New answers wait for it. */
+	get holding(): Promise<void> | undefined {
+		return this.#hold?.promise;
+	}
+
+	/** Restart now, also if answers run. False: the update does not wait for any. */
+	hurry(): boolean {
+		if (this.#running?.step !== "wait") return false;
+		this.#hurry = true;
+		return true;
 	}
 
 	get root(): string {
@@ -162,12 +180,19 @@ export class Updater {
 		const end = (result: Pick<UpdateResult, "ok" | "reason" | "database">): UpdateResult => {
 			this.#last = { id, from, to, stage: "test", at: Date.now(), ...result };
 			this.#running = null;
+			this.#hold?.resolve();
+			this.#hold = undefined;
 			this.#changed();
 			return this.#last;
 		};
 		try {
 			const { database } = await this.#prepare(from, to, signal);
 			if (testOnly) return end({ ok: true, database });
+			await this.#letFinish(signal);
+			// Minutes may have passed.
+			const blocked = await this.#blocked(from, to);
+			if (blocked) throw new Error(blocked);
+			signal.throwIfAborted();
 			this.#step("switch");
 			const dirs = [...new Set([...movedDirs(this.root), ...movedDirs(nextFolder(this.root))])];
 			const { startMs = MINUTE, watchMs = 15_000 } = this.#options;
@@ -187,6 +212,18 @@ export class Updater {
 	#step(step: UpdateStep): void {
 		if (this.#running) this.#running = { ...this.#running, step };
 		this.#changed();
+	}
+
+	/** Hold new answers back, and let those that run end. */
+	async #letFinish(signal: AbortSignal): Promise<void> {
+		this.#hold = Promise.withResolvers();
+		this.#hurry = false;
+		this.#step("wait");
+		const until = Date.now() + (this.#options.finishMs ?? 10 * MINUTE);
+		do {
+			await Bun.sleep(100);
+			signal.throwIfAborted();
+		} while (this.answering() > 0 && !this.#hurry && Date.now() < until);
 	}
 
 	async #prepare(from: string, to: string, signal: AbortSignal): Promise<CheckReport> {
