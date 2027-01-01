@@ -536,6 +536,11 @@ export class AssistantClient {
 		return this.#post(`/api/sessions/${sessionId}/background/stop`, {});
 	}
 
+	/** Stop one subagent or command (`AgentBackground.stoppable`); the turn and the rest go on. */
+	stopWork(sessionId: number, workId: string): Promise<void> {
+		return this.#post(`/api/sessions/${sessionId}/background/${encodeURIComponent(workId)}/stop`, {});
+	}
+
 	search(query: string): Promise<SearchHit[]> {
 		return this.#get(`/api/search?q=${encodeURIComponent(query)}`);
 	}

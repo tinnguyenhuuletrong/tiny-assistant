@@ -34,6 +34,7 @@ import {
 	chatConnectors,
 	chatHash,
 	type DisplayItem,
+	durationText,
 	type EngineInfo,
 	failureText,
 	formatBytes,
@@ -198,8 +199,9 @@ function toolText(tool: ToolState, expanded: boolean): string {
 	const summary = toolSummary(tool);
 	const head = `${icon} ${c.bold(tool.name)}${summary ? c.dim(`(${summary})`) : ""}`;
 	const app = appLine(tool);
-	const output = tool.output.replace(/\s+$/, "");
-	if (!output) return head + app;
+	const steps = stepLines(tool, expanded);
+	const output = (tool.report ?? tool.output).replace(/\s+$/, "");
+	if (!output) return head + steps + app;
 	const lines = output.split("\n");
 	const limit = expanded ? 400 : tool.status === "running" ? 6 : 3;
 	const shown = tool.status === "running" ? lines.slice(-limit) : lines.slice(0, limit);
@@ -209,7 +211,20 @@ function toolText(tool: ToolState, expanded: boolean): string {
 		"  ⎿ ",
 		"    ",
 	);
-	return `${head}\n${body}${more ? `\n${more}` : ""}${app}`;
+	return `${head}${steps}\n${body}${more ? `\n${more}` : ""}${app}`;
+}
+
+/** What a subagent did, under its call: the last steps, or all of them. */
+function stepLines(tool: ToolState, expanded: boolean): string {
+	const steps = tool.steps ?? [];
+	const shown = expanded ? steps : steps.slice(-3);
+	const hidden = steps.length - shown.length + (tool.dropped ?? 0);
+	const lines = shown.map((step) => {
+		const mark = step.status === "running" ? "…" : step.status === "done" ? "✓" : step.status === "error" ? "✗" : "⏹";
+		return c.dim(`    ${mark} ${step.name} ${toolSummary(step)}`.slice(0, 200));
+	});
+	if (hidden > 0) lines.unshift(c.dim(`    … ${hidden} earlier steps`));
+	return lines.map((line) => `\n${line}`).join("");
 }
 
 /** Where to see the app of a tool's result: only the web app can draw it. */
@@ -224,7 +239,7 @@ function workflowRunText(run: WorkflowRun, expanded: boolean): string {
 	const spin = SPINNER[ui.spinner % SPINNER.length]!;
 	const phase: Record<WorkflowRun["phase"], string> = {
 		running: c.accent(`${spin} running`),
-		waiting: c.inverse(c.accent(" waiting for you ")),
+		waiting: c.needsYou(" waiting for you "),
 		rolling_back: c.yellow(`${spin} rolling back`),
 		completed: c.green("✓ completed"),
 		failed: c.red("✗ failed"),
@@ -375,7 +390,7 @@ class ItemView {
 			const lines = part.redacted ? ["(redacted)"] : part.text.trim().split("\n");
 			const shown = expanded ? lines : lines.slice(0, 1);
 			const suffix = !expanded && lines.length > 1 ? c.dim(" …") : "";
-			this.container.addChild(new Text(c.dim(c.italic(`✻ ${shown.join("\n  ")}`)) + suffix, 1, 0));
+			this.container.addChild(new Text(c.dim(c.italic(`… ${shown.join("\n  ")}`)) + suffix, 1, 0));
 		} else this.container.addChild(new Text(toolText(part.tool, expanded), 1, 0));
 	}
 }
@@ -439,7 +454,7 @@ function engineLines(): string[] {
 function welcome(): string {
 	const project = projectName(ui.draftProject);
 	return [
-		c.bold(c.accent("✻ tiny")) + c.dim(` connected to ${baseUrl}`),
+		c.bold(c.accent("(••) tiny")) + c.dim(` connected to ${baseUrl}`),
 		"",
 		project ? `New chat in ${c.bold(project)}` : `New chat ${c.dim("(no project, /project to pick one)")}`,
 		...engineLines(),
@@ -478,7 +493,7 @@ function render(): void {
 	const asked = live?.question;
 	if (!ui.notice && (asked || session?.waitingForInput)) {
 		status.setText(
-			`${c.inverse(c.accent(" ? "))} ${c.bold(asked ? terminalSafe(asked.title) : "A workflow is waiting for your answer")} ${c.dim("· /answer")}`,
+			`${c.needsYou(" ? ")} ${c.bold(asked ? terminalSafe(asked.title) : "A workflow is waiting for your answer")} ${c.dim("· /answer")}`,
 		);
 	} else if (ui.notice) {
 		status.setText(ui.notice.level === "error" ? c.red(ui.notice.text) : c.cyan(ui.notice.text));
@@ -500,7 +515,7 @@ function render(): void {
 		status.setText(c.dim(`last run: ${failure} · /continue to resume`));
 	} else if (live?.background.length) {
 		const work = live.background.map((item) => terminalSafe(item.text)).join("; ");
-		status.setText(c.dim(`in the background: ${work.slice(0, 100)} · /stop ends it`));
+		status.setText(c.dim(`in the background: ${work.slice(0, 100)} · /running · /stop ends it`));
 	} else status.setText("");
 
 	const usage = view ? sessionUsage(view.value.docs) : undefined;
@@ -508,7 +523,7 @@ function render(): void {
 	const waiting = waitingSessions().filter((s) => s.id !== ui.sessionId);
 	const elsewhere =
 		waiting.length > 0
-			? `${c.inverse(c.accent(` ? ${waiting.length} question${waiting.length === 1 ? "" : "s"} waiting for you `))} ${c.dim("ctrl+g to answer · ")}`
+			? `${c.needsYou(` ? ${waiting.length} question${waiting.length === 1 ? "" : "s"} waiting for you `)} ${c.dim("ctrl+g to answer · ")}`
 			: "";
 	const hints = elsewhere
 		? "/ commands · ctrl+p sessions"
@@ -744,6 +759,36 @@ function pickSession(): void {
 	pick(items, (item) => openSession(Number(item.value)), "Sessions");
 }
 
+/** What runs beside the chat's answer; picking one stops it. */
+function pickWork(sessionId: number): void {
+	const view = client.views.get(sessionId);
+	const work = view ? summarizeLive(view.value.docs).background : [];
+	if (work.length === 0) {
+		notify("Nothing is running");
+		return;
+	}
+	const items = work.map((item) => ({
+		value: item.id,
+		label: item.text,
+		description: [
+			item.kind === "schedule" ? "runs later" : item.startedAt && durationText(Date.now() - item.startedAt),
+			item.step,
+			!item.stoppable && "ends with /stop",
+		]
+			.filter(Boolean)
+			.join(" · "),
+	}));
+	pick(
+		items,
+		async ({ value }) => {
+			const item = work.find(({ id }) => id === value);
+			if (item?.stoppable) await client.stopWork(sessionId, item.id);
+			else notify("This one ends with the chat's whole background work: /stop");
+		},
+		"Running (enter stops it)",
+	);
+}
+
 function pickProject(then: (project: ProjectInfo | null) => void): void {
 	const items: SelectItem[] = [
 		{ value: "", label: "No project", description: "plain chat" },
@@ -810,7 +855,7 @@ async function command(line: string): Promise<void> {
 	switch (name) {
 		case "help":
 			notify(
-				"/new /sessions /project [path] /engine /model /mcp /chrome /context /accounts /attach /detach /thinking <lvl> /run <wf> [json] /answer /rename /archive /pin /compact /reset /continue /steer /earlier /quit",
+				"/new /sessions /project [path] /engine /model /mcp /chrome /context /accounts /attach /detach /thinking <lvl> /run <wf> [json] /answer /rename /archive /pin /compact /reset /continue /steer /earlier /running /stop /quit",
 			);
 			return;
 		case "new":
@@ -1142,6 +1187,9 @@ async function command(line: string): Promise<void> {
 			notify("Attachments cleared");
 			render();
 			return;
+		case "running":
+			pickWork(needSession());
+			return;
 		case "stop": {
 			const sessionId = needSession();
 			const view = client.views.get(sessionId);
@@ -1223,6 +1271,7 @@ const commands: SlashCommand[] = [
 		argumentHint: "[path…]",
 	},
 	{ name: "detach", description: "Drop the files attached to the next message" },
+	{ name: "running", description: "What runs beside the answer; stop one of it" },
 	{ name: "stop", description: "Stop the running turn, or the background work" },
 	{ name: "help", description: "Show commands" },
 	{ name: "quit", description: "Exit" },

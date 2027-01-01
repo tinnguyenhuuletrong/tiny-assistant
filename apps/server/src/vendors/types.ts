@@ -14,6 +14,7 @@ import type {
 	AccountInfo,
 	AgentBackground,
 	AgentQuestion,
+	AgentSubagent,
 	EngineContext,
 	ModelInfo,
 	ThinkingLevel,
@@ -214,12 +215,14 @@ export type ChatTool = {
 export interface EngineEvents {
 	/** The CLI began a turn by itself (background work finished, a wakeup came due): run one with `selfStarted`. */
 	turnStarted(sessionId: number): void;
-	/** All the work that goes on in the background of a chat now; empty: none. */
+	/** All the work that goes on beside a chat's answer now; empty: none. */
 	background(sessionId: number, work: AgentBackground[]): void;
 	/** The CLI ended although nobody asked it to, and with it this background work. */
 	lost(sessionId: number, work: AgentBackground[]): void;
 	/** Stopping a turn ended this background work too. */
 	stopped(sessionId: number, work: AgentBackground[]): void;
+	/** What a subagent has done so far; the last one says how it ended. */
+	subagent(sessionId: number, subagent: AgentSubagent): void;
 	/** Ask the user, and wait for the answer: each question's text and what they chose or typed. Rejects when aborted. */
 	ask(sessionId: number, question: Omit<AgentQuestion, "id">, signal: AbortSignal): Promise<Record<string, string>>;
 }
@@ -230,6 +233,7 @@ export const NO_EVENTS: EngineEvents = {
 	background() {},
 	lost() {},
 	stopped() {},
+	subagent() {},
 	ask: () => Promise.reject(new Error("Nobody can answer here")),
 };
 
@@ -261,6 +265,8 @@ export interface Engine {
 	run(input: TurnInput): AsyncIterable<TurnEvent>;
 	/** For an engine that keeps its CLI open between turns. */
 	connect?(events: EngineEvents): void;
+	/** Stop one piece of a chat's work, if it is `stoppable`; the turn goes on. False: it does not run. */
+	stopWork?(sessionId: number, workId: string): Promise<boolean>;
 	/** End a chat's CLI, and with it its background work. */
 	release?(sessionId: number): void;
 	/** End the CLIs that outlived an earlier daemon; returns how many. */

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as BACKGROUND } from "@earendil-works/chord/context";
+import { buildDisplay, type ToolState } from "@tiny/core";
 import { AgentDoc } from "../src/agent.ts";
 import type { AssistantService } from "../src/service.ts";
 import { createClaudeCodeEngine } from "../src/vendors/claude-code/index.ts";
@@ -86,6 +87,13 @@ async function transcript(id: number): Promise<string[]> {
 		return [text ?? notice ?? ""];
 	});
 }
+/** A tool call as the chat shows it. */
+async function subagentCall(id: number, callId: string): Promise<ToolState | undefined> {
+	const { items } = await service!.entries(id, undefined, 50);
+	const shown = buildDisplay([...items].reverse(), { "tiny.agent": await doc(id) } as never);
+	const parts = shown.flatMap((item) => (item.type === "assistant" ? item.parts : []));
+	return parts.flatMap((part) => (part.type === "tool" ? [part.tool] : [])).find((tool) => tool.callId === callId);
+}
 const says = (id: number, text: string) =>
 	until(text, async () => (await transcript(id)).some((line) => line.includes(text)));
 
@@ -128,7 +136,82 @@ for (const driver of ["sdk", "cli"] as const) {
 			expect(started()).toHaveLength(1);
 			const lines = await transcript(id);
 			expect(lines).toContain("Claude Code went on by itself: the command ended");
+			expect(lines).toContain("Claude Code went on by itself: the command ended");
 			expect(lines.filter((line) => line === "")).toEqual([]);
+		});
+
+		test("a subagent's steps show while it works, and stay with its call", async () => {
+			await open(driver);
+			const { id } = await service!.createSession({ engine: "claude-code", text: "explore" });
+			const work = await until("the subagent", async () => (await doc(id))?.background?.find((item) => item.step));
+			expect(work).toMatchObject({ id: "x1", type: "agent", agent: "Explore", foreground: true, callId: "toolu_x" });
+			expect(work).toMatchObject({ text: "Look around", step: "Reading cart/load.ts", steps: 2, tokens: 1200 });
+			const live = await until("its steps in the chat", async () => (await subagentCall(id, "toolu_x"))?.steps);
+			expect(live.map(({ name, status }) => [name, status])).toEqual([
+				["Grep", "done"],
+				["Read", "running"],
+			]);
+			const now = await idle(id);
+			expect(now.background).toEqual([]);
+			expect(now.subagents).toEqual({});
+			const call = await subagentCall(id, "toolu_x");
+			expect(call).toMatchObject({ status: "done", report: "One query per item." });
+			expect(call?.output).toContain("[Subagent hand-back]");
+			expect(call?.steps?.map(({ output }) => output)).toEqual([
+				"cart/load.ts:12",
+				"for (const item of cart) await load(item);",
+			]);
+		});
+
+		test("a subagent's steps that come as the turn ends are there once", async () => {
+			await open(driver);
+			const { id } = await service!.createSession({ engine: "claude-code", text: "late" });
+			await idle(id);
+			const call = await until("its end", async () => {
+				const now = await subagentCall(id, "toolu_l");
+				return now?.report && now;
+			});
+			expect(call).toMatchObject({ status: "done", report: "Looked." });
+			expect(call.steps?.map(({ callId, status }) => [callId, status])).toEqual([["toolu_l1", "done"]]);
+			expect((await doc(id))?.background).toEqual([]);
+			expect((await doc(id))?.subagents).toEqual({});
+		});
+
+		test("a subagent that goes to the background says so in the chat", async () => {
+			await open(driver);
+			const { id } = await service!.createSession({ engine: "claude-code", text: "move" });
+			await until("its step", async () => (await doc(id))?.subagents?.toolu_m?.steps.length === 1);
+			expect((await subagentCall(id, "toolu_m"))?.report).toBeUndefined();
+			await idle(id);
+			expect(await subagentCall(id, "toolu_m")).toMatchObject({ status: "running", report: "" });
+		});
+
+		test("one piece of work is stopped by itself, also during a turn", async () => {
+			await open(driver);
+			const { id } = await service!.createSession({ engine: "claude-code", text: "team" });
+			await until("its steps", async () => (await doc(id))?.subagents?.toolu_t?.steps.length === 2);
+			await idle(id);
+			expect((await subagentCall(id, "toolu_t"))?.status).toBe("running");
+			await service!.send(id, "wait", "followUp", "r2");
+			await until("the turn", async () => JSON.stringify((await doc(id))?.message ?? null).includes("Working"));
+
+			await service!.stopWork(id, "t1");
+			const left = await until("one to be left", async () => {
+				const work = (await doc(id))?.background;
+				return work?.length === 1 && work;
+			});
+			expect(left[0]).toMatchObject({ id: "d1", type: "command", text: "Start the dev server" });
+			const call = await subagentCall(id, "toolu_t");
+			expect(call).toMatchObject({ status: "stopped", report: "" });
+			expect(call?.steps?.map(({ status }) => status)).toEqual(["done", "stopped"]);
+			expect((await doc(id))?.run).not.toBeNull();
+
+			await service!.stopWork(id, "d1");
+			await says(id, "Stopped in the background: Start the dev server");
+			await expect(service!.stopWork(id, "d1")).rejects.toThrow("not running any more");
+			await service!.abort(id);
+			await idle(id);
+			expect(started()).toHaveLength(1);
 		});
 
 		test("its question reaches the user, and the answer goes back", async () => {
@@ -266,6 +349,18 @@ test("after a restart the chat says what ended in the background, and goes on", 
 	expect((await doc(id))?.background).toEqual([]);
 	await service!.send(id, "hello", "followUp", "r2");
 	await says(id, "You said: hello");
+});
+
+test("after a restart a subagent's steps are still there, stopped", async () => {
+	await open("cli");
+	const { id } = await service!.createSession({ engine: "claude-code", text: "team" });
+	await until("its steps", async () => (await doc(id))?.subagents?.toolu_t?.steps.length === 2);
+	await idle(id);
+	await service!.close();
+	await open("cli");
+	await says(id, "tiny restarted, which ended in the background: Check other carts; Start the dev server");
+	expect((await doc(id))?.subagents).toEqual({});
+	expect((await subagentCall(id, "toolu_t"))?.steps?.map(({ status }) => status)).toEqual(["done", "stopped"]);
 });
 
 test("a question asked between turns stays through the next turn, until it is answered", async () => {

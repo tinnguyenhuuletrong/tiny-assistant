@@ -17,6 +17,7 @@ export type UiActions = {
 	openAddProject: () => void;
 	openMcp: () => void;
 	openAccounts: () => void;
+	openColors: () => void;
 	/** What the model of a chat sees; the handle closes it (when the chat closes). */
 	openContext: (sessionId: number) => DialogHandle;
 	/** Go to the new chat screen, optionally preselecting a project (`null` = no project). */
@@ -36,6 +37,7 @@ export const ui: UiActions = {
 	openAddProject: unset,
 	openMcp: unset,
 	openAccounts: unset,
+	openColors: unset,
 	openContext: unset,
 	newChat: unset,
 	toggleView: unset,

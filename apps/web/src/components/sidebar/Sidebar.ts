@@ -10,12 +10,12 @@ import {
 	FolderOpen,
 	FolderPlus,
 	KeyRound,
+	Palette,
 	PanelLeftClose,
 	Pencil,
 	Plug,
 	Plus,
 	Search,
-	SquarePen,
 	Trash2,
 	Workflow,
 	X,
@@ -28,6 +28,7 @@ import { watchClient } from "../../lib/store.ts";
 import { attempt } from "../../lib/toast.ts";
 import { ui } from "../../lib/ui.ts";
 import { openMoveDialog } from "../dialogs/MoveDialog.ts";
+import { buddy } from "../ui/Buddy.ts";
 import { iconButton } from "../ui/Button.ts";
 import { openMenu } from "../ui/Menu.ts";
 import { sessionRow } from "./SessionRow.ts";
@@ -165,13 +166,14 @@ export function sidebar(options: { mobile: boolean; onNavigate: () => void; onHi
 	const nav = h("nav", { class: "sidebar-nav" });
 	const list = h("div", { class: "sidebar-list scroll-thin" });
 	const footer = h("div", { class: "sidebar-footer" });
+	const start = h("button", { type: "button", class: "sidebar-new", onclick: () => newChat() }, icon(Plus), "New chat");
 	const el = h(
 		"aside",
 		{ class: "sidebar pt-safe" },
 		h(
 			"div",
 			{ class: "sidebar-top" },
-			h("button", { type: "button", class: "sidebar-brand", onclick: () => newChat() }, "Tiny"),
+			h("button", { type: "button", class: "sidebar-brand", onclick: () => newChat() }, buddy({ size: 36 }), "tiny"),
 			iconButton(
 				options.mobile ? "Close sidebar" : "Collapse sidebar",
 				options.mobile ? X : PanelLeftClose,
@@ -181,9 +183,9 @@ export function sidebar(options: { mobile: boolean; onNavigate: () => void; onHi
 				},
 			),
 		),
-		nav,
+		!options.mobile && start,
 		list,
-		h("div", { class: "sidebar-bottom pb-safe" }, footer),
+		h("div", { class: "sidebar-bottom pb-safe" }, nav, options.mobile && start, footer),
 	);
 
 	const drawNav = () => {
@@ -191,17 +193,17 @@ export function sidebar(options: { mobile: boolean; onNavigate: () => void; onHi
 		const mcpDown = mcp.filter((server) => server.state === "failed" || server.state === "sign-in").length;
 		fill(
 			nav,
-			navButton({ icon: icon(SquarePen), label: "New chat", onClick: () => newChat() }),
 			navButton({ icon: icon(Search), label: "Search", hint: "⌘K", onClick: () => ui.openSearch() }),
 			navButton({ icon: icon(Workflow), label: "Workflows", onClick: () => ui.openWorkflows() }),
 			mcp.length > 0 &&
 				navButton({
 					icon: icon(Plug),
-					label: "MCP servers",
+					label: options.mobile ? "MCP" : "MCP servers",
 					status: mcpDown > 0 ? `${mcpDown} not connected` : undefined,
 					onClick: () => ui.openMcp(),
 				}),
 			navButton({ icon: icon(KeyRound), label: "Accounts", onClick: () => ui.openAccounts() }),
+			navButton({ icon: icon(Palette), label: "Colors", onClick: () => ui.openColors() }),
 		);
 	};
 

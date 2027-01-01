@@ -1,4 +1,4 @@
-import type { ModelInfo, UsageInfo } from "@tiny/core";
+import type { ModelInfo, SessionInfo, UsageInfo } from "@tiny/core";
 
 export function formatTokens(n: number): string {
 	if (n < 1000) return String(n);
@@ -53,6 +53,12 @@ export function basename(path: string): string {
 /** A workflow run's chat is titled "⚙ name", for the TUI; where the web app draws its own workflow icon, the mark goes. */
 export function withoutWorkflowMark(title: string): string {
 	return title.replace(/^⚙\s*/, "");
+}
+
+/** What a chat is called in lists. */
+export function chatTitle(session: SessionInfo): string {
+	const title = session.workflow ? withoutWorkflowMark(session.title) : session.title;
+	return title || session.preview || "New chat";
 }
 
 export function hasWorkflowMark(title: string): boolean {

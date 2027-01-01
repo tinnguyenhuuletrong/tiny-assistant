@@ -17,11 +17,14 @@
     (`mcp/sandbox.ts`, host side in `apps/web/src/lib/mcpHost.ts`). What apps tell the model (`mcp/app-context.ts`) is
     data, never the user's words.
   - `apps/web`: the web client in plain TypeScript, DOM and CSS (no framework): `lib/dom.ts` has the few helpers
-    views are built with, `css/` one file per part, built by `build.ts` (Bun's bundler). `apps/tui`: pi-tui client.
+    views are built with, `css/` one file per part, built by `build.ts` (Bun's bundler). Phones come first
+    (`css/touch.css`, `lib/phone.ts`). Its look is `tiny.css` (variables and the palettes) and the rules of
+    `docs/design/design-system.md`. `apps/tui`: pi-tui client.
   - `ui.ts` (server) and `packages/core/src/view.ts` (`/tiny.js`): the custom UI, see `docs/custom-ui.md`.
   - `docs/`: user guides (`getting-started`, `custom-ui`, `tools-and-workflows`, `engines`, `mcp`, `reference`); the
     README is the front page and links to them. `docs/design/` records decisions. Keep the guides true to the code:
     `ui.test.ts` runs the custom UI guide's checklist as written.
+  - `scripts/demo/`: records `docs/media` (`bun install && bun record.ts`), with a daemon and a data folder of its own.
   - `site/`: published on GitHub Pages; `oauth/client.json` says who tiny is to login servers.
   - `assistant/`: the user's whole project (settings, secrets, tools, workflows, an optional custom UI), out of git.
     Everything else is the library that runs it, so nothing the user edits may live outside this folder.

@@ -1,5 +1,6 @@
 import { X } from "lucide";
 import { type Child, cn, h, icon } from "../../lib/dom.ts";
+import { onBack } from "../../lib/phone.ts";
 
 export type DialogHandle = {
 	/** The scrolling body: fill it, or redraw it as state changes. */
@@ -31,12 +32,15 @@ export function openDialog(options: {
 		if (closed) return;
 		closed = true;
 		document.removeEventListener("keydown", onKey);
+		stopBack();
 		root.remove();
 		options.onClose?.();
 		if (opener?.isConnected && !document.querySelector(".dialog-root")) opener.focus({ preventScroll: true });
 	};
 	const onKey = (event: KeyboardEvent) => {
-		if (event.key === "Escape") close();
+		if (event.key !== "Escape") return;
+		event.preventDefault();
+		close();
 	};
 	const body = h("div", { class: "dialog-body scroll-thin" }, options.body);
 	const footer = options.footer
@@ -62,5 +66,6 @@ export function openDialog(options: {
 	);
 	document.addEventListener("keydown", onKey);
 	document.body.append(root);
+	const stopBack = onBack(close);
 	return { body, footer, close };
 }

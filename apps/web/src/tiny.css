@@ -1,54 +1,194 @@
 /*
  * tiny's look, as CSS variables only: the web app's theme reads them, and a custom UI's view can too
  * (<link rel="stylesheet" href="/tiny.css">, then var(--tiny-bg), var(--tiny-accent), ...). Light and dark follow the
- * system. Served by the daemon at /tiny.css.
+ * system. Served by the daemon at /tiny.css. What each one is for: docs/design/design-system.md.
  */
-/* Light mode is a warm off-white, dark mode a warm charcoal. */
-:root {
-	--tiny-bg: #faf9f5;
-	--tiny-sidebar: #f5f4ed;
+@import url("/fonts/fonts.css");
+
+/* Snow, the default. The ground and the cards have no color of their own: yellow is for what to do next, and the helpers bring the rest. */
+:root,
+[data-palette="snow"] {
+	--tiny-bg: #f1f2f5;
+	--tiny-sidebar: #f1f2f5;
 	--tiny-surface: #ffffff;
-	--tiny-surface-2: #f0eee6;
-	--tiny-user: #f0eee6;
-	--tiny-border: #e3e1d7;
-	--tiny-border-strong: #cfccc0;
-	--tiny-fg: #1f1e1d;
-	--tiny-muted: #66645e;
-	--tiny-faint: #9a988f;
-	--tiny-accent: #c96442;
+	--tiny-surface-2: #e6e8ee;
+	--tiny-border: #e1e4eb;
+	--tiny-border-strong: #c3c8d4;
+	--tiny-fg: #16181f;
+	--tiny-muted: #5b6070;
+	--tiny-faint: #666b7c;
+	--tiny-user: #16181f;
+	--tiny-user-fg: #ffffff;
+	--tiny-action: #ffcb3d;
+	--tiny-action-fg: #241a00;
+	--tiny-accent: #1f5fcf;
 	--tiny-accent-fg: #ffffff;
-	--tiny-danger: #c0392b;
-	--tiny-success: #2f8a4c;
-	--tiny-warn: #b7791f;
-	--tiny-code-bg: #f3f1ea;
-	--tiny-overlay: rgb(20 20 19 / 0.4);
-	--tiny-radius: 0.75rem;
+	--tiny-danger: #c12f3a;
+	--tiny-success: #1c7743;
+	--tiny-warn: #8a5600;
+	--tiny-code-bg: #f6f7f9;
+	--tiny-buddy: #16181f;
+	--tiny-helper-1: #ffd25e;
+	--tiny-helper-2: #8cc8ff;
+	--tiny-helper-3: #ffb3c7;
+	--tiny-helper-idle: #c3c7d2;
+	--tiny-overlay: rgb(19 20 25 / 0.4);
+	--tiny-shadow: 0 12px 32px rgb(22 24 31 / 0.14);
+	--tiny-radius: 1rem;
+	--tiny-radius-card: 1.5rem;
 	--tiny-font:
-		ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif,
-		"Apple Color Emoji", "Segoe UI Emoji";
+		"Nunito Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+		"Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+	--tiny-font-display: "Baloo 2 Variable", var(--tiny-font);
 	--tiny-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 	color-scheme: light;
 }
 
+/* The other palettes change only the colors that carry them. To add one: a light and a dark block here, and a line in
+ * lib/palette.ts. */
+[data-palette="sky"] {
+	--tiny-bg: #bcdcff;
+	--tiny-sidebar: #bcdcff;
+	--tiny-surface: #ffffff;
+	--tiny-surface-2: #d5e8ff;
+	--tiny-border: #cfe0f5;
+	--tiny-border-strong: #8fb4de;
+	--tiny-fg: #0a2354;
+	--tiny-muted: #3a5585;
+	--tiny-faint: #3a5585;
+	--tiny-user: #0a2354;
+	--tiny-user-fg: #ffffff;
+	--tiny-action: #ff8a3d;
+	--tiny-action-fg: #2c1200;
+	--tiny-accent: #1650b8;
+	--tiny-accent-fg: #ffffff;
+	--tiny-code-bg: #f1f7ff;
+	--tiny-buddy: #0a2354;
+}
+
+[data-palette="lemon"] {
+	--tiny-bg: #ffe16b;
+	--tiny-sidebar: #ffe16b;
+	--tiny-surface: #ffffff;
+	--tiny-surface-2: #fff0b0;
+	--tiny-border: #f1e3b4;
+	--tiny-border-strong: #cdb978;
+	--tiny-fg: #2a2140;
+	--tiny-muted: #665a3c;
+	--tiny-faint: #665a3c;
+	--tiny-user: #2a2140;
+	--tiny-user-fg: #ffffff;
+	--tiny-action: #ff6f91;
+	--tiny-action-fg: #33000f;
+	--tiny-accent: #6a3fc4;
+	--tiny-accent-fg: #ffffff;
+	--tiny-code-bg: #fffaea;
+	--tiny-buddy: #2a2140;
+}
+
+[data-palette="grape"] {
+	--tiny-bg: #d9d0ff;
+	--tiny-sidebar: #d9d0ff;
+	--tiny-surface: #ffffff;
+	--tiny-surface-2: #ebe5ff;
+	--tiny-border: #e0d9fa;
+	--tiny-border-strong: #b0a2e6;
+	--tiny-fg: #21114f;
+	--tiny-muted: #55467f;
+	--tiny-faint: #55467f;
+	--tiny-user: #5a35e0;
+	--tiny-user-fg: #ffffff;
+	--tiny-action: #bdf04a;
+	--tiny-action-fg: #1b2a00;
+	--tiny-accent: #5a35e0;
+	--tiny-accent-fg: #ffffff;
+	--tiny-code-bg: #f7f5ff;
+	--tiny-buddy: #5a35e0;
+}
+
 @media (prefers-color-scheme: dark) {
-	:root {
-		--tiny-bg: #262624;
-		--tiny-sidebar: #1f1e1d;
-		--tiny-surface: #30302e;
-		--tiny-surface-2: #3a3936;
-		--tiny-user: #141413;
-		--tiny-border: #3e3d39;
-		--tiny-border-strong: #55534d;
-		--tiny-fg: #f5f4ef;
-		--tiny-muted: #b2afa6;
-		--tiny-faint: #7f7c74;
-		--tiny-accent: #d97757;
-		--tiny-accent-fg: #ffffff;
-		--tiny-danger: #e5675a;
-		--tiny-success: #5cb67a;
-		--tiny-warn: #e0a64a;
-		--tiny-code-bg: #1d1d1b;
-		--tiny-overlay: rgb(0 0 0 / 0.55);
+	:root,
+	[data-palette="snow"] {
+		--tiny-bg: #131419;
+		--tiny-sidebar: #131419;
+		--tiny-surface: #20222b;
+		--tiny-surface-2: #2e313d;
+		--tiny-border: #313542;
+		--tiny-border-strong: #4d5265;
+		--tiny-fg: #f1f2f6;
+		--tiny-muted: #a7acbc;
+		--tiny-faint: #9298aa;
+		--tiny-user: #f1f2f6;
+		--tiny-user-fg: #16181f;
+		--tiny-accent: #8cc0ff;
+		--tiny-accent-fg: #0b1a33;
+		--tiny-danger: #ff8189;
+		--tiny-success: #62cf91;
+		--tiny-warn: #f0bd56;
+		--tiny-code-bg: #191b22;
+		--tiny-buddy: #c3cade;
+		--tiny-overlay: rgb(0 0 0 / 0.6);
+		--tiny-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
 		color-scheme: dark;
+	}
+
+	[data-palette="sky"] {
+		--tiny-bg: #0a1a3d;
+		--tiny-sidebar: #0a1a3d;
+		--tiny-surface: #16295a;
+		--tiny-surface-2: #26407c;
+		--tiny-border: #2a4277;
+		--tiny-border-strong: #47639f;
+		--tiny-fg: #e8f1ff;
+		--tiny-muted: #a3bbe6;
+		--tiny-faint: #94aedd;
+		--tiny-user: #bcdcff;
+		--tiny-user-fg: #0a2354;
+		--tiny-action: #ff9a57;
+		--tiny-action-fg: #2c1200;
+		--tiny-accent: #9ccbff;
+		--tiny-accent-fg: #0a1a3d;
+		--tiny-code-bg: #112250;
+		--tiny-buddy: #bcdcff;
+	}
+
+	[data-palette="lemon"] {
+		--tiny-bg: #1f1930;
+		--tiny-sidebar: #1f1930;
+		--tiny-surface: #2e2647;
+		--tiny-surface-2: #41375f;
+		--tiny-border: #43395f;
+		--tiny-border-strong: #65598a;
+		--tiny-fg: #fff6d6;
+		--tiny-muted: #bdb2d4;
+		--tiny-faint: #aea2c8;
+		--tiny-user: #ffe16b;
+		--tiny-user-fg: #2a2140;
+		--tiny-action: #ff7f9d;
+		--tiny-action-fg: #33000f;
+		--tiny-accent: #ffe16b;
+		--tiny-accent-fg: #2a2140;
+		--tiny-code-bg: #272040;
+		--tiny-buddy: #ffe16b;
+	}
+
+	[data-palette="grape"] {
+		--tiny-bg: #170d33;
+		--tiny-sidebar: #170d33;
+		--tiny-surface: #26184c;
+		--tiny-surface-2: #3a2870;
+		--tiny-border: #3b2a6c;
+		--tiny-border-strong: #5d4a99;
+		--tiny-fg: #f0ebff;
+		--tiny-muted: #b9abe6;
+		--tiny-faint: #ab9cdb;
+		--tiny-user: #a78bff;
+		--tiny-user-fg: #170d33;
+		--tiny-action: #bdf04a;
+		--tiny-action-fg: #1b2a00;
+		--tiny-accent: #c3b0ff;
+		--tiny-accent-fg: #170d33;
+		--tiny-code-bg: #1f133f;
+		--tiny-buddy: #a78bff;
 	}
 }

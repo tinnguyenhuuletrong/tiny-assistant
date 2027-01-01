@@ -34,9 +34,15 @@ wakeup or a schedule it set.
 
 - **It may go on by itself.** When a background command ends or a wakeup comes due, the CLI starts a turn without a
   message from you. tiny records it like any other, with a note that says so. `limits.dailyUsd` holds for it too.
-- **What runs in the background** shows under the last message, with a button that ends it (`/stop` in the TUI). Stop
-  during a turn ends the turn; Claude Code's background work goes on, agy ends its own, and
-  the chat says what ended.
+- **What runs** shows in a line above the message box: subagents, background commands, and schedules (`/running` in the
+  TUI). Tap it for the list, with what each does now and for how long. In a Claude Code chat each subagent and command
+  has its own Stop, also while a turn runs. "Stop everything" (`/stop` in the TUI) ends the CLI with all of it; agy can
+  stop its work only this way, and Claude Code its schedules.
+- **A subagent's steps** are in its card in the chat: open it to see its task, every tool it used, and its report. They
+  are kept with the chat (the last 100 steps, long results cut). When a subagent starts another, Claude Code tells only
+  how that one goes, not its steps. agy does not say what its subagents do.
+- **Stop during a turn** ends the turn and the subagents it waits for. Claude Code's background work goes on, agy ends
+  its own, and the chat says what ended.
 - **Questions.** When the CLI asks you something, the chat shows the question with its choices (`/answer` in the TUI):
   a question of Claude or agy, a plan to approve, or a step that `claude.permissionMode` does not allow by itself.
 - **When it ends.** After `cliIdleMinutes` (default 30) without a turn or background work, when you archive the chat,

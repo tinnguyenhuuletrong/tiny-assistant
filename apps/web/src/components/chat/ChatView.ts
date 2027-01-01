@@ -3,7 +3,6 @@
  * chat's view from the client and draws again what changed: the list per message, the rest per part.
  */
 import {
-	type AgentBackground,
 	type AttachmentInfo,
 	buildDisplay,
 	chatChrome,
@@ -19,9 +18,7 @@ import {
 	CircleAlert,
 	Ellipsis,
 	Gauge,
-	Hourglass,
 	Layers,
-	MessageCircleQuestion,
 	PanelLeft,
 	PanelRight,
 	RotateCcw,
@@ -30,10 +27,11 @@ import {
 } from "lucide";
 import { client } from "../../lib/client.ts";
 import { fill, h, icon, Scope, type View } from "../../lib/dom.ts";
-import { formatCost, formatTokens } from "../../lib/format.ts";
+import { chatTitle, formatCost, formatTokens } from "../../lib/format.ts";
 import { watchClient } from "../../lib/store.ts";
 import { attempt, toast } from "../../lib/toast.ts";
 import { ui } from "../../lib/ui.ts";
+import { buddy } from "../ui/Buddy.ts";
 import { button, iconButton } from "../ui/Button.ts";
 import { openMenu } from "../ui/Menu.ts";
 import { spinner } from "../ui/Spinner.ts";
@@ -41,6 +39,7 @@ import { composer, type SlashCommand } from "./Composer.ts";
 import { type MessageListView, messageList } from "./MessageList.ts";
 import { connectorsPicker, modelPicker, thinkingPicker } from "./Pickers.ts";
 import { questionCard } from "./QuestionCard.ts";
+import { openRunning, runningLine } from "./RunningPanel.ts";
 import { questionBox } from "./WorkflowRunCard.ts";
 
 export const CHAT_COMMANDS: SlashCommand[] = [
@@ -65,26 +64,6 @@ function cached<T>(): (signature: string, draw: () => T) => T {
 		if (last?.signature !== signature) last = { signature, value: draw() };
 		return last.value;
 	};
-}
-
-/** What the chat's CLI goes on with after its answer, and a button that ends it. */
-function backgroundLine(work: readonly AgentBackground[], busy: boolean, sessionId: number): HTMLElement {
-	const text = work.map((item) => item.text).join("; ");
-	return h(
-		"div",
-		{ class: "chat-status-line chat-background" },
-		icon(Hourglass, { size: 3.5 }),
-		h("span", { class: "truncate", title: text }, `In the background: ${text}`),
-		button(
-			{
-				variant: "ghost",
-				disabled: busy,
-				title: busy ? "Stop the running turn first" : "End this chat's background work",
-				onclick: () => void attempt(() => client.stopBackground(sessionId)),
-			},
-			"Stop",
-		),
-	);
 }
 
 export function chatView(sessionId: number): View {
@@ -172,6 +151,11 @@ export function chatView(sessionId: number): View {
 		{ size: 5 },
 	);
 
+	// It belongs to this chat: leaving the chat closes it.
+	const showRunning = () => {
+		const handle = openRunning(sessionId);
+		scope.add(() => handle.close());
+	};
 	const headerInfo = h("div", { class: "chat-header-info" });
 	const headerStatus = h("div", { class: "chat-header-status" });
 	const header = h(
@@ -180,7 +164,10 @@ export function chatView(sessionId: number): View {
 		h(
 			"div",
 			{ class: "chat-header-row" },
-			iconButton("Open sidebar", PanelLeft, () => ui.showSidebar(), { size: 5, class: "chat-mobile-only" }),
+			iconButton("Open sidebar", PanelLeft, () => ui.showSidebar(), {
+				size: 5,
+				class: "open-sidebar chat-mobile-only",
+			}),
 			headerInfo,
 			headerStatus,
 			iconButton("New chat", SquarePen, () => ui.newChat(current.projectId), { size: 5, class: "chat-mobile-only" }),
@@ -212,9 +199,11 @@ export function chatView(sessionId: number): View {
 	});
 	scope.add(() => input.dispose());
 
-	const el = h("div", { class: "chat" }, header, body, h("div", { class: "chat-composer" }, input.el));
+	const runningSlot = h("div");
+	const el = h("div", { class: "chat" }, header, body, h("div", { class: "chat-composer" }, runningSlot, input.el));
 
 	const headerPart = cached<void>();
+	const runningPart = cached<void>();
 	const footerPart = cached<HTMLElement | null>();
 	const toolbarPart = cached<Node[]>();
 	let drawnState: unknown;
@@ -251,12 +240,16 @@ export function chatView(sessionId: number): View {
 				draw(true);
 			}, 3000);
 
-		const title = session?.title || session?.preview || "New chat";
+		const title = session ? chatTitle(session) : "New chat";
 		document.title = `${title} · Tiny`;
 		const usageText =
 			usage && usage.input + usage.output > 0
 				? `${formatTokens(usage.input + usage.output + usage.cacheRead)} tokens${usage.cost > 0 ? ` · ${formatCost(usage.cost)}` : ""}`
 				: "";
+		const running = live?.background ?? [];
+		runningPart(JSON.stringify(running.map(({ id, kind, text, callId }) => [id, kind, text, callId])), () =>
+			fill(runningSlot, running.length > 0 && runningLine(running, showRunning)),
+		);
 		headerPart(JSON.stringify([title, busy, project?.name, project?.path, connection, usageText]), () => {
 			fill(
 				headerInfo,
@@ -294,7 +287,6 @@ export function chatView(sessionId: number): View {
 			const streamingNow = lastItem?.type === "assistant" && lastItem.streaming;
 			const asked = live?.question ?? null;
 			const waiting = Boolean(asked || (session?.waitingForInput && !live?.busy));
-			const background = live?.background ?? [];
 			const answerHere = waiting && pendingQuestion && !questionCardIsLast;
 			const working = !waiting && busy && !streamingNow && !live?.retry && !live?.compacting;
 			const footer = footerPart(
@@ -306,8 +298,6 @@ export function chatView(sessionId: number): View {
 					asked?.id ?? null,
 					working,
 					live?.queued ?? 0,
-					background,
-					background.length > 0 && busy,
 				]),
 				() =>
 					live &&
@@ -318,20 +308,29 @@ export function chatView(sessionId: number): View {
 							h("div", { class: "chat-status-line warn" }, spinner(3), `Retrying after an error: ${live.retry.error}`),
 						live.compacting && h("div", { class: "chat-status-line" }, spinner(3), "Compacting context…"),
 						asked
-							? h("div", { class: "chat-status-question" }, questionCard(asked, sessionId))
+							? h(
+									"div",
+									{ class: "chat-status-question" },
+									buddy({ size: 48, mood: "asks" }),
+									questionCard(asked, sessionId),
+								)
 							: waiting
 								? answerHere
 									? // The run card is further up (agent turns came after it): answer here, next to the composer.
-										h("div", { class: "chat-status-question" }, questionBox(pendingQuestion, sessionId))
+										h(
+											"div",
+											{ class: "chat-status-question" },
+											buddy({ size: 48, mood: "asks" }),
+											questionBox(pendingQuestion, sessionId),
+										)
 									: h(
 											"div",
-											{ class: "chat-status-line accent" },
-											icon(MessageCircleQuestion, { size: 3.5 }),
+											{ class: "chat-status-line" },
+											buddy({ size: 32, mood: "asks" }),
 											"Waiting for your answer",
 										)
-								: working && h("div", { class: "chat-status-line" }, spinner(3), "Working…"),
+								: working && h("div", { class: "chat-status-line" }, buddy({ size: 32, mood: "works" }), "Working…"),
 						live.queued > 0 && h("div", null, `${live.queued} message${live.queued === 1 ? "" : "s"} queued`),
-						background.length > 0 && backgroundLine(background, busy, sessionId),
 					),
 			);
 			if (bodyMode !== "list") {
@@ -342,7 +341,7 @@ export function chatView(sessionId: number): View {
 				});
 				fill(body, list.el);
 			}
-			list?.update({ items, models: state?.models, hasEarlier: view.hasEarlier, footer });
+			list?.update({ items, models: state?.models, hasEarlier: view.hasEarlier, busy, footer });
 		} else {
 			bodyMode = "empty";
 			fill(

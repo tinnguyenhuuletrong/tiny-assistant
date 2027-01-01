@@ -84,6 +84,7 @@ export function createClaudeCodeEngine(options: ClaudeCodeEngineOptions): Engine
 					clis.changed(sessionId);
 				},
 				lost: (work) => events.lost(sessionId, work),
+				subagent: (subagent) => events.subagent(sessionId, subagent),
 				ask: (question, signal) => events.ask(sessionId, question, signal),
 			},
 		});
@@ -142,6 +143,7 @@ export function createClaudeCodeEngine(options: ClaudeCodeEngineOptions): Engine
 		connect: (connected) => {
 			events = connected;
 		},
+		stopWork: async (sessionId, workId) => (await clis.get(sessionId)?.stopWork(workId)) ?? false,
 		release: (sessionId) => void clis.release(sessionId),
 		endLeftovers: async () => (await leftovers?.end()) ?? 0,
 		close: () => clis.close(),

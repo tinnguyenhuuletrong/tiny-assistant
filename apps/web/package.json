@@ -9,6 +9,8 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
+		"@fontsource-variable/baloo-2": "^6.0.2",
+		"@fontsource-variable/nunito": "^6.0.2",
 		"@tiny/core": "workspace:*",
 		"katex": "^0.19.1",
 		"lucide": "^1.94.0",

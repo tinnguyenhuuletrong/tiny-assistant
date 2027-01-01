@@ -1,5 +1,5 @@
 import type { AgentQuestion } from "@tiny/core";
-import { MessageCircleQuestion, Send } from "lucide";
+import { Send } from "lucide";
 import { client } from "../../lib/client.ts";
 import { cn, h, icon } from "../../lib/dom.ts";
 import { attempt } from "../../lib/toast.ts";
@@ -108,12 +108,7 @@ export function questionCard(question: AgentQuestion, sessionId: number): HTMLEl
 				void send();
 			},
 		},
-		h(
-			"div",
-			{ class: "wf-run-question-head" },
-			icon(MessageCircleQuestion, { class: "wf-run-accent" }),
-			h("p", { class: "wf-run-question-text grow" }, question.title),
-		),
+		h("div", { class: "wf-run-question-head" }, h("p", { class: "wf-run-question-text grow" }, question.title)),
 		question.detail && h("div", { class: "question-detail scroll-thin" }, markdown(question.detail)),
 		sections.map(({ el }) => el),
 		h("div", { class: "question-send" }, submit),

@@ -27,6 +27,7 @@ export type ClaudeQuery = AsyncIterable<SDKMessage> &
 		| "setMcpServers"
 		| "mcpServerStatus"
 		| "getContextUsage"
+		| "stopTask"
 		| "close"
 	> & {
 		/** Settles once the process is gone. */
@@ -170,6 +171,10 @@ class CliQuery implements ClaudeQuery {
 
 	getContextUsage(options?: { detail?: "summary" | "full" }): ReturnType<Query["getContextUsage"]> {
 		return this.#request("get_context_usage", { ...options });
+	}
+
+	async stopTask(taskId: string): Promise<void> {
+		await this.#request("stop_task", { task_id: taskId });
 	}
 
 	close(): void {

@@ -1,9 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
 	<title>Tiny</title>
-	<rect width="512" height="512" rx="112" fill="#c96442"/>
-	<g stroke="#faf9f5" stroke-width="40" stroke-linecap="round">
-		<line x1="256" y1="132" x2="256" y2="380"/>
-		<line x1="148.6" y1="194" x2="363.4" y2="318"/>
-		<line x1="148.6" y1="318" x2="363.4" y2="194"/>
+	<rect width="512" height="512" rx="112" fill="#ffcb3d" />
+	<g transform="translate(106 96) scale(5)" fill="#16181f">
+		<path d="M30 14V6" stroke="#16181f" stroke-width="5" stroke-linecap="round" />
+		<circle cx="30" cy="5" r="4.5" />
+		<path d="M30 11C48 11 56 22 56 37C56 51 47 57 30 57C13 57 4 51 4 37C4 22 12 11 30 11Z" />
+		<g fill="#fff"><circle cx="20.5" cy="31" r="7" /><circle cx="39.5" cy="31" r="7" /></g>
+		<circle cx="22.5" cy="31" r="3.4" /><circle cx="41.5" cy="31" r="3.4" />
 	</g>
 </svg>

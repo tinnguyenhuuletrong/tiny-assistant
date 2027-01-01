@@ -26,5 +26,6 @@ export const KEYS = {
 	/** The custom UI's panel: hidden, and the chat's width beside it (px). */
 	viewHidden: "tiny.viewHidden",
 	chatWidth: "tiny.chatWidth",
+	palette: "tiny.palette",
 	draft: (scope: string) => `tiny.draft.${scope}`,
 } as const;

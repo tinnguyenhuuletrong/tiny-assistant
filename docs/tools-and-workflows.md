@@ -98,7 +98,8 @@ await ctx.step("place order", () => placeOrder());
   [`safe-change`](../examples/basic/workflows/safe-change.ts) uses all of this: the agent changes your project on a throwaway
   git branch, and if your tests fail the branch and everything the attempt created are removed.
 
-Every run is drawn live in the session: steps as they start and finish, and the rollback lane when a run reverts.
+Every run is drawn live in the session: steps as they start and finish, and the rollback lane when a run reverts. Here a
+phone starts it, and a laptop follows.
 ([MP4](media/workflow-demo.mp4))
 
 ![A checkout workflow: three charges succeed, the fourth card is declined, and the charges are refunded newest first](media/workflow-demo.gif)

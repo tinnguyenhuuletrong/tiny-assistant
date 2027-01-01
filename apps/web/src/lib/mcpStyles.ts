@@ -1,6 +1,6 @@
 /** Tiny's look in the CSS variables that MCP Apps defines, so an app that uses them fits into the chat. */
 
-/** Standard names by tiny's own (`index.css`). A name after `/` is mixed with that much transparency. */
+/** Standard names by tiny's own (`tiny.css`, without `--tiny-`). A name after `/` is mixed with that much transparency. */
 const COLORS: Record<string, string> = {
 	"background-primary": "bg",
 	"background-secondary": "surface",
@@ -87,7 +87,7 @@ export function hostStyles(): { variables: Record<string, string> } {
 	const own = getComputedStyle(document.documentElement);
 	const colors = Object.entries(COLORS).map(([name, source]) => {
 		const [key, share] = source.split("/");
-		const color = own.getPropertyValue(`--${key}`).trim();
+		const color = own.getPropertyValue(`--tiny-${key}`).trim();
 		return [`--color-${name}`, share ? `color-mix(in srgb, ${color} ${share}%, transparent)` : color];
 	});
 	return { variables: { ...FIXED, ...Object.fromEntries(colors) } };

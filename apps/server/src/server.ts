@@ -219,6 +219,12 @@ export function startServer(service: AssistantService): Server<SocketData> {
 				return json({ ok: true });
 			},
 		},
+		"/api/sessions/:id/background/:work/stop": {
+			POST: async (_request, _url, [id, work]) => {
+				await service.stopWork(intParam(id, "id"), work ?? "");
+				return json({ ok: true });
+			},
+		},
 		"/api/sessions/:id/act": {
 			POST: async (request, _url, [id]) => {
 				const input = await body<ActRequest>(request);

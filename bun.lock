@@ -44,6 +44,8 @@
       "name": "@tiny/web",
       "version": "0.1.0",
       "dependencies": {
+        "@fontsource-variable/baloo-2": "^6.0.2",
+        "@fontsource-variable/nunito": "^6.0.2",
         "@tiny/core": "workspace:*",
         "katex": "^0.19.1",
         "lucide": "^1.94.0",
@@ -181,6 +183,10 @@
     "@earendil-works/pi-telemetry": ["@earendil-works/pi-telemetry@1.10.0", "", {}, "sha512-70R8gy/oSRns1e58w1JJQiQjOtWcUdd7+uw5JJmtwRXkPZRsQGsJsmrZVs2qzlzadUKv8eNS9H7E4odUTXIqHw=="],
 
     "@earendil-works/pi-tui": ["@earendil-works/pi-tui@1.10.0", "", { "dependencies": { "get-east-asian-width": "1.6.0", "marked": "18.0.11", "marked-cjk-friendly": "0.1.2" } }, "sha512-EGXnXCExtIJ8Zl0VjSyeFz64rJ7Zu4Myheknr53R2AsfcPOrnoKbC1NlrNFK5H92B8S9SInXbOQVCMOWcsPIdg=="],
+
+    "@fontsource-variable/baloo-2": ["@fontsource-variable/baloo-2@6.0.2", "", {}, "sha512-gKReiQHL+AD2y//k6FRI4jGGVb2nYXj0fKlQRPLo2Tt+F8dvchGV0MwQMF2s3c8jLTfjE5akw0GaFHuH32fV7g=="],
+
+    "@fontsource-variable/nunito": ["@fontsource-variable/nunito@6.0.2", "", {}, "sha512-eGfJQv5VPjITzOCZk2kENATPr6mPXC42j45jrOyruEbJHS1Mg4Z3zp4lDSqu8lav058qSW+EjQS5zkKqqd8oSA=="],
 
     "@google/genai": ["@google/genai@3.6.1", "", { "dependencies": { "google-auth-library": "^10.3.0", "p-retry": "^4.6.2", "protobufjs": "^7.6.5", "ws": "^8.21.0" }, "peerDependencies": { "@modelcontextprotocol/sdk": "^1.25.2" }, "optionalPeers": ["@modelcontextprotocol/sdk"] }, "sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg=="],
 

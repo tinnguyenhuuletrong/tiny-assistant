@@ -235,7 +235,7 @@ describe("agy chats", () => {
 		await open();
 		const session = await service!.createSession({ engine: "agy", text: "serve" });
 		const doc = await finished(session.id);
-		expect(doc.background).toEqual([{ id: "serve_1", kind: "task", text: "bun run dev" }]);
+		expect(doc.background).toMatchObject([{ id: "serve_1", kind: "task", text: "bun run dev" }]);
 		await service!.send(session.id, "hello", "followUp", "r2");
 		await until("the answer", async () => (await texts(session.id)).includes("You said: hello"));
 		await finished(session.id);
@@ -248,7 +248,7 @@ describe("agy chats", () => {
 		await service!.stopBackground(session.id);
 		const { items } = await service!.entries(session.id, undefined, 50);
 		expect(JSON.stringify(items)).toContain("Stopped in the background: bun run dev");
-		expect((await finished(session.id)).background).toEqual([]);
+		expect((await finished(session.id)).background).toMatchObject([]);
 	});
 
 	test("agy's question goes to the user, and the answer back to agy", async () => {
@@ -287,7 +287,7 @@ describe("agy chats", () => {
 		await open();
 		const session = await service!.createSession({ engine: "agy", text: "serve briefly" });
 		await until("agy's own turn", async () => (await texts(session.id)).includes("The server ended"));
-		expect((await finished(session.id)).background).toEqual([]);
+		expect((await finished(session.id)).background).toMatchObject([]);
 		expect(await texts(session.id)).toEqual(["serve briefly", "Started", "bye", "The server ended"]);
 		expect(await entriesOf(session.id)).toContain("agy went on by itself");
 	});
@@ -307,11 +307,11 @@ describe("agy chats", () => {
 		await open();
 		const session = await service!.createSession({ engine: "agy", text: "timer" });
 		const doc = await finished(session.id);
-		expect(doc.background).toEqual([{ id: "schedule_1", kind: "schedule", text: "Reply WAKE (in 1 s)" }]);
+		expect(doc.background).toMatchObject([{ id: "schedule_1", kind: "schedule", text: "Reply WAKE (in 1 s)" }]);
 		expect(await texts(session.id)).toEqual(["timer", "OK"]);
 		await until("the timer", async () => (await texts(session.id)).includes("WAKE"));
 		const after = await finished(session.id);
-		expect(after.background).toEqual([]);
+		expect(after.background).toMatchObject([]);
 		// The prompt ended with the timer: its usage counts.
 		expect(JSON.stringify(after.usage)).toContain('"input":7');
 	});
@@ -319,7 +319,7 @@ describe("agy chats", () => {
 	test("a recurring schedule: each time is a turn of its own, and a message goes through", async () => {
 		await open();
 		const session = await service!.createSession({ engine: "agy", text: "cron" });
-		expect((await finished(session.id)).background).toEqual([
+		expect((await finished(session.id)).background).toMatchObject([
 			{ id: "schedule_1", kind: "schedule", text: "Reply TICK (* * * * *)" },
 		]);
 		const ticks = async () => (await texts(session.id)).filter((text) => text === "TICK").length;

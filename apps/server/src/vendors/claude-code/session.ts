@@ -19,7 +19,14 @@ import type {
 	StopHookInput,
 } from "@anthropic-ai/claude-agent-sdk";
 import { isImage } from "@tiny/core/media";
-import type { AgentBackground, AgentQuestion, EngineContext, McpToolDetails, ThinkingLevel } from "@tiny/core/protocol";
+import type {
+	AgentBackground,
+	AgentQuestion,
+	AgentSubagent,
+	EngineContext,
+	McpToolDetails,
+	ThinkingLevel,
+} from "@tiny/core/protocol";
 import { promptWithAttachments } from "../../attachments.ts";
 import {
 	CHAT_TOOLS_SERVER,
@@ -33,6 +40,7 @@ import type { LiveCli } from "../live.ts";
 import { emptyUsage, sumUsage, type TurnEvent, type TurnInput } from "../types.ts";
 import type { ClaudeQuery, RunClaude } from "./cli.ts";
 import { ClaudeTranslator } from "./translate.ts";
+import { ClaudeWork } from "./work.ts";
 
 /** How long a stopped turn may take to end before its process is ended instead. */
 const STOP_MS = 5000;
@@ -42,6 +50,14 @@ const EFFORT = { minimal: "low", low: "low", medium: "medium", high: "high", xhi
 /** What tiny reads of a frame beyond the SDK's types. */
 type Frame = Record<string, unknown> & { type: string; subtype?: string };
 
+/** A subagent's summary is its whole report, which its card shows. */
+function firstLine(summary: unknown): string | undefined {
+	const line = String(summary ?? "")
+		.trim()
+		.split("\n")[0]!;
+	return line.length > 120 ? `${line.slice(0, 120)}…` : line || undefined;
+}
+
 export type ClaudeSessionEvents = {
 	/** Claude Code began a turn nobody asked for. */
 	turnStarted(): void;
@@ -49,6 +65,8 @@ export type ClaudeSessionEvents = {
 	changed(): void;
 	/** It ended although nobody asked it to, and with it this work. */
 	lost(work: AgentBackground[]): void;
+	/** A subagent took a step, or ended. */
+	subagent(subagent: AgentSubagent): void;
 	ask(question: Omit<AgentQuestion, "id">, signal: AbortSignal): Promise<Record<string, string>>;
 };
 
@@ -91,7 +109,7 @@ export class ClaudeSession implements LiveCli {
 	#stopped: (() => void) | undefined;
 	#tagsMessages = false;
 
-	#tasks: AgentBackground[] = [];
+	readonly #work: ClaudeWork;
 	#schedules: AgentBackground[] = [];
 
 	#model: string | undefined;
@@ -106,6 +124,7 @@ export class ClaudeSession implements LiveCli {
 		options: { chrome: boolean | undefined; events: ClaudeSessionEvents },
 	) {
 		this.#events = options.events;
+		this.#work = new ClaudeWork(options.events);
 		this.#chrome = options.chrome;
 		this.#launched = launchKey(input, options.chrome);
 		this.#model = modelOf(input);
@@ -166,7 +185,14 @@ export class ClaudeSession implements LiveCli {
 	}
 
 	get background(): AgentBackground[] {
-		return this.#open ? [...this.#tasks, ...this.#schedules] : [];
+		return this.#open ? [...this.#work.list, ...this.#schedules] : [];
+	}
+
+	/** Stop one subagent or command; the turn goes on. False: it is not running. */
+	async stopWork(id: string): Promise<boolean> {
+		if (!this.background.some((work) => work.id === id && work.stoppable)) return false;
+		await this.#query.stopTask(id);
+		return true;
 	}
 
 	/** False: this turn needs another process (its folder, Chrome, or the project's files changed). */
@@ -176,7 +202,7 @@ export class ClaudeSession implements LiveCli {
 
 	close(): void {
 		if (!this.#open) return;
-		this.#tasks = [];
+		this.#work.end();
 		this.#schedules = [];
 		this.#kill();
 	}
@@ -223,8 +249,9 @@ export class ClaudeSession implements LiveCli {
 			input.steering.close();
 			if (!finished && this.#open) this.#stop();
 			this.#turnRunning = false;
+			if (finished) this.#work.endTurn();
 			// What came after the turn's end was not part of it.
-			for (const frame of this.#frames.splice(0)) this.#receive(frame);
+			for (const frame of this.#frames.splice(0)) this.#route(frame);
 			this.#events.changed();
 		}
 	}
@@ -396,7 +423,8 @@ export class ClaudeSession implements LiveCli {
 
 	#end(): void {
 		if (!this.#open) return;
-		const work = this.background;
+		const work = this.background.filter((item) => !item.foreground);
+		this.#work.end();
 		this.#open = false;
 		this.#selfStarted = false;
 		this.#gone.abort();
@@ -408,9 +436,14 @@ export class ClaudeSession implements LiveCli {
 	}
 
 	#receive(message: SDKMessage): void {
+		this.#work.receive(message as unknown as Frame);
+		this.#route(message);
+	}
+
+	/** Hand a frame to the turn it belongs to. One that no turn took comes here again when the turn is over. */
+	#route(message: SDKMessage): void {
 		const frame = message as unknown as Frame;
 		if (taggedWith(frame).length > 0) this.#tagsMessages = true;
-		if (frame.type === "system" && frame.subtype === "background_tasks_changed") this.#setTasks(frame.tasks);
 		if (frame.type === "system" && frame.subtype === "init") this.#working = this.#started = true;
 		if (frame.type === "result") this.#working = false;
 		if (this.#stopping) {
@@ -422,7 +455,7 @@ export class ClaudeSession implements LiveCli {
 			this.#frameWaiting?.();
 			return;
 		}
-		if (frame.type === "system" && frame.subtype === "task_notification") this.#reason = String(frame.summary ?? "");
+		if (frame.type === "system" && frame.subtype === "task_notification") this.#reason = firstLine(frame.summary);
 		if (frame.type === "command_lifecycle" && frame.wakeup_source) this.#reason = "a wakeup it had set came due";
 		// Every turn begins with `init`, so this one is Claude Code's own.
 		if (frame.type === "system" && frame.subtype === "init") {
@@ -470,6 +503,7 @@ export class ClaudeSession implements LiveCli {
 			(stopped) => {
 				this.#stopping = undefined;
 				this.#stopped = undefined;
+				this.#work.endTurn();
 				if (!stopped && this.#open) this.#kill();
 				this.#events.changed();
 			},
@@ -477,14 +511,6 @@ export class ClaudeSession implements LiveCli {
 	}
 
 	// ---- background work ----
-
-	#setTasks(tasks: unknown): void {
-		const list = tasks as { task_id: string; description?: string; task_type?: string; ambient?: boolean }[];
-		this.#tasks = list
-			.filter((task) => !task.ambient)
-			.map((task) => ({ id: task.task_id, kind: "task", text: task.description || task.task_type || "task" }));
-		this.#events.changed();
-	}
 
 	#setSchedules(crons: NonNullable<StopHookInput["session_crons"]>): void {
 		this.#schedules = crons.map((cron) => ({

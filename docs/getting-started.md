@@ -62,6 +62,11 @@ To keep the folder somewhere else, such as a git repo of its own, start the daem
 `TINY_ASSISTANT_DIR=~/my-assistant`. Your tools and workflows import `tiny-assistant/define`, which the daemon provides:
 the folder needs no `node_modules`, unless your own code uses npm packages (`bun add` them there).
 
+## Pick your colors
+
+**Colors**, at the bottom of the sidebar, has four palettes: Snow, Sky, Lemon and Grape. Your pick is kept on that device,
+and each palette has a day and a night version that follow your system.
+
 ## Use it from your phone
 
 ```sh
@@ -70,7 +75,7 @@ make service-install  # launchd: starts at login, restarts if it dies; logs: mak
 make tailscale-serve  # https://<mac-mini>.<tailnet>.ts.net -> the daemon
 ```
 
-On the phone, open the tailnet URL and use "Add to Home Screen". Only loopback and tailnet addresses may connect; set
+On the phone, open the tailnet URL and use "Add to Home Screen". Swipe right in a chat to open your chats. Only loopback and tailnet addresses may connect; set
 `access.allowedLogins` to restrict it to your Tailscale identity (other tailnet clients then need the token), or
 `TINY_TOKEN` (in `.env`, at least 16 characters) for a shared secret. Browsers may only make changes from the daemon's
 own address (or `server.publicUrl`), and only this machine's own names reach it: add another name to
