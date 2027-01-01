@@ -36,10 +36,15 @@ What tiny relies on, and what we saw. Tested with **agy 1.6.7** (`agy --version`
 
 ## Cut off in the middle of a turn
 
-Not known yet: whether agy, ended in the middle of a turn, still knows the cut-off step after `session/load`. So tiny
-does not let it go on by itself after a restart (`Engine.continues` is not set). `bun apps/server/src/vendors/agy/cut-off.ts`
-finds out with the real agy, apart from tiny and its data. If it knows its request and the cut-off command both times,
-and looks before it runs the command again, set `continues: true` in `index.ts` and write here what it said.
+`bun apps/server/src/vendors/agy/cut-off.ts` finds out what agy still knows of it, with the real agy, apart from tiny and
+its data. With 1.6.7 on macOS, ended by SIGTERM and by SIGKILL: after `session/load` it has its request and the cut-off
+command, and looks at `steps.txt` and the running processes before it does anything again.
+
+- SIGTERM ends the command too. agy ran it once more.
+- SIGKILL leaves the command running. agy saw that, and waited for it instead of running it twice.
+- On SIGTERM agy still answers `session/prompt`, with `end_turn`, as if the turn had come to its end.
+
+tiny does not let agy go on by itself yet: that takes `continues: true` in `index.ts` (`Engine.continues`).
 
 ## What we saw
 

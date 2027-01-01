@@ -89,20 +89,22 @@ async function cutOff(signal: "SIGTERM" | "SIGKILL"): Promise<string[]> {
 	await first.open();
 	const { sessionId } = await first.request<{ sessionId: string }>("session/new", { cwd, mcpServers: [] });
 	ids.push(sessionId);
-	const cut = first
+	let ended = false;
+	const turn = first
 		.ask(sessionId, `Run exactly this shell command, wait until it has ended, and then say "done": ${COMMAND}`)
-		.then(
-			() => "agy ended its turn before it could be cut off",
-			() => undefined,
-		);
+		.catch(() => undefined)
+		.finally(() => {
+			ended = true;
+		});
 	const deadline = Date.now() + WAIT_MS;
 	while (!existsSync(steps) && Date.now() < deadline) await Bun.sleep(100);
 	if (!existsSync(steps)) throw new Error("agy did not run the command");
 	await Bun.sleep(3000);
+	if (ended) throw new Error("agy ended its turn before it could be cut off");
 	process.kill(first.acp.pid!, signal);
 	await first.acp.exited;
-	const tooLate = await cut;
-	if (tooLate) throw new Error(tooLate);
+	// On SIGTERM agy still answers, as if its turn had come to its end.
+	await turn;
 
 	const second = start(cwd, `${signal} after`);
 	await second.open();
