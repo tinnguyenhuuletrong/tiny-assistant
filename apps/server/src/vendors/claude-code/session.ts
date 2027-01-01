@@ -79,6 +79,8 @@ export class ClaudeSession implements LiveCli {
 
 	/** Claude Code is in a turn: between an `init` and its `result`. */
 	#working = false;
+	/** It has begun a first turn. */
+	#started = false;
 	#turnRunning = false;
 	/** Claude Code runs a turn of its own that no tiny turn reads yet. */
 	#selfStarted = false;
@@ -409,7 +411,7 @@ export class ClaudeSession implements LiveCli {
 		const frame = message as unknown as Frame;
 		if (taggedWith(frame).length > 0) this.#tagsMessages = true;
 		if (frame.type === "system" && frame.subtype === "background_tasks_changed") this.#setTasks(frame.tasks);
-		if (frame.type === "system" && frame.subtype === "init") this.#working = true;
+		if (frame.type === "system" && frame.subtype === "init") this.#working = this.#started = true;
 		if (frame.type === "result") this.#working = false;
 		if (this.#stopping) {
 			if (frame.type === "result") this.#stopped?.();
@@ -448,6 +450,12 @@ export class ClaudeSession implements LiveCli {
 	 */
 	#stop(): void {
 		this.#frames = [];
+		this.#input = [];
+		// Still starting: the interrupt could overtake the message. Nothing is lost with the process yet.
+		if (!this.#started) {
+			this.close();
+			return;
+		}
 		const ended = new Promise<void>((resolve) => {
 			this.#stopped = resolve;
 		});
