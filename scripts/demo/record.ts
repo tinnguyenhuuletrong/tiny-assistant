@@ -72,7 +72,10 @@ const APPS: App[] = [
 	{
 		name: "shop",
 		title: "Our week",
-		asks: ["Make a board of week.csv for the team.", "What should we do next? Put three tasks on the board."],
+		asks: [
+			"Make a board of week.csv for the team, with a table to correct the numbers in.",
+			"What should we do next? Put three tasks on the board.",
+		],
 		async change(view) {
 			const field = view.locator("td input").nth(6);
 			await field.fill("140");
@@ -80,6 +83,8 @@ const APPS: App[] = [
 		},
 	},
 ];
+
+const partOf = (app: App) => `three-apps-${app.name}`;
 
 /** The same story for each app: ask on the phone, ask again on the laptop, then change something by hand. */
 async function recordApp(studio: Studio, app: App): Promise<void> {
@@ -111,7 +116,7 @@ async function recordApp(studio: Studio, app: App): Promise<void> {
 	await pause(1200);
 	await app.change(view);
 	await pause(1800);
-	await studio.save(`three-apps-${app.name}`);
+	await studio.save(partOf(app));
 }
 
 const demos: Record<string, { needs: string; record: () => Promise<void> }> = {
@@ -216,15 +221,18 @@ const demos: Record<string, { needs: string; record: () => Promise<void> }> = {
 				await studio.save("running-demo");
 			}),
 	},
+	...Object.fromEntries(
+		APPS.map((app) => [
+			partOf(app),
+			{
+				needs: "Claude Code, logged in",
+				record: () => Studio.use("apps", `ui: ${app.name}`, (studio) => recordApp(studio, app)),
+			},
+		]),
+	),
 	"three-apps": {
-		needs: "Claude Code, logged in",
-		record: async () => {
-			for (const app of APPS) await Studio.use("apps", `ui: ${app.name}`, (studio) => recordApp(studio, app));
-			await joinVideos(
-				"three-apps",
-				APPS.map((app) => `three-apps-${app.name}`),
-			);
-		},
+		needs: "the three above: joins them into one video, and removes them",
+		record: () => joinVideos("three-apps", APPS.map(partOf)),
 	},
 };
 
@@ -233,7 +241,7 @@ const unknown = names.filter((name) => !demos[name]);
 if (names.length === 0 || unknown.length > 0) {
 	if (unknown.length > 0) console.error(`No demo named ${unknown.join(", ")}.`);
 	console.log("bun record.ts <demo>…\n");
-	for (const [name, { needs }] of Object.entries(demos)) console.log(`  ${name.padEnd(14)} needs ${needs}`);
+	for (const [name, { needs }] of Object.entries(demos)) console.log(`  ${name.padEnd(17)} needs ${needs}`);
 	process.exit(unknown.length > 0 ? 1 : 0);
 }
 for (const name of names) {
