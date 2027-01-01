@@ -12,8 +12,11 @@
  * What survives a crash: every finished message and tool result (each one is committed before the next is read), and
  * the engine's own session handle, so the next turn resumes the engine's context. A turn the daemon died during is
  * not run again, because its tools may already have changed files: it ends `interrupted`, and the next message
- * continues the engine session where it stopped. Stop aborts the task, which kills the engine's process and keeps what
+ * continues the engine session where it stopped. Stop aborts the task, which stops the engine's turn and keeps what
  * was being written, marked aborted.
+ *
+ * An engine whose CLI stays open may begin a turn by itself, when its background work has news: that is a turn here
+ * too, without a user message (`selfStarted`).
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
@@ -95,7 +98,14 @@ export const AgentNotice = defineEntry<AgentNoticeData>(AGENT_ENTRY_KINDS.notice
 /** What a turn needs to know about its session, read when the turn starts (so model changes apply to the next turn). */
 export type AgentSession = { engine: string; model: string | null; thinking: ThinkingLevel | null; cwd: string | null };
 
-type TurnInput = { prompt: string; after: number | null; attachments?: Attachment[]; apps?: AppContext[] };
+type TurnInput = {
+	prompt: string;
+	after: number | null;
+	attachments?: Attachment[];
+	apps?: AppContext[];
+	/** The engine began this turn by itself: there is no message of the user. */
+	selfStarted?: true;
+};
 
 /** Prepare a turn's attachments for its session's engine (what it takes natively, images resized). */
 export type PrepareAttachments = (
@@ -145,6 +155,8 @@ export function createAgentTask(
 	switches: (sessionId: number) => Promise<{ mcp: readonly McpConnection[]; projectFiles: boolean }>,
 	/** tiny's own tools for a chat (the custom UI's), given to the engine as MCP tools. */
 	chatTools: (sessionId: number) => readonly ChatTool[] = () => [],
+	/** What tiny recorded of a chat, as text for an engine that lost its own session. */
+	history: (sessionId: number) => Promise<string> = async () => "",
 	midTurn: MidTurn = { turns: new Map(), requeue: async () => {} },
 ) {
 	/** End the turn. A failed or stopped turn keeps the message it was writing, marked as such. */
@@ -168,6 +180,7 @@ export function createAgentTask(
 				doc.run = null;
 				doc.message = null;
 				doc.retry = null;
+				doc.question = null;
 				doc.failure =
 					outcome.status === "completed"
 						? null
@@ -302,6 +315,8 @@ export function createAgentTask(
 				...(state?.chrome !== undefined ? { chrome: state.chrome } : {}),
 				tools: chatTools(sessionId),
 				signal: runtime.signal,
+				...(task.input.selfStarted ? { selfStarted: true } : {}),
+				history: () => history(sessionId),
 				steering,
 			})) {
 				switch (event.type) {
@@ -467,6 +482,7 @@ export function createAgentTask(
 					doc.message = null;
 					doc.retry = null;
 					doc.failure = null;
+					if (task.input.selfStarted) return { status: "running", checkpoint: { phase: "run" } };
 					await tx.appendEntry(runtime.conversationId, {
 						kind: AgentUser.kind,
 						model: asModel({

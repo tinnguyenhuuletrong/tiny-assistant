@@ -116,6 +116,11 @@
 .chat-status-line.accent {
 	color: var(--tiny-accent);
 }
+.chat-background .btn {
+	flex-shrink: 0;
+	padding: 0.125rem 0.5rem;
+	font-size: 0.75rem;
+}
 .chat-status-question {
 	overflow: hidden;
 	border-width: 1px;

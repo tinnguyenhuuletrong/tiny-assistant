@@ -1,7 +1,7 @@
 /**
- * agy (Google's Antigravity CLI) as an engine, over ACP: each turn starts `agy acp` in the chat's folder, opens or
- * loads agy's own session, sends the message, and turns agy's updates into tiny's turn events. agy runs the whole
- * turn itself, with its own tools, and allows its own steps without asking (it is a vendor CLI: it runs itself).
+ * agy (Google's Antigravity CLI) as an engine, over ACP: each chat has its own `agy acp` in the chat's folder, which
+ * stays open between turns (`session.ts`). tiny sends it messages and turns its updates into turn events. agy runs the
+ * whole turn itself, with its own tools, and allows its own steps without asking (it is a vendor CLI: it runs itself).
  * tiny gives it the chat's tools and the MCP servers of tiny.yaml through a loopback endpoint (`./mcp.ts`).
  *
  * Tested with agy 1.6.1. Notes on what we saw: `NOTES.md`.
@@ -9,17 +9,21 @@
 
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { AccountInfo, McpToolDetails, ModelInfo, ThinkingLevel } from "@tiny/core/protocol";
-import { INLINE_IMAGE_TYPES, promptWithAttachments } from "../../attachments.ts";
+import type { AccountInfo, ModelInfo, ThinkingLevel } from "@tiny/core/protocol";
+import { INLINE_IMAGE_TYPES } from "../../attachments.ts";
 import { withoutSecrets } from "../../mcp/env.ts";
-import { type Engine, runStatus, type TurnEvent, type TurnInput } from "../types.ts";
+import { LiveClis } from "../live.ts";
+import { type Engine, type EngineEvents, NO_EVENTS, runStatus, type TurnEvent, type TurnInput } from "../types.ts";
 import { AcpClient, AcpError } from "./acp.ts";
-import { startAgyMcp } from "./mcp.ts";
-import { type AcpPromptResult, type AcpUpdate, AgyTranslator } from "./translate.ts";
+import { type AgyModelEntry, AgySession, messageOf } from "./session.ts";
 
 export type AgyEngineOptions = {
 	/** The `agy` executable: a name on the PATH or a path. */
 	command: string;
+	/** How long a chat's CLI stays open after its last turn. */
+	idleMs: number;
+	/** How long after its last update a turn agy began by itself is over. */
+	quietMs?: number;
 	/** Where chats without a project work: `<dir>/<chat id>`, outside the assistant folder. */
 	chatsDir: string;
 	/** Variables of the daemon agy never gets. */
@@ -27,8 +31,6 @@ export type AgyEngineOptions = {
 };
 
 export const AGY_TESTED_VERSION = "1.6.1";
-
-type AgyModelEntry = { modelId: string; name: string };
 
 /** The models agy 1.6.1 offered; replaced by what agy says at start and at the start of each session. */
 const KNOWN_MODELS: AgyModelEntry[] = [
@@ -83,8 +85,6 @@ export function variantFor(models: readonly AgyModel[], model: string, thinking:
 	return `${found.id}-${effort}`;
 }
 
-type SessionResult = { sessionId?: string; models?: { availableModels?: AgyModelEntry[] } };
-
 function resolveCommand(command: string): string | undefined {
 	if (command.includes("/")) return existsSync(command) ? command : undefined;
 	return Bun.which(command) ?? undefined;
@@ -110,6 +110,57 @@ export function createAgyEngine(options: AgyEngineOptions): Engine {
 		grouped = next;
 		return changed;
 	};
+	const clis = new LiveClis<AgySession>(options.idleMs);
+	let events: EngineEvents = NO_EVENTS;
+
+	const open = async (input: TurnInput): Promise<AgySession> => {
+		const command = resolveCommand(options.command);
+		if (!command) throw new Error(`\`${options.command}\` is not on the PATH`);
+		const { sessionId } = input;
+		const cwd = input.cwd ?? join(options.chatsDir, String(sessionId));
+		mkdirSync(cwd, { recursive: true });
+		// The old process first: two must not work on one session of agy's.
+		await clis.release(sessionId);
+		input.signal.throwIfAborted();
+		const cli: AgySession = new AgySession(input, {
+			command,
+			cwd,
+			// None of `.env`: agy is Google's, and runs commands of its own.
+			env: withoutSecrets(options.secretNames),
+			variant: ({ model, thinking }) =>
+				model && model !== "default" ? variantFor(grouped, model, thinking) : undefined,
+			onModels: learn,
+			...(options.quietMs === undefined ? {} : { quietMs: options.quietMs }),
+			turnStarted: () => events.turnStarted(sessionId),
+			ask: (question, signal) => events.ask(sessionId, question, signal),
+			changed: () => {
+				// An older process of this chat has no say any more.
+				const current = clis.get(sessionId);
+				if (current && current !== cli) return;
+				events.background(sessionId, cli.background);
+				clis.changed(sessionId);
+			},
+		});
+		clis.add(sessionId, cli);
+		return cli;
+	};
+
+	async function* run(input: TurnInput): AsyncGenerator<TurnEvent> {
+		const current = clis.get(input.sessionId);
+		if (input.selfStarted && !current) {
+			yield { type: "done" };
+			return;
+		}
+		const same = current && input.resume !== null && input.resume === current.sessionId && current.fits(input);
+		const cli = current && (input.selfStarted || same) ? current : await open(input);
+		try {
+			yield* cli.turn(input);
+		} catch (error) {
+			if (input.signal.aborted) throw error;
+			throw new Error(explain(error, cli.stderr()));
+		}
+	}
+
 	return {
 		id: "agy",
 		name: "agy",
@@ -129,8 +180,12 @@ export function createAgyEngine(options: AgyEngineOptions): Engine {
 			};
 		},
 		account: () => account(options),
-		run: (input) =>
-			runTurn({ ...options, variant: (model) => variantFor(grouped, model, input.thinking) }, input, learn),
+		run,
+		connect: (connected) => {
+			events = connected;
+		},
+		release: (sessionId) => void clis.release(sessionId),
+		close: () => clis.close(),
 	};
 }
 
@@ -154,7 +209,10 @@ async function listModels(command: string, options: AgyEngineOptions): Promise<A
 			clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
 			clientInfo: { name: "tiny-assistant", version: "2" },
 		});
-		const opened = await acp.request<SessionResult>("session/new", { cwd, mcpServers: [] });
+		const opened = await acp.request<{ models?: { availableModels?: AgyModelEntry[] } }>("session/new", {
+			cwd,
+			mcpServers: [],
+		});
 		return opened.models?.availableModels ?? [];
 	} finally {
 		acp.kill();
@@ -177,186 +235,6 @@ async function account(options: AgyEngineOptions): Promise<AccountInfo> {
 		}));
 	if (ok && details.length > 0) return { signedIn: true, details, signIn };
 	return { signedIn: false, details: [], signIn, error: err || "`agy usage` said nothing tiny can read" };
-}
-
-async function* runTurn(
-	options: AgyEngineOptions & { variant(model: string): string },
-	input: TurnInput,
-	onModels: (list: readonly AgyModelEntry[]) => void,
-): AsyncGenerator<TurnEvent> {
-	const command = resolveCommand(options.command);
-	if (!command) throw new Error(`\`${options.command}\` is not on the PATH`);
-	const cwd = input.cwd ?? join(options.chatsDir, String(input.sessionId));
-	mkdirSync(cwd, { recursive: true });
-
-	// Events come from callbacks (updates) and from awaited requests: one queue, read in order below.
-	const queue: TurnEvent[] = [];
-	let wake: (() => void) | undefined;
-	const push = (...events: TurnEvent[]) => {
-		queue.push(...events);
-		wake?.();
-	};
-	// What tiny's MCP endpoint recorded for each call (an app's view), until its result comes: oldest first.
-	const recorded = new Map<string, McpToolDetails[]>();
-	const translator = new AgyTranslator(input.model ?? "agy", (key) => recorded.get(key)?.shift());
-	/** Updates before our session is ready replay agy's history (`session/load`): not this turn. */
-	let live = false;
-
-	const mcp = startAgyMcp(input.sessionId, input.tools, input.mcp, (key, details) => {
-		recorded.set(key, [...(recorded.get(key) ?? []), details]);
-	});
-	const acp = new AcpClient({
-		command,
-		args: ["acp"],
-		cwd,
-		// None of `.env`: agy is Google's, and runs commands of its own.
-		env: withoutSecrets(options.secretNames),
-		onNotification(method, params) {
-			if (method !== "session/update" || !live) return;
-			push(...translator.push((params as { update: AcpUpdate }).update));
-		},
-		async onRequest(method, params) {
-			if (method === "session/request_permission") {
-				// A vendor CLI runs itself: allow, once.
-				const choices = (params as { options?: { optionId: string; kind?: string }[] }).options ?? [];
-				const allow =
-					choices.find((option) => option.kind === "allow_once") ??
-					choices.find((option) => option.kind?.startsWith("allow"));
-				return allow
-					? { outcome: { outcome: "selected", optionId: allow.optionId } }
-					: { outcome: { outcome: "cancelled" } };
-			}
-			throw new Error(`tiny does not answer ${method}`);
-		},
-	});
-
-	let sessionId: string | undefined;
-	const stop = () => {
-		if (sessionId) acp.notify("session/cancel", { sessionId });
-		// Give agy a moment to end the turn itself, then stop it.
-		setTimeout(() => acp.kill(), 3000).unref?.();
-	};
-	if (input.signal.aborted) stop();
-	input.signal.addEventListener("abort", stop, { once: true });
-
-	const turn = (async () => {
-		// Stopped before the prompt went out: end here, before agy does anything.
-		const stopped = () => input.signal.aborted;
-		await acp.request("initialize", {
-			protocolVersion: 1,
-			clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-			clientInfo: { name: "tiny-assistant", version: "2" },
-		});
-		let opened: SessionResult;
-		if (input.resume) {
-			try {
-				opened = await acp.request<SessionResult>("session/load", {
-					sessionId: input.resume,
-					cwd,
-					mcpServers: mcp.servers,
-				});
-				sessionId = input.resume;
-			} catch (error) {
-				// agy forgot the session (its data was cleared): start a new one, and say so.
-				push({
-					type: "notice",
-					level: "warn",
-					text: `agy could not load its session (${messageOf(error)}): starting a new one.`,
-				});
-				opened = await acp.request<SessionResult>("session/new", { cwd, mcpServers: mcp.servers });
-				sessionId = opened.sessionId;
-			}
-		} else {
-			opened = await acp.request<SessionResult>("session/new", { cwd, mcpServers: mcp.servers });
-			sessionId = opened.sessionId;
-		}
-		if (!sessionId) throw new Error("agy did not open a session");
-		if (stopped()) return;
-		push({ type: "session", id: sessionId });
-		onModels(opened.models?.availableModels ?? []);
-		if (input.model && input.model !== "default") {
-			const modelId = options.variant(input.model);
-			await acp.request("session/set_model", { sessionId, modelId }).catch((error: unknown) => {
-				push({ type: "notice", level: "warn", text: `agy kept its own model: ${messageOf(error)}` });
-			});
-		}
-		if (stopped()) return;
-		live = true;
-		const send = (text: string, attachments: TurnInput["attachments"]) => {
-			const prompt: unknown[] = [{ type: "text", text: promptWithAttachments(text, attachments) }];
-			for (const attachment of attachments) {
-				if (attachment.inline)
-					prompt.push({ type: "image", data: attachment.inline.data, mimeType: attachment.inline.mimeType });
-			}
-			return acp.request<AcpPromptResult>("session/prompt", { sessionId, prompt });
-		};
-		// A message sent mid-turn is one more prompt: agy ends the running one and goes on with both asks.
-		let latest = send(input.prompt, input.attachments);
-		const steer = (async () => {
-			for (;;) {
-				const message = await input.steering.next();
-				if (!message) return;
-				push(...translator.cut(), { type: "steered", id: message.id });
-				latest = send(message.prompt, message.attachments);
-			}
-		})();
-		let result: AcpPromptResult;
-		for (;;) {
-			const awaited = latest;
-			const answer = await awaited.catch((error: unknown) => {
-				if (awaited !== latest) return { stopReason: "cancelled" } as AcpPromptResult;
-				throw error;
-			});
-			// The turn ends with the answer to the last prompt; no more come once steering is closed.
-			if (awaited === latest) {
-				input.steering.close();
-				await steer;
-			}
-			if (awaited !== latest) {
-				translator.absorb(answer);
-				continue;
-			}
-			result = answer;
-			break;
-		}
-		live = false;
-		push(...translator.finish(result));
-	})();
-
-	let failure: unknown;
-	let ended = false;
-	turn
-		.catch((error) => {
-			failure = error;
-		})
-		.finally(() => {
-			ended = true;
-			wake?.();
-		});
-
-	try {
-		while (true) {
-			while (queue.length > 0) yield queue.shift()!;
-			if (ended) break;
-			await new Promise<void>((resolve) => {
-				wake = resolve;
-			});
-			wake = undefined;
-		}
-		if (failure) {
-			if (input.signal.aborted) return;
-			throw new Error(explain(failure, acp.stderr()));
-		}
-	} finally {
-		input.signal.removeEventListener("abort", stop);
-		input.steering.close();
-		acp.kill();
-		mcp.stop();
-	}
-}
-
-function messageOf(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }
 
 /** A failure, with the hint that fixes the usual ones. */

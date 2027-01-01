@@ -11,6 +11,7 @@ daemon reads both at start and refuses to start on a mistake, naming each proble
 | `ui`                               | a folder of your assistant with a [custom UI](custom-ui.md)                                    |
 | `engines`                          | who else can run chats besides Tiny: `claude-code`, `agy`                                      |
 | `models`                           | model providers for Tiny chats, and the default model                                          |
+| `cliIdleMinutes`                   | how long a chat's CLI stays open without work (default 30)                                     |
 | `claude`, `agy`                    | how the vendor CLIs start ([Engines](engines.md))                                              |
 | `mcp.servers`                      | [MCP servers](mcp.md) for every chat                                                           |
 | `server`, `access`                 | address, port, and who may connect ([phone access](getting-started.md#use-it-from-your-phone)) |
@@ -25,7 +26,7 @@ daemon reads both at start and refuses to start on a mistake, naming each proble
 - Apps of MCP servers run in a sandbox on their own port. A custom UI's view is your own code and runs on the daemon's
   own address; only the web app may frame it.
 - Commands the AI runs, MCP servers, and vendor CLIs do not get the variables of `.env` (except the ones a vendor CLI
-  reads itself). agy gets a token of its own per turn, never `TINY_TOKEN`.
+  reads itself). agy gets a token of its own per process, never `TINY_TOKEN`.
 
 ## API
 
@@ -44,6 +45,8 @@ All clients use `@tiny/core`'s `AssistantClient`. Raw endpoints:
 | `POST /api/sessions/:id/messages` `{ text, mode?, attachments? }`                                            | `mode`: `followUp` (default) or `steer`; `attachments`: upload IDs                                                            |
 | `POST /api/uploads` (multipart, `file` fields)                                                               | upload files to attach; returns `{ id, name, mimeType, size }[]`                                                              |
 | `GET /api/uploads/:id`                                                                                       | the file (plain images and PDFs inline, anything else as a download)                                                          |
+| `POST /api/sessions/:id/answer` `{ questionId, answers }`                                                    | answer what the chat's CLI asks (`question` in its live document): each question's text and the answer                        |
+| `POST /api/sessions/:id/background/stop`                                                                     | end the chat's CLI and its background work                                                                                    |
 | `POST /api/sessions/:id/abort` · `/compact` · `/reset`                                                       |                                                                                                                               |
 | `POST /api/sessions/:id/act` `{ action, args? }`                                                             | run an action of the custom UI in a chat (one commit; the error if `run` throws)                                              |
 | `GET /ui/*` · `/ui-files/*` · `/tiny.js` · `/tiny.css`                                                       | the custom UI's view, its stored images, and the view's library and look                                                      |

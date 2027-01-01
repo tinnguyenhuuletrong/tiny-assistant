@@ -84,6 +84,13 @@ export class AcpClient {
 		});
 	}
 
+	/** True once every request is answered, false when that takes longer than `ms`. */
+	async idle(ms: number): Promise<boolean> {
+		const deadline = Date.now() + ms;
+		while (this.#pending.size > 0 && Date.now() < deadline) await Bun.sleep(20);
+		return this.#pending.size === 0;
+	}
+
 	notify(method: string, params: unknown): void {
 		if (!this.#exited) this.#write({ jsonrpc: "2.0", method, params });
 	}

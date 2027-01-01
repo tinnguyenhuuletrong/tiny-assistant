@@ -10,7 +10,14 @@
  *
  * To add one: implement `Engine` in a module next to this one and list it in `./index.ts`.
  */
-import type { AccountInfo, EngineContext, ModelInfo, ThinkingLevel } from "@tiny/core/protocol";
+import type {
+	AccountInfo,
+	AgentBackground,
+	AgentQuestion,
+	EngineContext,
+	ModelInfo,
+	ThinkingLevel,
+} from "@tiny/core/protocol";
 
 /** Runs a CLI's status command: its output, or why it failed. Ten seconds at most. */
 export async function runStatus(
@@ -100,8 +107,12 @@ export type TurnInput = {
 	projectFiles?: boolean;
 	/** tiny's own tools for this chat (the custom UI's `ui_*`): give them to the model as MCP tools of a server "tiny". */
 	tools: readonly ChatTool[];
-	/** Aborted when the user stops the turn or the daemon shuts down. The engine must stop its process. */
+	/** Aborted when the user stops the turn or the daemon shuts down. The engine stops the turn, not its background work. */
 	signal: AbortSignal;
+	/** The engine started this turn itself (`EngineEvents.turnStarted`): there is no prompt, only what it says. */
+	selfStarted?: boolean;
+	/** tiny's own record of the chat, for an engine whose session to `resume` is gone. Empty for a chat just begun. */
+	history(): Promise<string>;
 	/**
 	 * Messages the user sends while the turn runs, for an engine that takes them (`steer`). Report each with a `steered`
 	 * event once it is part of the turn, and `close()` before deciding the turn is over: what comes after runs as the
@@ -197,6 +208,25 @@ export type ChatTool = {
 	call(args: unknown): Promise<{ text: string; isError: boolean }>;
 };
 
+/**
+ * What an engine that keeps its CLI open tells tiny outside of turns. tiny connects it once, before the first turn.
+ */
+export interface EngineEvents {
+	/** The CLI began a turn by itself (background work finished, a wakeup came due): run one with `selfStarted`. */
+	turnStarted(sessionId: number): void;
+	/** All the work that goes on in the background of a chat now; empty: none. */
+	background(sessionId: number, work: AgentBackground[]): void;
+	/** Ask the user, and wait for the answer: each question's text and what they chose or typed. Rejects when aborted. */
+	ask(sessionId: number, question: Omit<AgentQuestion, "id">, signal: AbortSignal): Promise<Record<string, string>>;
+}
+
+/** Until tiny connects an engine: nobody listens. */
+export const NO_EVENTS: EngineEvents = {
+	turnStarted() {},
+	background() {},
+	ask: () => Promise.reject(new Error("Nobody can answer here")),
+};
+
 export interface Engine {
 	readonly id: string;
 	readonly name: string;
@@ -223,6 +253,12 @@ export interface Engine {
 	availability(): { available: boolean; reason?: string };
 	/** Run one turn. Events end with `done`; throwing ends the turn as failed with the error's message. */
 	run(input: TurnInput): AsyncIterable<TurnEvent>;
+	/** For an engine that keeps its CLI open between turns. */
+	connect?(events: EngineEvents): void;
+	/** End a chat's CLI, and with it its background work. */
+	release?(sessionId: number): void;
+	/** End every CLI: the daemon is stopping. */
+	close?(): void;
 }
 
 export function emptyUsage(): UsageData {
@@ -233,5 +269,22 @@ export function emptyUsage(): UsageData {
 		cacheWrite: 0,
 		totalTokens: 0,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+	};
+}
+
+export function sumUsage(a: UsageData, b: UsageData): UsageData {
+	return {
+		input: a.input + b.input,
+		output: a.output + b.output,
+		cacheRead: a.cacheRead + b.cacheRead,
+		cacheWrite: a.cacheWrite + b.cacheWrite,
+		totalTokens: a.totalTokens + b.totalTokens,
+		cost: {
+			input: a.cost.input + b.cost.input,
+			output: a.cost.output + b.cost.output,
+			cacheRead: a.cost.cacheRead + b.cost.cacheRead,
+			cacheWrite: a.cost.cacheWrite + b.cost.cacheWrite,
+			total: a.cost.total + b.cost.total,
+		},
 	};
 }

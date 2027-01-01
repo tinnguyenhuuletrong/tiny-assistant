@@ -35,9 +35,11 @@ export function fixture(): Fixture {
 		defaultModel: undefined,
 		maxUploadBytes: 5 * 1024 * 1024,
 		engines: [],
+		cliIdleMs: 60_000,
 		agy: { command: "agy" },
 		claude: {
 			command: "claude",
+			driver: "sdk",
 			permissionMode: "bypassPermissions",
 			chrome: undefined,
 			useApiKey: false,

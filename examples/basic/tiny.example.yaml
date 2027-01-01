@@ -32,6 +32,7 @@ models:
   # default: claude-code/claude-sonnet-5-5
 # Engines new chats can pick besides tiny's own. []: only Tiny.
 engines: [claude-code] # add agy for Google's Antigravity CLI: [claude-code, agy]
+cliIdleMinutes: 30 # a Claude Code or agy chat keeps its CLI open this long after its last turn; longer with background work
 
 # agy chats (when engines lists agy). Log in once with `agy login`.
 agy:
@@ -40,6 +41,7 @@ agy:
 # Claude Code chats.
 claude:
   command: claude # a name on the PATH or a path
+  driver: sdk # what runs it: the Claude Agent SDK, or cli: the plain command, without the SDK
   permissionMode: bypassPermissions # or default, acceptEdits, auto, plan, dontAsk
   setup: minimal # its own prompt and tools + the project's CLAUDE.md and settings; full: also your skills, plugins, hooks, MCP servers
   chrome: off # Claude in Chrome: on, off, or settings (follow your Claude Code settings)

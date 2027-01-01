@@ -29,7 +29,10 @@ import {
 	type AccountsReport,
 	AGENT_DOC,
 	AGENT_ENTRY_KINDS,
+	type AgentBackground,
 	type AgentLiveData,
+	type AgentNoticeData,
+	type AgentQuestion,
 	type AppContext,
 	type AttachmentInfo,
 	type ContextReport,
@@ -70,6 +73,7 @@ import {
 } from "./attachments.ts";
 import type { Config } from "./config.ts";
 import { AppDb, type IndexedMessage, outsideDurableCommit, type ToolCallRecord } from "./db.ts";
+import { historyText } from "./history.ts";
 import { UserCodeLoader } from "./loader.ts";
 import { MAX_APP_CONTEXT, withAppContext } from "./mcp/app-context.ts";
 import type { McpTiming } from "./mcp/connection.ts";
@@ -79,6 +83,7 @@ import { mcpToolName } from "./mcp/naming.ts";
 import type { Sandbox } from "./mcp/sandbox.ts";
 import { availableModels, createModelRegistry, parseModelKey, pickDefaultModel } from "./models.ts";
 import { createProjectFilesExtension, createPromptExtension, PROJECT_FILES_EXTENSION, projectFile } from "./prompt.ts";
+import { Questions } from "./questions.ts";
 import { nextRun, parseCron } from "./schedule.ts";
 import { ActionError, CustomUI } from "./ui.ts";
 import { createEngines, type Engine, EngineRegistry, PI_ENGINE } from "./vendors/index.ts";
@@ -133,6 +138,8 @@ export class HttpError extends Error {
 	}
 }
 
+const workText = (work: readonly AgentBackground[]) => work.map((item) => item.text).join("; ");
+
 function titleFrom(text: string): string {
 	const line = text.trim().split("\n")[0] ?? "";
 	const clean = line
@@ -182,6 +189,9 @@ export class AssistantService {
 	readonly #runningWorkflows = new Map<number, Set<number>>();
 	/** Questions waiting for an answer, per session, as `<runId>:<key>`. */
 	readonly #waiting = new Map<number, Set<string>>();
+	readonly #questions = new Questions((id, question) => this.#showQuestion(id, question));
+	/** The last write of each chat's background work. */
+	readonly #backgrounds = new Map<number, Promise<void>>();
 	readonly #sessionsListeners = new Set<() => void>();
 	readonly #registryListeners = new Set<() => void>();
 	#sessionsTimer: ReturnType<typeof setTimeout> | undefined;
@@ -277,6 +287,7 @@ export class AssistantService {
 				};
 			},
 			(sessionId) => service?.chatTools(sessionId) ?? [],
+			(sessionId) => service!.engineHistory(sessionId),
 			{ turns: midTurns, requeue: (sessionId, messages) => service!.requeue(sessionId, messages) },
 		);
 
@@ -361,6 +372,7 @@ export class AssistantService {
 		await service.refreshModels();
 		loader.watch();
 		mcp.start();
+		service.#connectEngines();
 		harness.resume();
 		await service.#reattachBusySessions();
 		// Scheduled workflows: what is due now (missed while tiny was down), then every 30 seconds. A computer that
@@ -387,6 +399,7 @@ export class AssistantService {
 			await feed?.watch.stop();
 		}
 		await this.harness.close(context);
+		this.engines.close();
 		await this.mcp.close();
 		this.db.close();
 	}
@@ -771,8 +784,10 @@ export class AssistantService {
 						},
 					});
 				}, context);
+				this.engines.get(session.engine)?.release?.(id);
 			}
 		}
+		if (change.archived) this.engines.get(session.engine)?.release?.(id);
 		if (Object.keys(agent).length > 0) await conversation.configure(agent as never, context);
 		await outsideDurableCommit();
 		this.db.updateSession(id, row);
@@ -1017,6 +1032,7 @@ export class AssistantService {
 		requestId: string,
 		attachments: readonly Attachment[] = [],
 		apps: readonly AppContext[] = [],
+		selfStarted = false,
 	): Promise<void> {
 		await conversation.commit(async (tx) => {
 			const doc = await tx.doc(AgentDoc, conversation.id);
@@ -1030,12 +1046,102 @@ export class AssistantService {
 					after,
 					...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
 					...(apps.length > 0 ? { apps: [...apps] } : {}),
+					...(selfStarted ? { selfStarted: true as const } : {}),
 				},
 				{ ownership: { kind: "conversation" } },
 			);
 			// Queued until its `start` phase takes it off, so a message sent right after this one waits for it.
 			doc.queue.push(Number(taskId));
 		}, context);
+	}
+
+	// ---- engines whose CLI stays open ----
+
+	#connectEngines(): void {
+		this.engines.connect({
+			turnStarted: (id) =>
+				void this.#selfStarted(id).catch((error) => console.warn(`[engine] session ${id}: ${error}`)),
+			background: (id, work) => void this.#setBackground(id, work),
+			ask: (id, question, signal) => this.#questions.ask(id, question, signal),
+		});
+	}
+
+	/** A chat's CLI went on by itself: record it as a turn. Over the day's limit it may not, as you may not send. */
+	async #selfStarted(id: number): Promise<void> {
+		if (this.#closing) return;
+		const conversation = await this.#conversation(id);
+		try {
+			this.#checkSpending();
+		} catch (error) {
+			this.engines.get(this.#engineOf(id))?.release?.(id);
+			const text = `Stopped the background work of this chat: ${error instanceof Error ? error.message : error}`;
+			await this.#notice(id, "warn", text);
+			return;
+		}
+		await this.#feed(id);
+		await this.#sendToEngine(conversation, "", crypto.randomUUID(), [], [], true);
+	}
+
+	async #notice(id: number, level: AgentNoticeData["level"], text: string): Promise<void> {
+		const conversation = await this.#conversation(id);
+		await conversation.commit(
+			async (tx) => void (await tx.appendEntry(conversation.id, { kind: AgentNotice.kind, data: { level, text } })),
+			context,
+		);
+	}
+
+	/** One commit at a time per chat, so the last one told is the one that stays. */
+	#setBackground(id: number, work: AgentBackground[]): Promise<void> {
+		const next = (this.#backgrounds.get(id) ?? Promise.resolve()).then(async () => {
+			if (this.#closing) return;
+			const current = (await this.harness.snapshot(AgentDoc, id as never, context))?.background ?? [];
+			if (JSON.stringify(current) === JSON.stringify(work)) return;
+			const conversation = await this.#conversation(id);
+			await conversation.commit(async (tx) => {
+				(await tx.doc(AgentDoc, conversation.id)).background = work;
+			}, context);
+		});
+		const settled = next.catch((error) => console.warn(`[engine] session ${id}: ${error}`));
+		this.#backgrounds.set(id, settled);
+		return settled;
+	}
+
+	/** End a chat's CLI and everything it does in the background. */
+	async stopBackground(id: number): Promise<void> {
+		const engine = this.engines.get(this.#engineOf(id));
+		if (!engine?.release) throw new HttpError(409, "This chat has no background work");
+		const agent = await this.harness.snapshot(AgentDoc, id as never, context);
+		if (agent?.run) throw new HttpError(409, "Stop the running turn first");
+		engine.release(id);
+		await this.#setBackground(id, []);
+		if (agent?.background?.length)
+			await this.#notice(id, "warn", `Stopped in the background: ${workText(agent.background)}`);
+	}
+
+	async answerQuestion(id: number, questionId: string, answers: Record<string, string>): Promise<void> {
+		if (!this.db.session(id)) throw new HttpError(404, "No such session");
+		const texts = answers && typeof answers === "object" ? Object.values(answers) : [];
+		if (texts.length === 0 || texts.some((text) => typeof text !== "string" || !text.trim()))
+			throw new HttpError(400, "Empty answer");
+		if (!this.#questions.answer(id, questionId, answers))
+			throw new HttpError(409, "This question is no longer waiting for an answer");
+	}
+
+	async #showQuestion(id: number, question: AgentQuestion | null): Promise<void> {
+		this.setWaiting(id, "engine", question !== null);
+		if (this.#closing) return;
+		const conversation = await this.#conversation(id);
+		await conversation.commit(async (tx) => {
+			(await tx.doc(AgentDoc, conversation.id)).question = question;
+		}, context);
+	}
+
+	/** After a restart: no CLI is open, so nothing runs in the background and no question waits. */
+	async #forgetClis(id: number, agent: AgentLiveData): Promise<void> {
+		if (agent.question) await this.#showQuestion(id, null);
+		if (!agent.background?.length) return;
+		await this.#setBackground(id, []);
+		await this.#notice(id, "warn", `tiny restarted, which ended in the background: ${workText(agent.background)}`);
 	}
 
 	async abort(id: number): Promise<void> {
@@ -1073,6 +1179,7 @@ export class AssistantService {
 					data: { level: "info", text: "Context reset: the next message starts a new engine session" },
 				});
 			}, context);
+			this.engines.get(this.#engineOf(id))?.release?.(id);
 			return;
 		}
 		await conversation.reset(undefined, context);
@@ -1105,21 +1212,9 @@ export class AssistantService {
 		}
 		// The messages since the engine's session began: after the last notice that started a new one.
 		const messages = { count: 0, tokens: 0 };
-		let before: number | undefined;
-		walk: for (;;) {
-			const page = await this.entries(id, before, 200);
-			for (const entry of [...page.items].reverse()) {
-				if (entry.kind === AgentNotice.kind) {
-					const text = (entry as { data?: { text?: string } }).data?.text ?? "";
-					if (text.endsWith("starts a new engine session")) break walk;
-					continue;
-				}
-				if (!Object.values(AGENT_ENTRY_KINDS).includes(entry.kind as never)) continue;
-				messages.count++;
-				messages.tokens += tokensOf((entry as { model?: unknown }).model);
-			}
-			if (!page.hasMore || page.items.length === 0) break;
-			before = page.items[0]!.id as number;
+		for await (const entry of this.#engineEntries(id)) {
+			messages.count++;
+			messages.tokens += tokensOf((entry as { model?: unknown }).model);
 		}
 		if (messages.count > 0) {
 			// The engine may have compacted them: never more than what is left.
@@ -1129,6 +1224,35 @@ export class AssistantService {
 		}
 		rows.unshift({ label: "The engine's own instructions and tools", tokens: left, detail: "The rest of its total" });
 		return rows;
+	}
+
+	/** The messages of a vendor chat since its engine's session began, newest first. */
+	async *#engineEntries(id: number): AsyncGenerator<ViewEntry> {
+		let before: number | undefined;
+		for (;;) {
+			const page = await this.entries(id, before, 200);
+			for (const entry of [...page.items].reverse()) {
+				if (entry.kind === AgentNotice.kind) {
+					const text = (entry as { data?: { text?: string } }).data?.text ?? "";
+					if (text.endsWith("starts a new engine session")) return;
+				} else if (Object.values(AGENT_ENTRY_KINDS).includes(entry.kind as never)) yield entry;
+			}
+			if (!page.hasMore || page.items.length === 0) return;
+			before = page.items[0]!.id as number;
+		}
+	}
+
+	/** What was said before the message being answered, for an engine that lost its session. */
+	engineHistory(id: number): Promise<string> {
+		const entries = this.#engineEntries(id);
+		const earlier = async function* () {
+			let past = false;
+			for await (const entry of entries) {
+				if (past) yield entry;
+				else past = entry.kind === AGENT_ENTRY_KINDS.user;
+			}
+		};
+		return historyText(earlier());
 	}
 
 	/** An MCP server's tools, by the names the model sees. */
@@ -1598,6 +1722,7 @@ export class AssistantService {
 		for (const session of this.db.sessions(() => false, { limit: 200 })) {
 			if (session.engine !== PI_ENGINE) {
 				const agent = await this.harness.snapshot(AgentDoc, session.id as never, context).catch(() => undefined);
+				if (agent) await this.#forgetClis(session.id, agent).catch(() => undefined);
 				if (agent?.run || agent?.queue.length) await this.#feed(session.id).catch(() => undefined);
 				continue;
 			}

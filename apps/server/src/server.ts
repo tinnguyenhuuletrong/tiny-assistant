@@ -206,6 +206,19 @@ export function startServer(service: AssistantService): Server<SocketData> {
 				return json({ ok: true });
 			},
 		},
+		"/api/sessions/:id/answer": {
+			POST: async (request, _url, [id]) => {
+				const input = await body<{ questionId: string; answers: Record<string, string> }>(request);
+				await service.answerQuestion(intParam(id, "id"), input?.questionId, input?.answers);
+				return json({ ok: true });
+			},
+		},
+		"/api/sessions/:id/background/stop": {
+			POST: async (_request, _url, [id]) => {
+				await service.stopBackground(intParam(id, "id"));
+				return json({ ok: true });
+			},
+		},
 		"/api/sessions/:id/act": {
 			POST: async (request, _url, [id]) => {
 				const input = await body<ActRequest>(request);

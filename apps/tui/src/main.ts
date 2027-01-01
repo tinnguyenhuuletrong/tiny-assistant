@@ -25,6 +25,7 @@ import {
 	VStack,
 } from "@earendil-works/pi-tui";
 import {
+	type AgentQuestion,
 	AssistantClient,
 	type AssistantPart,
 	type AttachmentInfo,
@@ -472,9 +473,10 @@ function render(): void {
 
 	const live = view ? summarizeLive(view.value.docs) : undefined;
 	const workflowBusy = Boolean(session?.workflowRunning) && !live?.busy;
-	if (!ui.notice && session?.waitingForInput) {
+	const asked = live?.question;
+	if (!ui.notice && (asked || session?.waitingForInput)) {
 		status.setText(
-			`${c.inverse(c.accent(" ? "))} ${c.bold("A workflow is waiting for your answer")} ${c.dim("· /answer")}`,
+			`${c.inverse(c.accent(" ? "))} ${c.bold(asked ? terminalSafe(asked.title) : "A workflow is waiting for your answer")} ${c.dim("· /answer")}`,
 		);
 	} else if (ui.notice) {
 		status.setText(ui.notice.level === "error" ? c.red(ui.notice.text) : c.cyan(ui.notice.text));
@@ -494,6 +496,9 @@ function render(): void {
 	} else if (live?.failure) {
 		const failure = terminalSafe(failureText(live.failure.reason, live.failure.detail));
 		status.setText(c.dim(`last run: ${failure} · /continue to resume`));
+	} else if (live?.background.length) {
+		const work = live.background.map((item) => terminalSafe(item.text)).join("; ");
+		status.setText(c.dim(`in the background: ${work.slice(0, 100)} · /stop ends it`));
 	} else status.setText("");
 
 	const usage = view ? sessionUsage(view.value.docs) : undefined;
@@ -546,7 +551,7 @@ client.subscribe(() => {
 	const here = fresh.find((session) => session.id === ui.sessionId);
 	notify(
 		here
-			? "A workflow is asking you something: /answer"
+			? "This chat is asking you something: /answer"
 			: `"${fresh[0]!.title}" is waiting for your answer: ctrl+g to go there`,
 	);
 });
@@ -743,6 +748,53 @@ function pickProject(then: (project: ProjectInfo | null) => void): void {
 		...projects().map((project) => ({ value: project.id, label: project.name, description: project.path })),
 	];
 	pick(items, (item) => then(projects().find((project) => project.id === item.value) ?? null), "Projects");
+}
+
+/** What was answered so far of a vendor CLI's question, by its id. */
+let answering: { id: string; answers: Record<string, string> } = { id: "", answers: {} };
+
+/** Answer a vendor CLI's question, one of its questions after the other. `typed` answers the next one. */
+function answerQuestion(sessionId: number, asked: AgentQuestion, typed: string): void {
+	if (answering.id !== asked.id) answering = { id: asked.id, answers: {} };
+	const { answers } = answering;
+	const unanswered = () => asked.questions.find(({ question }) => !(question in answers));
+	const next = (): void => {
+		const item = unanswered();
+		if (!item) {
+			client.answerQuestion(sessionId, asked.id, answers).then(
+				() => notify("Answered"),
+				(error) => notify(error instanceof Error ? error.message : String(error), "error"),
+			);
+			return;
+		}
+		const detail = asked.detail ? `\n${terminalSafe(asked.detail).slice(0, 2000)}` : "";
+		const title = `${terminalSafe(asked.title)}${detail}\n${terminalSafe(item.question)}`;
+		if (item.options.length === 0) {
+			notify(`Type /answer <your answer> to: ${terminalSafe(item.question)}`);
+			return;
+		}
+		const chosen = new Set<string>();
+		const choose = (): void =>
+			pick(
+				[
+					...(chosen.size > 0 ? [{ value: "", label: "Done", description: [...chosen].join(", ") }] : []),
+					...item.options
+						.filter(({ label }) => !chosen.has(label))
+						.map(({ label, description }) => ({ value: label, label, ...(description ? { description } : {}) })),
+				],
+				(picked) => {
+					if (picked.value) chosen.add(picked.value);
+					if (item.multiSelect && picked.value && chosen.size < item.options.length) return choose();
+					answers[item.question] = [...chosen].join(", ");
+					next();
+				},
+				`${title}\n${c.dim("esc, then /answer <text> for another answer")}`,
+			);
+		choose();
+	};
+	const first = unanswered();
+	if (typed && first) answers[first.question] = typed;
+	next();
 }
 
 async function command(line: string): Promise<void> {
@@ -952,11 +1004,16 @@ async function command(line: string): Promise<void> {
 		}
 		case "answer": {
 			if (id === null) {
-				if (!goToWaiting()) notify("No workflow is waiting for an answer");
+				if (!goToWaiting()) notify("Nothing is waiting for an answer");
 				return;
 			}
 			const sessionId = id;
 			const view = client.views.get(sessionId);
+			const asked = view ? summarizeLive(view.value.docs).question : null;
+			if (asked) {
+				answerQuestion(sessionId, asked, arg);
+				return;
+			}
 			const pending = view
 				? buildDisplay(client.entries(sessionId), view.value.docs)
 						.flatMap((item) => (item.type === "workflow-run" && item.run.question ? [item.run.question] : []))
@@ -964,7 +1021,7 @@ async function command(line: string): Promise<void> {
 				: undefined;
 			if (!pending) {
 				if (goToWaiting()) notify("Opened the session that is waiting: /answer again to reply");
-				else notify("No workflow is waiting for an answer");
+				else notify("Nothing is waiting for an answer");
 				return;
 			}
 			const send = async (value: string) => {
@@ -1083,9 +1140,14 @@ async function command(line: string): Promise<void> {
 			notify("Attachments cleared");
 			render();
 			return;
-		case "stop":
-			client.abort(needSession());
+		case "stop": {
+			const sessionId = needSession();
+			const view = client.views.get(sessionId);
+			const live = view ? summarizeLive(view.value.docs) : undefined;
+			if (live && !live.busy && live.background.length > 0) await client.stopBackground(sessionId);
+			else client.abort(sessionId);
 			return;
+		}
 		case "quit":
 		case "exit":
 			quit();
@@ -1138,7 +1200,7 @@ const commands: SlashCommand[] = [
 					description: [wf.description, scheduleText(wf.schedule)].filter(Boolean).join(" · "),
 				})),
 	},
-	{ name: "answer", description: "Answer the question a workflow is waiting on", argumentHint: "[answer]" },
+	{ name: "answer", description: "Answer the question this chat is waiting on", argumentHint: "[answer]" },
 	{ name: "rename", description: "Rename this session", argumentHint: "<title>" },
 	{ name: "pin", description: "Pin / unpin this session" },
 	{ name: "archive", description: "Archive this session" },
@@ -1159,7 +1221,7 @@ const commands: SlashCommand[] = [
 		argumentHint: "[path…]",
 	},
 	{ name: "detach", description: "Drop the files attached to the next message" },
-	{ name: "stop", description: "Stop the running turn" },
+	{ name: "stop", description: "Stop the running turn, or the background work" },
 	{ name: "help", description: "Show commands" },
 	{ name: "quit", description: "Exit" },
 ];
@@ -1199,7 +1261,7 @@ tui.addInputListener((data) => {
 		return { consume: true };
 	}
 	if (matchesKey(data, "ctrl+g")) {
-		if (!goToWaiting()) notify("No workflow is waiting for an answer");
+		if (!goToWaiting()) notify("Nothing is waiting for an answer");
 		return { consume: true };
 	}
 	if (matchesKey(data, "ctrl+n")) {
