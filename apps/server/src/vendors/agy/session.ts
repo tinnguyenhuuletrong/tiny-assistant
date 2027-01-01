@@ -44,6 +44,8 @@ export type AgySessionOptions = {
 	changed(): void;
 	/** It ended although nobody asked it to, and with it this work. */
 	lost(work: AgentBackground[]): void;
+	/** Stopping the turn ended this work too. */
+	stopped(work: AgentBackground[]): void;
 	ask(question: Omit<AgentQuestion, "id">, signal: AbortSignal): Promise<Record<string, string>>;
 	quietMs?: number;
 };
@@ -438,6 +440,7 @@ export class AgySession implements LiveCli {
 		this.#stopping = Promise.all([this.#acp.idle(STOP_MS), settled]).then(([idle]) => {
 			this.#stopping = undefined;
 			// Cancelling ends agy's background work too.
+			if (this.#open && this.#background.length > 0) this.#options.stopped(this.#background);
 			this.#background = [];
 			this.#calls.clear();
 			this.#held = [];

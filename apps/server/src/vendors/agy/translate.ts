@@ -140,7 +140,11 @@ export class AgyTranslator {
 				if (key) this.#mcpCalls.set(id, key);
 				this.#current().content.push(call);
 				this.#open.set(id, call);
-				return [...this.#result(update)];
+				// Its arguments are complete: the step runs.
+				return [
+					{ type: "partial", message: { ...copy(this.#current()), stopReason: "toolUse" } },
+					...this.#result(update),
+				];
 			}
 			case "tool_call_update":
 				return this.#result(update);

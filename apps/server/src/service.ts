@@ -1068,6 +1068,11 @@ export class AssistantService {
 				const text = `The chat's CLI ended, and with it in the background: ${workText(work)}`;
 				this.#notice(id, "warn", text).catch((error) => console.warn(`[engine] session ${id}: ${error}`));
 			},
+			stopped: (id, work) => {
+				if (this.#closing) return;
+				const text = `Stopped in the background: ${workText(work)}`;
+				this.#notice(id, "warn", text).catch((error) => console.warn(`[engine] session ${id}: ${error}`));
+			},
 			ask: (id, question, signal) => this.#questions.ask(id, question, signal),
 		});
 	}

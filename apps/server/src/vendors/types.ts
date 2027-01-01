@@ -218,6 +218,8 @@ export interface EngineEvents {
 	background(sessionId: number, work: AgentBackground[]): void;
 	/** The CLI ended although nobody asked it to, and with it this background work. */
 	lost(sessionId: number, work: AgentBackground[]): void;
+	/** Stopping a turn ended this background work too. */
+	stopped(sessionId: number, work: AgentBackground[]): void;
 	/** Ask the user, and wait for the answer: each question's text and what they chose or typed. Rejects when aborted. */
 	ask(sessionId: number, question: Omit<AgentQuestion, "id">, signal: AbortSignal): Promise<Record<string, string>>;
 }
@@ -227,6 +229,7 @@ export const NO_EVENTS: EngineEvents = {
 	turnStarted() {},
 	background() {},
 	lost() {},
+	stopped() {},
 	ask: () => Promise.reject(new Error("Nobody can answer here")),
 };
 

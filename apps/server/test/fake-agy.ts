@@ -8,6 +8,7 @@
 //   cron           sets a recurring schedule: the prompt stays open until it is cancelled or another one comes
 //   ask            asks the user a question and ends the turn; the next prompt is the answer
 //   ask permission asks it as a permission request instead, and says which option came back
+//   run            begins a command, and waits as `wait` does
 //   wait           waits for session/cancel or another prompt, then ends the turn as cancelled
 //
 // Every message it gets is appended to $FAKE_AGY_LOG, one JSON per line; first a line `_start` with what it can see of
@@ -174,8 +175,16 @@ async function prompt(id: number, sessionId: string, text: string) {
 		send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
 		return;
 	}
-	if (text.startsWith("wait")) {
-		update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Working" } });
+	if (text.startsWith("run")) {
+		step("tool_call", "in_progress", {
+			toolCallId: "run_1",
+			name: "run_command",
+			rawInput: { CommandLine: "sleep 60" },
+		});
+	}
+	if (text.startsWith("wait") || text.startsWith("run")) {
+		if (text.startsWith("wait"))
+			update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Working" } });
 		await new Promise<void>((resolve) => {
 			cancelled = resolve;
 		});

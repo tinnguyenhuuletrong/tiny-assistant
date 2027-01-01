@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as BACKGROUND } from "@earendil-works/chord/context";
-import { AGENT_ENTRY_KINDS, type McpToolDetails } from "@tiny/core";
+import { AGENT_DOC, AGENT_ENTRY_KINDS, buildDisplay, type McpToolDetails } from "@tiny/core";
 import { AgentDoc } from "../src/agent.ts";
 import type { AssistantService } from "../src/service.ts";
 import { createAgyEngine, groupModels, variantFor } from "../src/vendors/agy/index.ts";
@@ -365,6 +365,33 @@ describe("agy chats", () => {
 		});
 		expect(doc.background).toHaveLength(1);
 		expect(sent().some((message) => message.method === "session/cancel")).toBe(false);
+	});
+
+	test("Stop keeps the command it interrupts, and says which background work it ended", async () => {
+		await open();
+		const session = await service!.createSession({ engine: "agy", text: "serve" });
+		await finished(session.id);
+		const steps = async () => {
+			const { items } = await service!.entries(session.id, undefined, 50);
+			return buildDisplay(items, { [AGENT_DOC]: (await live(session.id)) as never })
+				.flatMap((item) => (item.type === "assistant" ? item.parts : []))
+				.flatMap((part) => (part.type === "tool" ? [[part.tool.callId, part.tool.status]] : []));
+		};
+		// The daemon's step has no result yet, but it runs.
+		expect(await steps()).toEqual([["serve_1", "running"]]);
+		await service!.send(session.id, "run", "followUp", "r2");
+		await until("the command", async () =>
+			(await steps()).some(([id, status]) => id === "run_1" && status === "running"),
+		);
+		await service!.abort(session.id);
+		await until("the notice", async () =>
+			(await entriesOf(session.id)).includes("Stopped in the background: bun run dev"),
+		);
+		await until("the empty list", async () => (await live(session.id)).background?.length === 0);
+		expect(await steps()).toEqual([
+			["serve_1", "stopped"],
+			["run_1", "stopped"],
+		]);
 	});
 
 	test("agy gets none of .env", async () => {

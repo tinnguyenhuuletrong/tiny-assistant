@@ -18,13 +18,18 @@ export class Leftovers {
 	/** `dir` holds one file per running CLI, named by its process id. */
 	constructor(readonly dir: string) {}
 
-	/** Note a CLI that tiny just started, until `exited`. */
+	/** Note a CLI that tiny just started, until `exited`. The CLI runs on without a note if that fails. */
 	add(pid: number, exited: Promise<unknown>): void {
 		const note = look(pid);
 		if (!note) return;
 		const file = join(this.dir, String(pid));
-		mkdirSync(this.dir, { recursive: true });
-		writeFileSync(file, JSON.stringify(note));
+		try {
+			mkdirSync(this.dir, { recursive: true });
+			writeFileSync(file, JSON.stringify(note));
+		} catch (error) {
+			console.warn(`[engine] could not note process ${pid}: ${error}`);
+			return;
+		}
 		const forget = () => rmSync(file, { force: true });
 		void exited.then(forget, forget);
 	}

@@ -2,6 +2,7 @@ import { type ToolState, toolSummary } from "@tiny/core";
 import {
 	ChevronRight,
 	CircleCheck,
+	CircleSlash,
 	CircleX,
 	Clock,
 	FilePen,
@@ -41,6 +42,8 @@ function statusIcon(status: ToolState["status"]): SVGElement {
 			return icon(Clock, { size: 3.5, class: "tool-warn" });
 		case "done":
 			return icon(CircleCheck, { size: 3.5, class: "tool-success" });
+		case "stopped":
+			return icon(CircleSlash, { size: 3.5, class: "tool-stopped" });
 		case "error":
 			return icon(CircleX, { size: 3.5, class: "tool-danger" });
 	}
@@ -196,6 +199,7 @@ export function toolCard(appFor: AppSource): ToolCardView {
 				h("span", { class: "tool-name" }, toolIcon(next.name), next.name),
 				h("span", { class: "tool-summary truncate" }, summary),
 				next.status === "parked" && h("span", { class: "tool-waiting" }, "waiting"),
+				next.status === "stopped" && h("span", { class: "tool-stopped" }, "stopped"),
 				icon(ChevronRight, { class: cn("tool-chevron", open && "open") }),
 			);
 			tail.hidden = !tailText;

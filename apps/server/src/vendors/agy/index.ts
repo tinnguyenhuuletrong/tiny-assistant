@@ -133,6 +133,7 @@ export function createAgyEngine(options: AgyEngineOptions): Engine {
 			...(options.quietMs === undefined ? {} : { quietMs: options.quietMs }),
 			turnStarted: () => events.turnStarted(sessionId),
 			lost: (work) => events.lost(sessionId, work),
+			stopped: (work) => events.stopped(sessionId, work),
 			ask: (question, signal) => events.ask(sessionId, question, signal),
 			changed: () => {
 				// An older process of this chat has no say any more.

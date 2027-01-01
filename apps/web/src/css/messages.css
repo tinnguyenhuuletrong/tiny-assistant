@@ -96,6 +96,9 @@
 .tool-warn {
 	color: var(--tiny-warn);
 }
+.tool-stopped {
+	color: var(--tiny-muted);
+}
 .msg-strong {
 	color: var(--tiny-fg);
 	font-weight: 500;

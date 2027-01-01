@@ -29,7 +29,8 @@ export type ToolState = {
 	args: Record<string, unknown>;
 	/** The model is still writing `args`. */
 	writing?: boolean;
-	status: "pending" | "running" | "parked" | "done" | "error";
+	/** `stopped`: it has no result and will not get one (the turn was stopped, or its background work ended). */
+	status: "pending" | "running" | "parked" | "done" | "error" | "stopped";
 	/** Result text (done) or live output (running). */
 	output: string;
 	details?: unknown;
@@ -442,30 +443,6 @@ export function buildDisplay(entries: readonly ViewEntry[], docs: ConversationVi
 	// An engine session (Claude Code, ...): its turn in progress lives in the agent document instead.
 	const agent = docs[AGENT_DOC] as AgentLiveData | undefined;
 	if (agent) {
-		// While a turn runs, its calls without a result are running. Older ones (a stopped turn's) stay pending.
-		if (agent.run) {
-			let turnStart = -1;
-			for (let index = entries.length - 1; index >= 0; index--) {
-				if (entries[index]!.kind === AGENT_ENTRY_KINDS.user) {
-					turnStart = index;
-					break;
-				}
-			}
-			const current: { model?: readonly unknown[] }[] = [
-				...entries.slice(turnStart + 1),
-				...(agent.message ? [{ model: [agent.message] }] : []),
-			];
-			for (const entry of current) {
-				const message = entry.model?.[0] as Msg | undefined;
-				if (message?.role !== "assistant" || !Array.isArray(message.content)) continue;
-				// A turn the CLI began by itself has no message of the user before it.
-				if (Number(message.timestamp) < agent.run.startedAt) continue;
-				for (const block of message.content as Msg[]) {
-					const tool = block.type === "toolCall" ? tools.get(String(block.id)) : undefined;
-					if (tool?.status === "pending") tool.status = "running";
-				}
-			}
-		}
 		if (agent.message) {
 			const message = agent.message as Msg;
 			items.push({
@@ -480,6 +457,29 @@ export function buildDisplay(entries: readonly ViewEntry[], docs: ConversationVi
 				usage: null,
 			});
 		}
+		// While a turn runs, its calls without a result are running.
+		if (agent.run) {
+			const lastUser = entries.findLastIndex((entry) => entry.kind === AGENT_ENTRY_KINDS.user);
+			const messages: { model?: readonly unknown[] }[] = [
+				...entries,
+				...(agent.message ? [{ model: [agent.message] }] : []),
+			];
+			for (const [index, entry] of messages.entries()) {
+				const message = entry.model?.[0] as Msg | undefined;
+				if (message?.role !== "assistant" || !Array.isArray(message.content)) continue;
+				// By time: the turn may have begun by itself, or have a message of the user in its middle.
+				const ofTurn = message.timestamp ? Number(message.timestamp) >= agent.run.startedAt : index > lastUser;
+				if (!ofTurn) continue;
+				for (const block of message.content as Msg[]) {
+					const tool = block.type === "toolCall" ? tools.get(String(block.id)) : undefined;
+					if (tool?.status === "pending" && !tool.writing) tool.status = "running";
+				}
+			}
+		}
+		// The other calls without one go on in the background (agy's daemons and schedules), or were stopped.
+		const background = new Set((agent.background ?? []).map((work) => work.id));
+		for (const tool of tools.values())
+			if (tool.status === "pending" && !tool.writing) tool.status = background.has(tool.callId) ? "running" : "stopped";
 		if (agent.failure && !agent.run && agent.queue.length === 0) {
 			items.push({
 				type: "notice",

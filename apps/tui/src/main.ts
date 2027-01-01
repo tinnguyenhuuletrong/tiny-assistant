@@ -192,7 +192,9 @@ function toolText(tool: ToolState, expanded: boolean): string {
 				? c.red("⏺")
 				: tool.status === "parked"
 					? c.yellow("⏸")
-					: c.yellow(SPINNER[ui.spinner % SPINNER.length]!);
+					: tool.status === "stopped"
+						? c.dim("⏹")
+						: c.yellow(SPINNER[ui.spinner % SPINNER.length]!);
 	const summary = toolSummary(tool);
 	const head = `${icon} ${c.bold(tool.name)}${summary ? c.dim(`(${summary})`) : ""}`;
 	const app = appLine(tool);

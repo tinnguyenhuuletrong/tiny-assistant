@@ -35,7 +35,8 @@ wakeup or a schedule it set.
 - **It may go on by itself.** When a background command ends or a wakeup comes due, the CLI starts a turn without a
   message from you. tiny records it like any other, with a note that says so. `limits.dailyUsd` holds for it too.
 - **What runs in the background** shows under the last message, with a button that ends it (`/stop` in the TUI). Stop
-  during a turn ends the turn; Claude Code's background work goes on, agy ends its own.
+  during a turn ends the turn; Claude Code's background work goes on, agy ends its own, and
+  the chat says what ended.
 - **Questions.** When the CLI asks you something, the chat shows the question with its choices (`/answer` in the TUI):
   a question of Claude or agy, a plan to approve, or a step that `claude.permissionMode` does not allow by itself.
 - **When it ends.** After `cliIdleMinutes` (default 30) without a turn or background work, when you archive the chat,

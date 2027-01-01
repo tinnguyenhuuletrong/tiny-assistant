@@ -12,10 +12,10 @@ What tiny relies on, and what we saw. Tested with **agy 1.6.7** (`agy --version`
   of any prompt, then agy's message. tiny lists a daemon while its step is open.
 - A `schedule` keeps the prompt open too: until a one-time timer has fired, and for a recurring one until it is
   cancelled. So with a schedule set, tiny's turn ends once agy wrote text and then nothing for 10 s; the prompt stays
-  open (`#held`), and what comes later is a turn of its own. Not seen yet: whether a schedule goes on after the next
-  prompt, which ends the one it kept open.
+  open (`#held`), and what comes later is a turn of its own. The next prompt ends the
+  one the schedule kept open; the schedule itself goes on.
 - Nothing marks the end of a turn agy began by itself: it is over after 10 s without an update, or when a held prompt
-  ends. `session/cancel` also ends agy's background work.
+  ends. `session/cancel` also ends agy's daemons and schedules, those of earlier turns too.
 - `session/load` replays the whole history as `session/update`s before it answers: tiny ignores updates until the
   session is open.
 - Permissions: agy asks with `session/request_permission`; tiny always allows once (a vendor CLI runs itself).
