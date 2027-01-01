@@ -1,5 +1,6 @@
 import type { AssistantPart, DisplayItem, ModelInfo, WorkflowEvent } from "@tiny/core";
 import {
+	Check,
 	ChevronRight,
 	CircleAlert,
 	CircleCheck,
@@ -29,7 +30,13 @@ export type ItemProps = {
 	isLast: boolean;
 	/** Last assistant message of a turn: the one that gets the action row. */
 	endOfTurn: boolean;
+	/** The turn has ended and its steps are folded away. */
+	folded?: boolean;
+	/** On the message with the turn's first step: the line that folds them. */
+	steps?: Steps | undefined;
 };
+
+export type Steps = { count: number; open: boolean; toggle: () => void };
 
 export type ItemContext = { sessionId: number; appFor: AppSource };
 
@@ -130,7 +137,7 @@ function partsText(parts: readonly AssistantPart[]): string {
 		.join("\n\n");
 }
 
-type Part = { part: AssistantPart; index: number; streaming: boolean; last: boolean };
+type Part = { part: AssistantPart | { type: "steps"; steps: Steps }; index: number; streaming: boolean; last: boolean };
 type PartView = { el: HTMLElement; update(part: Part): void; dispose(): void };
 
 const partKey = ({ part, index }: Part) => (part.type === "tool" ? part.tool.callId : `${part.type}${index}`);
@@ -152,6 +159,25 @@ function partView(part: Part, context: ItemContext): PartView {
 			update({ part, streaming, last }) {
 				if (part.type === "thinking")
 					view.update({ text: part.text, redacted: part.redacted, active: streaming && last });
+			},
+			dispose() {},
+		};
+	}
+	if (part.part.type === "steps") {
+		const button = h("button", { type: "button", class: "steps-toggle" });
+		return {
+			el: h("div", null, button),
+			update({ part }) {
+				if (part.type !== "steps") return;
+				const { count, open, toggle } = part.steps;
+				button.onclick = toggle;
+				button.setAttribute("aria-expanded", String(open));
+				fill(
+					button,
+					icon(Check, { size: 4 }),
+					`Did ${count} things`,
+					icon(ChevronRight, { size: 4, class: cn("msg-chevron", open && "open") }),
+				);
 			},
 			dispose() {},
 		};
@@ -237,6 +263,16 @@ function assistantMessage(context: ItemContext): Content {
 				streaming: item.streaming,
 				last: index === last,
 			}));
+			if (props.steps) {
+				const first = list.findIndex(({ part }) => part.type === "tool");
+				list.splice(Math.max(first, 0), 0, {
+					part: { type: "steps", steps: props.steps },
+					index: -1,
+					streaming: false,
+					last: false,
+				});
+			}
+			el.classList.toggle("folded", Boolean(props.folded));
 			const seen = new Set<string>();
 			syncList(
 				partsBox,

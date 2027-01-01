@@ -10,12 +10,12 @@ import {
 	FolderOpen,
 	FolderPlus,
 	KeyRound,
+	Palette,
 	PanelLeftClose,
 	Pencil,
 	Plug,
 	Plus,
 	Search,
-	SquarePen,
 	Trash2,
 	Workflow,
 	X,
@@ -28,6 +28,7 @@ import { watchClient } from "../../lib/store.ts";
 import { attempt } from "../../lib/toast.ts";
 import { ui } from "../../lib/ui.ts";
 import { openMoveDialog } from "../dialogs/MoveDialog.ts";
+import { buddy } from "../ui/Buddy.ts";
 import { iconButton } from "../ui/Button.ts";
 import { openMenu } from "../ui/Menu.ts";
 import { sessionRow } from "./SessionRow.ts";
@@ -171,7 +172,7 @@ export function sidebar(options: { mobile: boolean; onNavigate: () => void; onHi
 		h(
 			"div",
 			{ class: "sidebar-top" },
-			h("button", { type: "button", class: "sidebar-brand", onclick: () => newChat() }, "Tiny"),
+			h("button", { type: "button", class: "sidebar-brand", onclick: () => newChat() }, buddy({ size: 36 }), "tiny"),
 			iconButton(
 				options.mobile ? "Close sidebar" : "Collapse sidebar",
 				options.mobile ? X : PanelLeftClose,
@@ -181,9 +182,9 @@ export function sidebar(options: { mobile: boolean; onNavigate: () => void; onHi
 				},
 			),
 		),
-		nav,
+		h("button", { type: "button", class: "sidebar-new", onclick: () => newChat() }, icon(Plus), "New chat"),
 		list,
-		h("div", { class: "sidebar-bottom pb-safe" }, footer),
+		h("div", { class: "sidebar-bottom pb-safe" }, nav, footer),
 	);
 
 	const drawNav = () => {
@@ -191,7 +192,6 @@ export function sidebar(options: { mobile: boolean; onNavigate: () => void; onHi
 		const mcpDown = mcp.filter((server) => server.state === "failed" || server.state === "sign-in").length;
 		fill(
 			nav,
-			navButton({ icon: icon(SquarePen), label: "New chat", onClick: () => newChat() }),
 			navButton({ icon: icon(Search), label: "Search", hint: "⌘K", onClick: () => ui.openSearch() }),
 			navButton({ icon: icon(Workflow), label: "Workflows", onClick: () => ui.openWorkflows() }),
 			mcp.length > 0 &&
@@ -202,6 +202,7 @@ export function sidebar(options: { mobile: boolean; onNavigate: () => void; onHi
 					onClick: () => ui.openMcp(),
 				}),
 			navButton({ icon: icon(KeyRound), label: "Accounts", onClick: () => ui.openAccounts() }),
+			navButton({ icon: icon(Palette), label: "Colors", onClick: () => ui.openColors() }),
 		);
 	};
 

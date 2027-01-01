@@ -15,6 +15,7 @@ import {
 	Wrench,
 } from "lucide";
 import { type Child, cn, fill, h, icon, type View } from "../../lib/dom.ts";
+import { buddy, helperColor } from "../ui/Buddy.ts";
 import { copyButton } from "../ui/CopyButton.ts";
 import { spinner } from "../ui/Spinner.ts";
 import { hasApp, type McpView, signInHint, signInHintServer } from "./McpView.ts";
@@ -33,7 +34,13 @@ function toolIcon(name: string): SVGElement {
 	return icon(node, { size: 3.5 });
 }
 
-function statusIcon(status: ToolState["status"]): SVGElement {
+/** Tools that start a subagent: a helper in the chat. */
+const SUBAGENTS = new Set(["agent", "task"]);
+
+function statusIcon({ name, status }: ToolState): SVGElement {
+	const running = status === "running" || status === "pending";
+	if (SUBAGENTS.has(name.toLowerCase()) && (running || status === "done"))
+		return buddy({ size: 22, mood: running ? "works" : "rests", color: helperColor(2) });
 	switch (status) {
 		case "running":
 		case "pending":
@@ -195,7 +202,7 @@ export function toolCard(appFor: AppSource): ToolCardView {
 			head.setAttribute("aria-expanded", String(open));
 			fill(
 				head,
-				statusIcon(next.status),
+				statusIcon(next),
 				h("span", { class: "tool-name" }, toolIcon(next.name), next.name),
 				h("span", { class: "tool-summary truncate" }, summary),
 				next.status === "parked" && h("span", { class: "tool-waiting" }, "waiting"),
@@ -209,6 +216,7 @@ export function toolCard(appFor: AppSource): ToolCardView {
 		const has = hasApp(next);
 		const ended = next.status === "error" || next.status === "done";
 		if (app !== has && (has || ended)) app = has;
+		el.classList.toggle("has-app", app);
 		if (app) {
 			const view = appFor(next);
 			view.update(next);

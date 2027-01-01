@@ -191,8 +191,10 @@ ui.docs(); // the documents now
 
 **`/tiny.css`**, the shell's look as variables, light and dark: `--tiny-bg`, `--tiny-surface`, `--tiny-surface-2`,
 `--tiny-fg`, `--tiny-muted`, `--tiny-faint`, `--tiny-border`, `--tiny-border-strong`, `--tiny-accent`,
-`--tiny-accent-fg`, `--tiny-danger`, `--tiny-success`, `--tiny-warn`, `--tiny-code-bg`, `--tiny-radius`,
-`--tiny-font`, `--tiny-mono`.
+`--tiny-accent-fg`, `--tiny-action`, `--tiny-action-fg`, `--tiny-danger`, `--tiny-success`, `--tiny-warn`,
+`--tiny-code-bg`, `--tiny-radius`, `--tiny-radius-card`, `--tiny-font`, `--tiny-font-display`, `--tiny-mono`. In the web
+app the view gets the colors the user picked there, and follows a change at once. What each one is for:
+[design-system.md](design/design-system.md).
 
 **What `/ui/` serves:** files inside the folder with these types only: `.html .js .css .png .jpg .jpeg .webp .gif .svg
 .json .woff2`. Never dotfiles, never `.ts` (so `state.ts` stays the daemon's), never anything outside the folder.

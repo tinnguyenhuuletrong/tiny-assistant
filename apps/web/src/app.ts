@@ -3,23 +3,25 @@
  * part draws itself from the client's state (`lib/store.ts`) and the route (`lib/router.ts`).
  */
 import { ApiError, type ServerState } from "@tiny/core";
-import { CircleAlert, PanelLeft, Search, SquarePen, Workflow } from "lucide";
+import { PanelLeft, Search, SquarePen, Workflow } from "lucide";
 import { chatView } from "./components/chat/ChatView.ts";
 import { customView } from "./components/chat/CustomView.ts";
 import { newChat } from "./components/chat/NewChat.ts";
 import { openAccountsDialog } from "./components/dialogs/AccountsDialog.ts";
 import { openAddProjectDialog } from "./components/dialogs/AddProjectDialog.ts";
+import { openColorsDialog } from "./components/dialogs/ColorsDialog.ts";
 import { openContextDialog } from "./components/dialogs/ContextDialog.ts";
 import { openMcpDialog } from "./components/dialogs/McpDialog.ts";
 import { openSearchDialog } from "./components/dialogs/SearchDialog.ts";
 import { openWorkflowDialog } from "./components/dialogs/WorkflowDialog.ts";
 import { sidebar } from "./components/sidebar/Sidebar.ts";
+import { buddy } from "./components/ui/Buddy.ts";
 import { button, iconButton } from "./components/ui/Button.ts";
 import type { DialogHandle } from "./components/ui/Dialog.ts";
 import { spinner } from "./components/ui/Spinner.ts";
 import { mountToasts } from "./components/ui/Toasts.ts";
 import { client, signIn } from "./lib/client.ts";
-import { fill, h, icon, type View } from "./lib/dom.ts";
+import { fill, h, type View } from "./lib/dom.ts";
 import { desktop } from "./lib/media.ts";
 import { navigate, onRoute, route } from "./lib/router.ts";
 import { KEYS, load, save } from "./lib/storage.ts";
@@ -48,7 +50,7 @@ export function startApp(root: HTMLElement): void {
 
 /** Until the first state arrives: a spinner, a sign-in form, or why the daemon cannot be reached. */
 function bootScreen(): View {
-	const el = h("div", { class: "boot pt-safe" }, spinner(6, "muted"));
+	const el = h("div", { class: "boot pt-safe" }, buddy({ size: 72, mood: "works" }));
 	let cancelled = false;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const load = async (attempt: number) => {
@@ -62,7 +64,7 @@ function bootScreen(): View {
 			else {
 				fill(
 					el,
-					icon(CircleAlert, { size: 7, class: "danger-text" }),
+					buddy({ size: 72, mood: "rests" }),
 					h(
 						"div",
 						null,
@@ -117,6 +119,7 @@ function signInForm(): HTMLElement {
 				});
 			},
 		},
+		h("div", { class: "boot-buddy" }, buddy({ size: 72 })),
 		h("h1", { class: "boot-title" }, "Sign in"),
 		h("p", { class: "muted small" }, "This assistant requires an access token."),
 		input,
@@ -230,6 +233,7 @@ function shell(root: HTMLElement): void {
 			),
 		openMcp: () => void openDialog("mcp", openMcpDialog),
 		openAccounts: () => void openDialog("accounts", openAccountsDialog),
+		openColors: () => void openDialog("colors", openColorsDialog),
 		openContext: (sessionId) => openDialog("context", () => openContextDialog(sessionId)),
 		toggleView: () => setViewHidden(!viewHidden),
 		newChat: (projectId) => {

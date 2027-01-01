@@ -19,9 +19,7 @@ import {
 	CircleAlert,
 	Ellipsis,
 	Gauge,
-	Hourglass,
 	Layers,
-	MessageCircleQuestion,
 	PanelLeft,
 	PanelRight,
 	RotateCcw,
@@ -30,10 +28,11 @@ import {
 } from "lucide";
 import { client } from "../../lib/client.ts";
 import { fill, h, icon, Scope, type View } from "../../lib/dom.ts";
-import { formatCost, formatTokens } from "../../lib/format.ts";
+import { chatTitle, formatCost, formatTokens } from "../../lib/format.ts";
 import { watchClient } from "../../lib/store.ts";
 import { attempt, toast } from "../../lib/toast.ts";
 import { ui } from "../../lib/ui.ts";
+import { buddy, helperColor } from "../ui/Buddy.ts";
 import { button, iconButton } from "../ui/Button.ts";
 import { openMenu } from "../ui/Menu.ts";
 import { spinner } from "../ui/Spinner.ts";
@@ -73,7 +72,11 @@ function backgroundLine(work: readonly AgentBackground[], busy: boolean, session
 	return h(
 		"div",
 		{ class: "chat-status-line chat-background" },
-		icon(Hourglass, { size: 3.5 }),
+		work
+			.slice(0, 3)
+			.map((item, index) =>
+				buddy({ size: 24, mood: item.kind === "schedule" ? "rests" : "works", color: helperColor(index) }),
+			),
 		h("span", { class: "truncate", title: text }, `In the background: ${text}`),
 		button(
 			{
@@ -251,7 +254,7 @@ export function chatView(sessionId: number): View {
 				draw(true);
 			}, 3000);
 
-		const title = session?.title || session?.preview || "New chat";
+		const title = session ? chatTitle(session) : "New chat";
 		document.title = `${title} · Tiny`;
 		const usageText =
 			usage && usage.input + usage.output > 0
@@ -318,18 +321,28 @@ export function chatView(sessionId: number): View {
 							h("div", { class: "chat-status-line warn" }, spinner(3), `Retrying after an error: ${live.retry.error}`),
 						live.compacting && h("div", { class: "chat-status-line" }, spinner(3), "Compacting context…"),
 						asked
-							? h("div", { class: "chat-status-question" }, questionCard(asked, sessionId))
+							? h(
+									"div",
+									{ class: "chat-status-question" },
+									buddy({ size: 48, mood: "asks" }),
+									questionCard(asked, sessionId),
+								)
 							: waiting
 								? answerHere
 									? // The run card is further up (agent turns came after it): answer here, next to the composer.
-										h("div", { class: "chat-status-question" }, questionBox(pendingQuestion, sessionId))
+										h(
+											"div",
+											{ class: "chat-status-question" },
+											buddy({ size: 48, mood: "asks" }),
+											questionBox(pendingQuestion, sessionId),
+										)
 									: h(
 											"div",
-											{ class: "chat-status-line accent" },
-											icon(MessageCircleQuestion, { size: 3.5 }),
+											{ class: "chat-status-line" },
+											buddy({ size: 32, mood: "asks" }),
 											"Waiting for your answer",
 										)
-								: working && h("div", { class: "chat-status-line" }, spinner(3), "Working…"),
+								: working && h("div", { class: "chat-status-line" }, buddy({ size: 32, mood: "works" }), "Working…"),
 						live.queued > 0 && h("div", null, `${live.queued} message${live.queued === 1 ? "" : "s"} queued`),
 						background.length > 0 && backgroundLine(background, busy, sessionId),
 					),
@@ -342,7 +355,7 @@ export function chatView(sessionId: number): View {
 				});
 				fill(body, list.el);
 			}
-			list?.update({ items, models: state?.models, hasEarlier: view.hasEarlier, footer });
+			list?.update({ items, models: state?.models, hasEarlier: view.hasEarlier, busy, footer });
 		} else {
 			bodyMode = "empty";
 			fill(

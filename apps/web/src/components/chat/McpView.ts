@@ -6,6 +6,7 @@ import { type Download, downloadsOf, type Message } from "../../lib/mcpContent.t
 import { type AppCall, type DisplayMode, type HostActions, type HostContext, McpAppHost } from "../../lib/mcpHost.ts";
 import { hostStyles } from "../../lib/mcpStyles.ts";
 import { mediaQuery } from "../../lib/media.ts";
+import { onPalette, palette } from "../../lib/palette.ts";
 import { saveFile } from "../../lib/saveFile.ts";
 import { mcpSignIn } from "../McpSignIn.ts";
 import { button, iconButton } from "../ui/Button.ts";
@@ -569,7 +570,7 @@ function frame({ app, callId, sessionId, src, ownSite, onClosed }: FrameOptions,
 			safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
 		};
 	}
-	const contextKey = () => JSON.stringify([dark.matches(), mode, size, touch.matches(), hover.matches()]);
+	const contextKey = () => JSON.stringify([dark.matches(), palette(), mode, size, touch.matches(), hover.matches()]);
 	let contextSent = contextKey();
 	function pushContext() {
 		const key = contextKey();
@@ -666,6 +667,7 @@ function frame({ app, callId, sessionId, src, ownSite, onClosed }: FrameOptions,
 	resize.observe(iframe);
 	scope.add(() => resize.disconnect());
 	for (const query of [dark, touch, hover]) scope.add(query.onChange(pushContext));
+	scope.add(onPalette(pushContext));
 
 	drawMode();
 	return {

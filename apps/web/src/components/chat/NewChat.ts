@@ -1,13 +1,15 @@
 /** The empty state: pick a project, type, and a chat is created on submit. */
 import { type AttachmentInfo, modelsForEngine, pickEngineDefaults, type ThinkingLevel } from "@tiny/core";
-import { PanelLeft, Workflow } from "lucide";
+import { ChevronRight, PanelLeft, Workflow } from "lucide";
 import { client } from "../../lib/client.ts";
 import { type Child, fill, h, icon, Scope, type View } from "../../lib/dom.ts";
-import { navigate } from "../../lib/router.ts";
+import { chatTitle } from "../../lib/format.ts";
+import { hrefFor, navigate } from "../../lib/router.ts";
 import { KEYS, load, save } from "../../lib/storage.ts";
 import { watchClient } from "../../lib/store.ts";
 import { attempt } from "../../lib/toast.ts";
 import { ui } from "../../lib/ui.ts";
+import { buddy, helperColor } from "../ui/Buddy.ts";
 import { iconButton } from "../ui/Button.ts";
 import { parseRunArg } from "./ChatView.ts";
 import { composer, type SlashCommand } from "./Composer.ts";
@@ -15,40 +17,15 @@ import { connectorsPicker, enginePicker, modelPicker, projectPicker, thinkingPic
 
 const COMMANDS: SlashCommand[] = [{ name: "run", description: "Run a workflow", argHint: "<workflow>" }];
 
+/** How many chats that wait for an answer the screen offers. */
+const WAITING_SHOWN = 2;
+
 function greeting(): string {
 	const hour = new Date().getHours();
 	if (hour < 5) return "Up late?";
 	if (hour < 12) return "Good morning";
 	if (hour < 18) return "Good afternoon";
 	return "Good evening";
-}
-
-const SVG = "http://www.w3.org/2000/svg";
-
-/** tiny's mark: three crossed strokes. */
-function mark(): SVGElement {
-	const svg = document.createElementNS(SVG, "svg");
-	svg.setAttribute("viewBox", "0 0 512 512");
-	svg.setAttribute("class", "newchat-mark");
-	svg.setAttribute("aria-hidden", "true");
-	const group = document.createElementNS(SVG, "g");
-	group.setAttribute("stroke", "var(--tiny-accent)");
-	group.setAttribute("stroke-width", "44");
-	group.setAttribute("stroke-linecap", "round");
-	for (const [x1, y1, x2, y2] of [
-		[256, 96, 256, 416],
-		[117.4, 176, 394.6, 336],
-		[117.4, 336, 394.6, 176],
-	]) {
-		const line = document.createElementNS(SVG, "line");
-		line.setAttribute("x1", String(x1));
-		line.setAttribute("y1", String(y1));
-		line.setAttribute("x2", String(x2));
-		line.setAttribute("y2", String(y2));
-		group.append(line);
-	}
-	svg.append(group);
-	return svg;
 }
 
 export function newChat(initialProject?: string | null): View {
@@ -97,6 +74,7 @@ export function newChat(initialProject?: string | null): View {
 	});
 	scope.add(() => input.dispose());
 
+	const waiting = h("div", { class: "newchat-waiting" });
 	const note = h("p", { class: "newchat-note" });
 	const extras = h("div", { class: "newchat-extras" });
 	const el = h(
@@ -110,7 +88,13 @@ export function newChat(initialProject?: string | null): View {
 		h(
 			"div",
 			{ class: "newchat-main" },
-			h("div", { class: "newchat-hello" }, mark(), h("h1", { class: "newchat-greeting" }, greeting())),
+			h(
+				"div",
+				{ class: "newchat-hello" },
+				buddy({ class: "newchat-mark" }),
+				h("h1", { class: "newchat-greeting" }, greeting()),
+			),
+			waiting,
 			input.el,
 			note,
 			extras,
@@ -214,6 +198,27 @@ export function newChat(initialProject?: string | null): View {
 			workflows: state?.workflows,
 			toolbar,
 		});
+
+		const asking = (state?.sessions ?? []).filter((session) => session.waitingForInput && !session.archived);
+		fill(
+			waiting,
+			asking
+				.slice(0, WAITING_SHOWN)
+				.map((session, index) =>
+					h(
+						"a",
+						{ class: "newchat-waiting-chat", href: hrefFor({ name: "session", id: session.id }) },
+						buddy({ size: 40, mood: "asks", color: helperColor(index) }),
+						h(
+							"span",
+							{ class: "grow" },
+							h("span", { class: "newchat-waiting-title truncate" }, chatTitle(session)),
+							h("span", { class: "muted small" }, "Needs your answer"),
+						),
+						icon(ChevronRight, { class: "faint" }),
+					),
+				),
+		);
 
 		note.hidden = !(engine && engines.length > 1);
 		fill(note, engine && engines.length > 1 && [h("span", { class: "muted" }, `${engine.name}:`), ` ${engine.note}`]);

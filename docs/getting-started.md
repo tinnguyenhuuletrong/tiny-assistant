@@ -62,6 +62,11 @@ To keep the folder somewhere else, such as a git repo of its own, start the daem
 `TINY_ASSISTANT_DIR=~/my-assistant`. Your tools and workflows import `tiny-assistant/define`, which the daemon provides:
 the folder needs no `node_modules`, unless your own code uses npm packages (`bun add` them there).
 
+## Pick your colors
+
+**Colors**, at the bottom of the sidebar, has four palettes: Snow, Sky, Lemon and Grape. Your pick is kept on that device,
+and each palette has a day and a night version that follow your system.
+
 ## Use it from your phone
 
 ```sh

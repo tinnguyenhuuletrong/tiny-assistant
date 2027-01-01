@@ -7,14 +7,18 @@ import { spinner } from "../ui/Spinner.ts";
 import { type ChatItemView, chatItem, type ItemContext } from "./ChatItem.ts";
 import { type McpView, mcpView } from "./McpView.ts";
 
+type MessageListInput = {
+	items: readonly DisplayItem[];
+	models: readonly ModelInfo[] | undefined;
+	hasEarlier: boolean;
+	/** A turn runs: the last one is not over, so its steps stay in sight. */
+	busy: boolean;
+	/** Drawn after the last item (the live status line). */
+	footer?: HTMLElement | null;
+};
+
 export type MessageListView = View & {
-	update(input: {
-		items: readonly DisplayItem[];
-		models: readonly ModelInfo[] | undefined;
-		hasEarlier: boolean;
-		/** Drawn after the last item (the live status line). */
-		footer?: HTMLElement | null;
-	}): void;
+	update(input: MessageListInput): void;
 	/** Jump to the bottom and stay there (after sending). */
 	stick(): void;
 };
@@ -22,6 +26,36 @@ export type MessageListView = View & {
 const NEAR_BOTTOM = 80;
 /** Space above the tool call that the page's address names. */
 const TARGET_GAP = 16;
+
+/** Steps that are worth folding away once their turn is answered. */
+const FOLD_FROM = 3;
+
+/** The tool calls of each turn that has ended, by the keys of its messages. */
+function endedTurns(
+	items: readonly DisplayItem[],
+	busy: boolean,
+): { keys: string[]; calls: string[]; first: string }[] {
+	const turns: { keys: string[]; calls: string[]; first: string }[] = [];
+	let turn: (typeof turns)[number] | undefined;
+	for (const item of items) {
+		if (item.type !== "assistant") {
+			turn = undefined;
+			continue;
+		}
+		if (!turn) {
+			turn = { keys: [], calls: [], first: item.key };
+			turns.push(turn);
+		}
+		turn.keys.push(item.key);
+		for (const part of item.parts) {
+			if (part.type !== "tool") continue;
+			if (turn.calls.length === 0) turn.first = item.key;
+			turn.calls.push(part.tool.callId);
+		}
+	}
+	if (busy && turn) turns.pop();
+	return turns.filter(({ calls }) => calls.length >= FOLD_FROM);
+}
 
 function gap(item: DisplayItem, previous: DisplayItem | undefined): "" | "small" | "large" {
 	if (!previous) return "";
@@ -162,7 +196,7 @@ export function messageList(options: { sessionId: number; onLoadEarlier: () => P
 	});
 	resize.observe(content);
 	scope.add(() => resize.disconnect());
-	scope.add(onRoute(() => place(false)));
+	scope.add(onRoute(() => (drawnInput ? update(drawnInput) : place(false))));
 
 	const loadEarlier = async () => {
 		if (loadingEarlier) return;
@@ -208,67 +242,92 @@ export function messageList(options: { sessionId: number; onLoadEarlier: () => P
 		},
 	};
 
+	/** The turns whose steps the reader opened, by the key of the message with the first one. */
+	const opened = new Set<string>();
+	let drawnInput: MessageListInput | undefined;
+	const toggleSteps = (first: string) => {
+		if (!opened.delete(first)) opened.add(first);
+		// The reader looks at the line they clicked: the list must not run to its end as it grows.
+		setAtBottom(false);
+		if (drawnInput) update(drawnInput);
+	};
+
+	function update(input: MessageListInput) {
+		drawnInput = input;
+		if (input.hasEarlier !== hasEarlier) {
+			hasEarlier = input.hasEarlier;
+			drawEarlier();
+		}
+
+		const { items, models } = input;
+		syncList(
+			itemsBox,
+			items,
+			(item) => item.key,
+			(item) => item.type,
+			(item) => {
+				views.get(item.key)?.dispose();
+				const view = chatItem(item.type, context);
+				views.set(item.key, view);
+				return view.el;
+			},
+		);
+		const lastAssistant = items.findLastIndex((item) => item.type === "assistant");
+		const turnOf = new Map<string, ReturnType<typeof endedTurns>[number]>();
+		const wantedCall = callId();
+		for (const turn of endedTurns(items, input.busy)) {
+			if (wantedCall !== found && wantedCall && turn.calls.includes(wantedCall)) opened.add(turn.first);
+			for (const key of turn.keys) turnOf.set(key, turn);
+		}
+		const keys = new Set<string>();
+		wantedApps.clear();
+		items.forEach((item, index) => {
+			keys.add(item.key);
+			const view = views.get(item.key);
+			if (!view) return;
+			const turn = turnOf.get(item.key);
+			const spacing = gap(item, items[index - 1]);
+			view.el.classList.toggle("msg-gap-small", spacing === "small");
+			view.el.classList.toggle("msg-gap-large", spacing === "large");
+			view.update({
+				item,
+				models,
+				isLast: index === lastAssistant,
+				endOfTurn: item.type === "assistant" && items[index + 1]?.type !== "assistant",
+				folded: turn !== undefined && !opened.has(turn.first),
+				steps:
+					turn?.first === item.key
+						? { count: turn.calls.length, open: opened.has(item.key), toggle: () => toggleSteps(item.key) }
+						: undefined,
+			});
+		});
+		for (const [key, view] of views)
+			if (!keys.has(key)) {
+				view.dispose();
+				views.delete(key);
+			}
+		for (const [callId, view] of apps)
+			if (!wantedApps.has(callId)) {
+				view.dispose();
+				view.el.remove();
+				apps.delete(callId);
+			}
+
+		const nextFooter = input.footer ?? null;
+		if (nextFooter !== footer) {
+			footer = nextFooter;
+			footerSlot.replaceChildren(...(footer ? [footer] : []));
+		}
+
+		const first = items[0]?.key;
+		const prepended = first !== firstKey && firstKey !== undefined;
+		firstKey = first;
+		place(prepended);
+	}
+
 	return {
 		el,
-		update(input) {
-			if (input.hasEarlier !== hasEarlier) {
-				hasEarlier = input.hasEarlier;
-				drawEarlier();
-			}
-
-			const { items, models } = input;
-			syncList(
-				itemsBox,
-				items,
-				(item) => item.key,
-				(item) => item.type,
-				(item) => {
-					views.get(item.key)?.dispose();
-					const view = chatItem(item.type, context);
-					views.set(item.key, view);
-					return view.el;
-				},
-			);
-			const lastAssistant = items.findLastIndex((item) => item.type === "assistant");
-			const keys = new Set<string>();
-			wantedApps.clear();
-			items.forEach((item, index) => {
-				keys.add(item.key);
-				const view = views.get(item.key);
-				if (!view) return;
-				const spacing = gap(item, items[index - 1]);
-				view.el.classList.toggle("msg-gap-small", spacing === "small");
-				view.el.classList.toggle("msg-gap-large", spacing === "large");
-				view.update({
-					item,
-					models,
-					isLast: index === lastAssistant,
-					endOfTurn: item.type === "assistant" && items[index + 1]?.type !== "assistant",
-				});
-			});
-			for (const [key, view] of views)
-				if (!keys.has(key)) {
-					view.dispose();
-					views.delete(key);
-				}
-			for (const [callId, view] of apps)
-				if (!wantedApps.has(callId)) {
-					view.dispose();
-					view.el.remove();
-					apps.delete(callId);
-				}
-
-			const nextFooter = input.footer ?? null;
-			if (nextFooter !== footer) {
-				footer = nextFooter;
-				footerSlot.replaceChildren(...(footer ? [footer] : []));
-			}
-
-			const first = items[0]?.key;
-			const prepended = first !== firstKey && firstKey !== undefined;
-			firstKey = first;
-			place(prepended);
-		},
+		update,
 		stick() {
 			target = null;
 			scroller.scrollTop = scroller.scrollHeight;
