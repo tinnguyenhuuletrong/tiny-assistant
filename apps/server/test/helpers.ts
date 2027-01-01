@@ -14,7 +14,12 @@ export type Fixture = {
 	config: Config;
 	faux: FauxProviderHandle;
 	/** `engines` replaces the configured engines (none by default, so tests never start a real CLI). */
-	open(options?: { engines?: Engine[]; mcpTiming?: Partial<McpTiming>; updater?: Updater }): Promise<AssistantService>;
+	open(options?: {
+		engines?: Engine[];
+		mcpTiming?: Partial<McpTiming>;
+		updater?: Updater;
+		idle?: boolean;
+	}): Promise<AssistantService>;
 	cleanup(): void;
 };
 

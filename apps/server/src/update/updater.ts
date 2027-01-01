@@ -38,7 +38,7 @@ export class Updater {
 	#abort: AbortController | undefined;
 	readonly #settled = Promise.withResolvers<void>();
 	readonly #listeners = new Set<() => void>();
-	/** The user's tools and workflows that this version cannot load either. */
+	/** The user's tools, workflows and UI that this version cannot load either. */
 	failedCode: () => string[] = () => [];
 	/** How many answers of vendor CLIs run: the restart would cut them off. */
 	answering: () => number = () => 0;
@@ -47,11 +47,7 @@ export class Updater {
 
 	constructor(options: Options) {
 		this.#options = options;
-		const head = Bun.spawnSync(["git", "rev-parse", "--show-toplevel", "HEAD"], { cwd: options.root });
-		const [top, commit] = head.stdout.toString().trim().split("\n");
-		// A copy of tiny inside another repo is not that repo's to update.
-		const own = head.exitCode === 0 && top && statSync(top).ino === statSync(options.root).ino;
-		this.#commit = own && commit ? commit : null;
+		this.#commit = commitOf(options.root);
 		const journal = readJournal(options.root);
 		if (journal?.state === "done") this.#last = journal.result;
 		if (journal?.state === "switching" && options.requestSwitch) {
@@ -310,7 +306,7 @@ export class Updater {
 		const child = Bun.spawn(["git", "-c", "core.hooksPath=/dev/null", ...args], {
 			cwd: this.root,
 			// Nobody is there to type a password.
-			env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" },
+			env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...(args[0] === "fetch" ? await this.#quietSsh() : {}) },
 			stdin: "ignore",
 			stdout: "pipe",
 			stderr: "pipe",
@@ -319,6 +315,13 @@ export class Updater {
 		const [out, errors] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
 		if (child.exitCode !== 0) throw new Error(failure(errors) || `git ${args[0]} failed`);
 		return out.trim();
+	}
+
+	/** An SSH command of the user's own, often with a key of its own, stays as it is. */
+	async #quietSsh(): Promise<Record<string, string>> {
+		if (process.env.GIT_SSH_COMMAND || process.env.GIT_SSH) return {};
+		const own = await this.#git("config", "core.sshCommand").catch(() => "");
+		return own ? {} : { GIT_SSH_COMMAND: "ssh -o BatchMode=yes" };
 	}
 
 	#isAncestor(older: string, newer: string): Promise<boolean> {
@@ -330,6 +333,19 @@ export class Updater {
 
 	async #commitOf(hash: string): Promise<UpdateCommit | null> {
 		return commitsIn(await this.#git("log", "-1", `--format=${COMMIT_FORMAT}`, hash))[0] ?? null;
+	}
+}
+
+/** The commit of the repo whose folder this is; null: it is none, or there is no git. */
+function commitOf(root: string): string | null {
+	try {
+		const head = Bun.spawnSync(["git", "rev-parse", "--show-toplevel", "HEAD"], { cwd: root });
+		const [top, commit] = head.stdout.toString().trim().split("\n");
+		// A copy of tiny inside another repo is not that repo's to update.
+		const own = head.exitCode === 0 && top && statSync(top).ino === statSync(root).ino;
+		return own && commit ? commit : null;
+	} catch {
+		return null;
 	}
 }
 

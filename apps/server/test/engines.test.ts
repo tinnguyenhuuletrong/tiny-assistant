@@ -20,6 +20,7 @@ import { ClaudeTranslator } from "../src/vendors/claude-code/translate.ts";
 import {
 	type AssistantMessageData,
 	type Engine,
+	type EngineEvents,
 	emptyUsage,
 	type TurnEvent,
 	type TurnInput,
@@ -320,10 +321,10 @@ describe("engine sessions", () => {
 			await new Promise((_, reject) => input.signal.addEventListener("abort", () => reject(input.signal.reason)));
 		}
 		/** Open tiny with an engine that plays `script`. */
-		const open = async (script: Parameters<typeof scripted>[0], updater?: Partial<Updater>) => {
+		const open = async (script: Parameters<typeof scripted>[0], updater?: Partial<Updater>, more?: Partial<Engine>) => {
 			const { engine, calls } = scripted(script);
 			service = await fx.open({
-				engines: [{ ...engine, continues: true }],
+				engines: [{ ...engine, continues: true, steer: true, ...more }],
 				...(updater ? { updater: { settled: Promise.resolve(), close() {}, ...updater } as Updater } : {}),
 			});
 			return calls;
@@ -431,6 +432,68 @@ describe("engine sessions", () => {
 			const after = await open(toolTurn);
 			await ended(id);
 			expect(after.map(({ prompt }) => prompt)).toEqual(["second"]);
+		});
+
+		test("a message steered into an answer that an update then cuts off is not lost", async () => {
+			fx = fixture();
+			await open(stuckTurn, { holding: undefined });
+			const { id } = await service!.createSession({ engine: "fake", text: "work" });
+			await until("the command", async () => (await texts(id)).some((entry) => entry.includes("toolResult")));
+			(service!.updater as { holding: Promise<void> }).holding = new Promise(() => {});
+			await service!.send(id, "and this", "steer", "r2");
+			await service!.close();
+			const calls = await open(toolTurn);
+			await ended(id);
+			expect(calls.map(({ prompt }) => prompt).filter((prompt) => prompt === "and this")).toHaveLength(1);
+		});
+
+		test("an update also waits for a turn the CLI begins itself behind a message that waits", async () => {
+			fx = fixture();
+			let events: EngineEvents | undefined;
+			const answer = Promise.withResolvers<void>();
+			const script = async function* (input: TurnInput, turn: number) {
+				await answer.promise;
+				yield* toolTurn(input, turn);
+			};
+			const connect = (connected: EngineEvents) => {
+				events = connected;
+			};
+			const calls = await open(script, { holding: new Promise(() => {}) }, { connect });
+			const { id } = await service!.createSession({ engine: "fake", text: "wait" });
+			await Bun.sleep(150);
+			expect(calls).toHaveLength(0);
+			events!.turnStarted(id);
+			await until("the turn", () => calls.length === 1);
+			expect(service!.updater!.answering()).toBe(1);
+			answer.resolve();
+			await ended(id);
+			expect(calls.map(({ prompt, selfStarted }) => selfStarted ?? prompt)).toEqual(["wait", true]);
+			expect(service!.updater!.answering()).toBe(0);
+		});
+
+		test("a chat answers until its last turn is over", async () => {
+			fx = fixture();
+			await open(toolTurn, {});
+			const [first, second] = [service!.turnRunning(1), service!.turnRunning(1)];
+			first();
+			expect(service!.updater!.answering()).toBe(1);
+			second();
+			expect(service!.updater!.answering()).toBe(0);
+		});
+
+		test("in an archived chat it is measured, and still reaches the files of its message", async () => {
+			fx = fixture();
+			await open(stuckTurn);
+			const [file] = await service!.upload([new File(["a,b"], "data.csv")]);
+			const { id } = await service!.createSession({ engine: "fake", text: "work", attachments: [file!.id] });
+			await until("the command", async () => (await texts(id)).some((entry) => entry.includes("toolResult")));
+			await service!.updateSession(id, { archived: true });
+			await service!.close();
+			const calls = await open(toolTurn);
+			await ended(id);
+			expect(calls[0]!.attachments).toEqual([]);
+			expect(calls[0]!.earlierAttachments?.map(({ name }) => name)).toEqual(["data.csv"]);
+			await until("the run", () => service!.db.runs(id).length === 1);
 		});
 	});
 

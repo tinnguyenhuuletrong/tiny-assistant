@@ -204,8 +204,10 @@ export class AssistantService {
 	readonly #works = new Map<number, { background?: AgentBackground[]; subagents: Map<string, AgentSubagent> }>();
 	/** The writes of it that run. */
 	readonly #workWrites = new Map<number, Promise<void>>();
-	/** The vendor chats whose engine works on a turn. */
-	readonly #turnsRunning = new Set<number>();
+	/** The turns that vendor engines work on, with their chat. */
+	readonly #turnsRunning = new Map<symbol, number>();
+	/** Lets the message of a chat go that waits for the restart of an update. */
+	readonly #letGo = new Map<number, () => void>();
 	/** What the restart ended in the background of each chat, for the turn that goes on there. */
 	readonly #endedWork = new Map<number, string[]>();
 	/** Settles once the chats no longer show what the CLIs of the last tiny did. */
@@ -401,13 +403,18 @@ export class AssistantService {
 			updater,
 		});
 		if (updater) {
-			updater.failedCode = () => loader.failed();
+			updater.failedCode = () => service.failedCode();
 			updater.answering = () => service.#answering();
 			service.onClose(() => updater.close());
 		}
 		await service.refreshModels();
 		if (!options.idle) await service.begin();
 		return service;
+	}
+
+	/** What of the user's own code this version cannot load. */
+	failedCode(): string[] {
+		return [...this.loader.failed(), ...(this.config.ui && this.ui.info()?.problem ? [this.config.ui] : [])];
 	}
 
 	/** Start working: continue what the last tiny left unfinished, connect MCP servers, run schedules. */
@@ -921,9 +928,11 @@ export class AssistantService {
 		// A slash command is for the engine, and would take the note for its arguments.
 		const apps = engine !== PI_ENGINE && content.startsWith("/") ? [] : this.db.appContexts(id);
 		if (engine !== PI_ENGINE) {
-			// Steer: into the running turn, if its engine takes messages mid-turn; otherwise it runs next.
+			// Steer: into the running turn, if its engine takes messages mid-turn; otherwise it runs next. So it does when an
+			// update may cut that turn off: what the engine has not taken by then would be lost.
 			const steered =
 				mode === "steer" &&
+				!this.updater?.holding &&
 				this.#midTurns.get(id)?.push({ id: crypto.randomUUID(), prompt: content, attachments, apps }) === true;
 			if (!steered) await this.#sendToEngine(conversation, content, requestId, attachments, apps);
 		} else {
@@ -1143,24 +1152,31 @@ export class AssistantService {
 
 	/**
 	 * A turn may begin once it is sure that this version stays (going back would lose it, not what it did to your files),
-	 * and not when an update is about to restart tiny: then it begins after that. A turn the CLI began itself already runs.
+	 * and not when an update is about to restart tiny: then it begins after that. A turn the CLI began itself already runs,
+	 * so it takes the message that waits in front of it along.
 	 */
-	async mayRun(_id: number, selfStarted: boolean): Promise<void> {
+	async mayRun(id: number, selfStarted: boolean): Promise<void> {
 		await this.#clisForgotten.promise;
 		await this.updater?.settled;
-		while (!selfStarted && this.updater?.holding) await this.updater.holding;
+		if (!selfStarted && this.updater?.holding) {
+			const letGo = Promise.withResolvers<void>();
+			this.#letGo.set(id, letGo.resolve);
+			await Promise.race([this.updater.holding, letGo.promise]);
+			this.#letGo.delete(id);
+		}
 		// tiny stops: the turn waits for the next one.
 		if (this.#closing) await new Promise(() => {});
 	}
 
 	turnRunning(id: number): () => void {
-		this.#turnsRunning.add(id);
-		return () => void this.#turnsRunning.delete(id);
+		const turn = Symbol();
+		this.#turnsRunning.set(turn, id);
+		return () => void this.#turnsRunning.delete(turn);
 	}
 
 	/** How many vendor chats an update waits for. One that waits for you could take hours, and asks again. */
 	#answering(): number {
-		return [...this.#turnsRunning].filter((id) => !this.session(id)?.waitingForInput).length;
+		return new Set([...this.#turnsRunning.values()].filter((id) => !this.session(id)?.waitingForInput)).size;
 	}
 
 	async resumeTurn(
@@ -1185,6 +1201,7 @@ export class AssistantService {
 	/** A chat's CLI went on by itself: record it as a turn. Over the day's limit it may not, as you may not send. */
 	async #selfStarted(id: number): Promise<void> {
 		if (this.#closing) return;
+		this.#letGo.get(id)?.();
 		const conversation = await this.#conversation(id);
 		try {
 			this.#checkSpending();
@@ -1911,7 +1928,9 @@ export class AssistantService {
 	 * them as busy (with a Stop button) and their end is indexed.
 	 */
 	async #reattachBusySessions(): Promise<void> {
-		for (const session of this.db.sessions(() => false, { limit: 200 })) {
+		// Archived chats too: one that was busy goes on.
+		const archived = this.db.sessions(() => false, { archived: true, limit: 200 });
+		for (const session of [...this.db.sessions(() => false, { limit: 200 }), ...archived]) {
 			if (session.engine !== PI_ENGINE) {
 				const agent = await this.harness.snapshot(AgentDoc, session.id as never, context).catch(() => undefined);
 				if (agent) await this.#forgetClis(session.id, agent).catch(() => undefined);

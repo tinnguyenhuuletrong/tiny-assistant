@@ -16,13 +16,14 @@ import {
 	copyFileSync,
 	cpSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	readFileSync,
 	renameSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { UpdateResult } from "@tiny/core/protocol";
 
 export const DATABASE = "assistant.sqlite";
@@ -41,7 +42,9 @@ export type Update = {
 	watchMs: number;
 };
 
-export type Journal = { update: Update; state: "switching" } | { update?: Update; state: "done"; result: UpdateResult };
+export type Journal =
+	/** `had`: which of `update.dirs` the old version has. */
+	{ update: Update; state: "switching"; had?: string[] } | { update?: Update; state: "done"; result: UpdateResult };
 
 export const updateFolder = (root: string) => join(root, ".tiny-update");
 export const nextFolder = (root: string) => join(updateFolder(root), "next");
@@ -83,7 +86,7 @@ export function switchTo(root: string, update: Update): void {
 	const previous = join(updateFolder(root), "previous");
 	rmSync(previous, { recursive: true, force: true });
 	copyDatabase(update.dataDir, backupFolder(update.dataDir));
-	writeJournal(root, { update, state: "switching" });
+	writeJournal(root, { update, state: "switching", had: update.dirs.filter((dir) => existsSync(join(root, dir))) });
 	git(root, "merge", "--ff-only", "--quiet", update.to);
 	for (const dir of update.dirs) {
 		move(join(root, dir), join(previous, dir));
@@ -100,18 +103,11 @@ export function keep(root: string, update: Update): void {
 export function goBack(root: string, update: Update, reason: string): void {
 	const journal = readJournal(root);
 	if (journal?.state === "switching") {
-		if (git(root, "rev-parse", "HEAD") !== update.from) {
-			try {
-				git(root, "reset", "--keep", "--quiet", update.from);
-			} catch {
-				// Someone edited tiny's files in the last minute: keep those edits where git can give them back.
-				const who = ["-c", "user.name=tiny", "-c", "user.email=tiny@localhost"];
-				git(root, ...who, "stash", "push", "--quiet", "--message", "edits from while tiny updated");
-				git(root, "reset", "--keep", "--quiet", update.from);
-			}
-		}
+		restoreFiles(root, update);
 		const previous = join(updateFolder(root), "previous");
 		for (const dir of update.dirs) {
+			// Packages that only the new version has would be found before the old version's own.
+			if (journal.had && !journal.had.includes(dir)) rmSync(join(root, dir), { recursive: true, force: true });
 			if (!existsSync(join(previous, dir))) continue;
 			rmSync(join(root, dir), { recursive: true, force: true });
 			move(join(previous, dir), join(root, dir));
@@ -119,6 +115,54 @@ export function goBack(root: string, update: Update, reason: string): void {
 		copyDatabase(backupFolder(update.dataDir), update.dataDir);
 	}
 	finish(root, update, { ok: false, reason });
+}
+
+/** git's files as the old version has them, also when git was killed while it wrote them. */
+function restoreFiles(root: string, { from, to }: Update): void {
+	clearLock(root);
+	const head = git(root, "rev-parse", "HEAD");
+	undoHalfWritten(root, head, head === from ? to : from);
+	if (head === from) return;
+	try {
+		git(root, "reset", "--keep", "--quiet", from);
+	} catch {
+		// Someone edited tiny's files in the last minute: keep those edits where git can give them back.
+		const who = ["-c", "user.name=tiny", "-c", "user.email=tiny@localhost"];
+		git(root, ...who, "stash", "push", "--quiet", "--message", "edits from while tiny updated");
+		git(root, "reset", "--keep", "--quiet", from);
+	}
+}
+
+/** A git that was killed leaves its lock behind. One that still runs is done in a moment. */
+function clearLock(root: string): void {
+	const lock = resolve(root, git(root, "rev-parse", "--git-path", "index.lock"));
+	for (let tries = 0; existsSync(lock) && tries < 50; tries++) Bun.sleepSync(100);
+	rmSync(lock, { force: true });
+}
+
+/**
+ * git moves HEAD last. Killed on its way from `head` to `other`, it leaves some files as `other` has them, and maybe one
+ * that is cut off or gone: put those back. Any other content is an edit of the user's, and stays.
+ */
+function undoHalfWritten(root: string, head: string, other: string): void {
+	if (!git(root, "status", "--porcelain")) return;
+	const changed = (filter: string) =>
+		git(root, "diff", "--name-only", "--no-renames", `--diff-filter=${filter}`, "-z", head, other)
+			.split("\0")
+			.filter((file) => file && isWritten(join(root, file), root, `${other}:${file}`));
+	for (const file of changed("A")) rmSync(join(root, file), { force: true });
+	const known = changed("a");
+	if (known.length > 0) git(root, "--literal-pathspecs", "checkout", "--quiet", head, "--", ...known);
+}
+
+/** Whether a file is gone, or has what git keeps as `blob` or the start of it. */
+function isWritten(path: string, root: string, blob: string): boolean {
+	const found = lstatSync(path, { throwIfNoEntry: false });
+	if (!found) return true;
+	if (!found.isFile()) return false;
+	const written = readFileSync(path);
+	const whole = Bun.spawnSync(["git", "cat-file", "blob", blob], { cwd: root });
+	return whole.exitCode === 0 && written.equals(whole.stdout.subarray(0, written.length));
 }
 
 function finish(root: string, update: Update, end: { ok: boolean; reason?: string }): void {

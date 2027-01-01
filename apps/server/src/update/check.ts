@@ -15,7 +15,7 @@ import { DATABASE } from "./switch.ts";
 export type CheckReport = {
 	/** The version of tiny's own tables, before and after this version opened them. */
 	database: { from: number; to: number };
-	/** The user's tools and workflows that this version cannot load. */
+	/** The user's tools, workflows and UI that this version cannot load. */
 	failed: string[];
 	/** Chats it read, of the latest. */
 	chats: number;
@@ -55,7 +55,7 @@ export async function checkVersion(config: Config, folder: string): Promise<void
 
 	const report: CheckReport = {
 		database: { from, to: schemaVersion(copy) },
-		failed: service.loader.failed(),
+		failed: service.failedCode(),
 		chats: sessions.length,
 	};
 	writeFileSync(join(folder, "report.json"), JSON.stringify(report));

@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { AssistantClient } from "@tiny/core";
 import type { UpdateResult, UpdateState } from "@tiny/core/protocol";
 import { startServer } from "../src/server.ts";
 import type { AssistantService } from "../src/service.ts";
@@ -80,6 +81,35 @@ test("what you send while a new version is on trial waits until it stays", async
 	}
 });
 
+test("what you send to a version on trial is not lost when tiny goes back", async () => {
+	fx = fixture();
+	fx.faux.setResponses([fauxAssistantMessage("Hi.")]);
+	const running = { id: "1", from: idle.commit!, to: "b".repeat(40), step: "watch" as const };
+	const never = new Promise<void>(() => {});
+	service = await fx.open({ updater: updater({ settled: never, state: () => ({ ...idle, running }) }) });
+	const chat = await service.createSession({ title: "Chat" });
+	let server = startServer(service);
+	const { port } = server;
+	const client = new AssistantClient({ baseUrl: `http://127.0.0.1:${port}`, client: "web" });
+	try {
+		client.connect();
+		await until("the trial", () => client.onTrial);
+		const sent = client.send(chat.id, "Hello");
+
+		server.stop(true);
+		await service.close();
+		fx.config.port = port!;
+		service = await fx.open({ updater: updater({}) });
+		server = startServer(service);
+		expect(await sent).toBe(true);
+		await until("the answer", async () => (await transcript(chat.id)).includes("Hi."));
+		expect((await transcript(chat.id)).split("Hello")).toHaveLength(2);
+	} finally {
+		client.close();
+		server.stop(true);
+	}
+});
+
 test("a version is checked on a copy: it reads the chats, names broken tools, and runs nothing", async () => {
 	fx = fixture();
 	fx.faux.setResponses([
@@ -94,11 +124,13 @@ test("a version is checked on a copy: it reads the chats, names broken tools, an
 	for (const dir of [webDir, folder]) mkdirSync(dir);
 	writeFileSync(join(webDir, "index.html"), "<p>tiny</p>");
 
+	mkdirSync(join(fx.root, "assistant/canvas"));
+	writeFileSync(join(fx.root, "assistant/canvas/state.ts"), 'import "./nowhere.ts";');
 	const before = await transcript(chat.id);
-	const config = { ...fx.config, providers: ["anthropic"], token: "0123456789abcdef" };
+	const config = { ...fx.config, ui: "canvas", providers: ["anthropic"], token: "0123456789abcdef" };
 	await checkVersion({ ...config, webDir }, folder);
 	const report = JSON.parse(readFileSync(join(folder, "report.json"), "utf8"));
-	expect(report).toMatchObject({ failed: ["tools/broken.ts"], chats: 1 });
+	expect(report).toMatchObject({ failed: ["tools/broken.ts", "canvas"], chats: 1 });
 	expect(report.database.from).toBe(report.database.to);
 	expect(await transcript(chat.id)).toBe(before);
 	expect(service.session(chat.id)?.busy).toBe(true);

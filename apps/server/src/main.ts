@@ -134,9 +134,10 @@ class Daemon {
 async function apply(update: Update): Promise<Daemon> {
 	log(`switching from ${update.from.slice(0, 7)} to ${update.to.slice(0, 7)}`);
 	let problem: string | undefined;
+	let daemon: Daemon | undefined;
 	try {
 		switchTo(root, update);
-		const daemon = new Daemon();
+		daemon = new Daemon();
 		problem = await daemon.prove(update);
 		if (!problem && !stopping) {
 			keep(root, update);
@@ -144,12 +145,13 @@ async function apply(update: Update): Promise<Daemon> {
 			log("the new version runs");
 			return daemon;
 		}
-		await daemon.stop();
-		// The journal still says "switching": the next start puts the old version back.
-		if (stopping) process.exit(0);
 	} catch (error) {
 		problem = error instanceof Error ? error.message : String(error);
 	}
+	// Nobody may have the database open while the old one comes back.
+	await daemon?.stop();
+	// The journal still says "switching": the next start puts the old version back.
+	if (stopping) process.exit(0);
 	log(`going back to ${update.from.slice(0, 7)}: ${problem}`);
 	goBack(root, update, problem ?? "unknown");
 	return new Daemon().settle();

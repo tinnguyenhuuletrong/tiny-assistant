@@ -138,7 +138,8 @@ export class ClaudeSession implements LiveCli {
 		this.#thinking = input.thinking;
 		this.#mcpKey = mcpKey(input);
 		this.#guarded = base.permissionMode !== "bypassPermissions";
-		for (const attachment of input.attachments) this.#directories.add(dirname(attachment.path));
+		for (const { path } of [...input.attachments, ...(input.earlierAttachments ?? [])])
+			this.#directories.add(dirname(path));
 		const chrome = input.chrome ?? options.chrome;
 		this.#query = run({
 			prompt: this.#messages(),

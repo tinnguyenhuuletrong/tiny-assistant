@@ -91,6 +91,8 @@ export type TurnInput = {
 	 * lists every file's path, so tools can open the rest) and add the `inline` ones as content blocks.
 	 */
 	attachments: PreparedAttachment[];
+	/** Files the engine already has the message of, from before a restart: its tools must still reach them. */
+	earlierAttachments?: PreparedAttachment[];
 	/** tiny's session id, for engines that tag what they report (telemetry) with it. */
 	sessionId: number;
 	/** The session's project folder; absent for a plain chat. */

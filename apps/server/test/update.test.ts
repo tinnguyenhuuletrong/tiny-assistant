@@ -307,6 +307,84 @@ describe.concurrent("updating tiny", () => {
 		expect((await tiny.ask<UpdateInfo>("/look")).blocked).toContain("follows no branch");
 	}, 40_000);
 
+	test("goes back when git was killed while it wrote the files", async () => {
+		const { root, data, one, git, publish } = await setup();
+		const clean = () => git(root, "status", "--porcelain");
+		const [kept, origin] = [join(root, "packages/core/package.json"), join(root, "../origin")];
+		writeFileSync(join(origin, "new.txt"), "a new file of the next version\n");
+		const to = publish("two");
+		git(root, "fetch", "--quiet");
+		const show = (file: string) => Bun.spawnSync(["git", "show", `${to}:${file}`], { cwd: root }).stdout.toString();
+		const update = { id: "1", from: one, to, dirs: [], dataDir: data, startMs: 1, watchMs: 1 };
+		switchTo(root, update);
+		// As `git merge` leaves it: the lock, HEAD at the old version, one file written, one cut off, one gone.
+		git(root, "reset", "--quiet", "--hard", one);
+		writeFileSync(join(root, "package.json"), show("package.json"));
+		writeFileSync(join(root, "new.txt"), show("new.txt").slice(0, 9));
+		rmSync(join(root, "apps/server/src/daemon.ts"));
+		writeFileSync(join(root, ".git/index.lock"), "");
+		writeFileSync(kept, `${readFileSync(kept, "utf8")}\n`);
+		goBack(root, update, "why");
+		expect(git(root, "rev-parse", "HEAD")).toBe(one);
+		expect(clean()).toBe("M packages/core/package.json");
+		git(root, "checkout", "--quiet", ".");
+		git(root, "merge", "--quiet", "--ff-only", to);
+		expect(clean()).toBe("");
+	}, 40_000);
+
+	test("going back leaves no packages that only the new version has", async () => {
+		const { root, data, one, git, publish } = await setup();
+		const to = publish("two");
+		git(root, "fetch", "--quiet");
+		const own = "packages/core/node_modules";
+		const next = join(root, ".tiny-update/next", own);
+		mkdirSync(next, { recursive: true });
+		const update = { id: "1", from: one, to, dirs: ["node_modules", own], dataDir: data, startMs: 1, watchMs: 1 };
+		switchTo(root, update);
+		expect(existsSync(join(root, own))).toBe(true);
+		goBack(root, update, "why");
+		expect(existsSync(join(root, own))).toBe(false);
+		expect(existsSync(join(root, "node_modules/@test/core/package.json"))).toBe(true);
+	}, 40_000);
+
+	test("the daemon ends with main.ts, also while it still opens", async () => {
+		const { root } = await setup();
+		const folder = mkdtempSync(join(tmpdir(), "tiny-orphan-"));
+		cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
+		writeFileSync(
+			join(folder, "tiny.yaml"),
+			`dataDir: ${folder}/data\nserver: { port: 0 }\nmodels: { providers: [] }\nengines: []\n`,
+		);
+		// A tool that takes its time: the daemon is still opening when main.ts goes.
+		mkdirSync(join(folder, "tools"));
+		writeFileSync(
+			join(folder, "tools/slow.ts"),
+			`await Bun.write("${folder}/opening", String(process.pid)); await Bun.sleep(3000); await Bun.write("${folder}/opened", "");`,
+		);
+		const main = Bun.spawn([process.execPath, join(SOURCE, "main.ts")], {
+			cwd: root,
+			env: { ...process.env, TINY_ASSISTANT_DIR: folder },
+			stdio: ["ignore", "ignore", "ignore"],
+		});
+		const pid = Number(
+			await until(
+				"the daemon to open",
+				() => existsSync(join(folder, "opening")) && readFileSync(join(folder, "opening"), "utf8"),
+				20_000,
+			),
+		);
+		main.kill("SIGKILL");
+		const alive = () => {
+			try {
+				return process.kill(pid, 0);
+			} catch {
+				return false;
+			}
+		};
+		await until("the daemon to end", () => !alive());
+		expect(existsSync(join(folder, "opened"))).toBe(false);
+	}, 40_000);
+
 	test("going back keeps what you edited meanwhile, and may run twice", async () => {
 		const { root, data, one, git, publish } = await setup();
 		const to = publish("two");
@@ -321,6 +399,15 @@ describe.concurrent("updating tiny", () => {
 		expect(git(root, "stash", "show", "-p")).toContain("+// mine");
 		expect(readFileSync(join(root, "apps/web/dist/index.html"), "utf8")).toBe("one\n");
 	}, 40_000);
+});
+
+test("without git, tiny only cannot update itself", () => {
+	const script = `import { Updater } from "${SOURCE}/update/updater.ts"; console.log(new Updater({ root: process.cwd(), config: {} as never }).state().commit);`;
+	const ran = Bun.spawnSync([process.execPath, "-e", script], {
+		cwd: resolve(SOURCE, "../../.."),
+		env: { PATH: "/nowhere" },
+	});
+	expect(ran.stdout.toString().trim()).toBe("null");
 });
 
 test("a failure is told by its error, or by the last lines", () => {

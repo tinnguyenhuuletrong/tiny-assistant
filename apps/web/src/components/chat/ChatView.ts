@@ -185,6 +185,8 @@ export function chatView(sessionId: number): View {
 		draftKey: String(sessionId),
 		onSubmit: async (text: string, attachments: AttachmentInfo[]) => {
 			list?.stick();
+			if (client.onTrial)
+				toast("tiny is being updated. Your message is sent once the new version has proved itself.", "info");
 			// false keeps the text and files in the composer when the message could not be sent.
 			return client.send(
 				sessionId,

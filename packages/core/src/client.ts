@@ -304,7 +304,8 @@ export class AssistantClient {
 
 	/**
 	 * Send a message. Resolves `false` when it could not be handed to the daemon (socket down and the REST fallback
-	 * failed), so a composer can keep the text; the error is also reported through `onError`.
+	 * failed), so a composer can keep the text; the error is also reported through `onError`. While a new version of tiny
+	 * is on trial it waits for the outcome.
 	 */
 	async send(
 		sessionId: number,
@@ -312,6 +313,7 @@ export class AssistantClient {
 		mode: SendMode = "followUp",
 		attachments: readonly string[] = [],
 	): Promise<boolean> {
+		if (this.onTrial) await this.#trialOver();
 		const requestId = newRequestId();
 		const files = attachments.length > 0 ? { attachments: [...attachments] } : {};
 		if (this.#socket?.readyState === WebSocket.OPEN) {
@@ -325,6 +327,23 @@ export class AssistantClient {
 			this.#fail(error instanceof Error ? error.message : String(error), sessionId);
 			return false;
 		}
+	}
+
+	/** tiny switches to a new version, or watches it. If it goes back, all that the new one was told is lost. */
+	get onTrial(): boolean {
+		const step = this.state?.update?.running?.step;
+		return step === "switch" || step === "watch";
+	}
+
+	/** Settles when the version that stays says so, also after a reconnect. */
+	#trialOver(): Promise<void> {
+		return new Promise((resolve) => {
+			const stop = this.subscribe(() => {
+				if (this.onTrial) return;
+				stop();
+				resolve();
+			});
+		});
 	}
 
 	abort(sessionId: number): void {

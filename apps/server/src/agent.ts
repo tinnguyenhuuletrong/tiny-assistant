@@ -386,11 +386,12 @@ export function createAgentTask(
 		try {
 			// tiny's own message to go on is not the user's: their files and their apps' context went out before.
 			const own = resumed !== undefined && !resumed.repeat;
-			const attachments = await prepare(sessionId, own ? [] : (task.input.attachments ?? []));
+			const files = await prepare(sessionId, task.input.attachments ?? []);
 			const on = await switches(sessionId);
 			for await (const event of engine.run({
 				prompt: withAppContext(resumed?.prompt ?? task.input.prompt, own ? [] : (task.input.apps ?? [])),
-				attachments,
+				attachments: own ? [] : files,
+				...(own ? { earlierAttachments: files } : {}),
 				sessionId,
 				cwd: session.cwd ?? undefined,
 				model,

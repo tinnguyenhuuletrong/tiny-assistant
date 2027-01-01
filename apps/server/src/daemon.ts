@@ -27,6 +27,10 @@ if (process.argv[2] === "--check") {
 	process.exit(0);
 }
 
+let service: AssistantService | undefined;
+let server: ReturnType<typeof startServer> | undefined;
+let stopping = false;
+
 const supervised = typeof process.send === "function";
 const tell = (message: FromDaemon) => process.send?.(message);
 const go = Promise.withResolvers<void>();
@@ -43,12 +47,12 @@ if (supervised) {
 		else if (message.t === "settled") updater.settle();
 		else if (message.t === "ping") tell({ t: "pong" });
 	});
-	// main.ts was killed: a second tiny may start any moment, so this one ends.
+	// main.ts was killed: a second tiny may start any moment, so this one ends, also while it still opens.
 	process.on("disconnect", () => void shutdown("main.ts ended"));
 }
 
-const service = await AssistantService.open(config, { idle: true, updater });
-const server = startServer(service);
+service = await AssistantService.open(config, { idle: true, updater });
+server = startServer(service);
 
 console.log(`[tiny] listening on http://${server.hostname}:${server.port}`);
 console.log(`[tiny] data: ${config.dataDir}`);
@@ -57,7 +61,6 @@ if (config.host === "127.0.0.1") {
 	console.log("[tiny] loopback only. For your tailnet: `make tailscale-serve` (HTTPS) or `server.host: 0.0.0.0`");
 }
 
-let stopping = false;
 async function shutdown(reason: string): Promise<void> {
 	if (stopping) {
 		// Ctrl+C again; a SIGTERM comes along with the first one, from main.ts.

@@ -188,13 +188,19 @@ export function composer(options: ComposerOptions): ComposerView {
 		);
 	};
 
+	/** A message is on its way: it stays here until it is sent, and is not sent twice. */
+	let sending = false;
 	const canSend = () =>
-		(area.value.trim().length > 0 || files.ready.length > 0) && !props.submitting && !files.uploading && !files.failed;
+		(area.value.trim().length > 0 || files.ready.length > 0) &&
+		!props.submitting &&
+		!sending &&
+		!files.uploading &&
+		!files.failed;
 
 	const submit = async () => {
 		const text = area.value.trim();
 		const attachments = files.ready;
-		if ((!text && attachments.length === 0) || props.submitting || files.uploading) return;
+		if ((!text && attachments.length === 0) || props.submitting || sending || files.uploading) return;
 		if (files.failed) {
 			toast("Remove the files that failed to upload first");
 			return;
@@ -206,10 +212,16 @@ export function composer(options: ComposerOptions): ComposerView {
 				return;
 			}
 		}
-		const result = await options.onSubmit(text, attachments);
-		if (result !== false) {
-			clear();
+		sending = true;
+		drawActions();
+		try {
+			if ((await options.onSubmit(text, attachments)) === false) return;
+			// What was typed while it waited stays.
+			if (area.value.trim() === text) clear();
 			files.clear();
+		} finally {
+			sending = false;
+			drawActions();
 		}
 	};
 
