@@ -4,10 +4,9 @@ Your own AI assistant, defined in one folder and running on your own machine. Ch
 the terminal; run it on Claude Code, Google's agy, or any model; and when a chat is not enough, give it a screen of its
 own that you and the AI both work on.
 
-![Web app demo: a coding task in a project, streamed with its tool calls](docs/media/web-demo.gif)
+![tiny in its four palettes: a chat, a question for you, a running answer, and a new chat](docs/media/looks.png)
 
-_Above: a new chat in a project folder. The agent reads the code, edits it, runs it, and streams every step.
-Everything is saved: restart, and it is all there._ ([MP4](docs/media/web-demo.mp4))
+_Above: the web app in its four palettes. Each has a day and a night version, and you pick one in the app._
 
 ## Try it
 
@@ -38,10 +37,10 @@ For a screen beside the chat that you and the AI both edit, copy `examples/canva
 | **MCP servers**                  | listed once, used by every chat and engine, with sign-in and MCP Apps; switch each on or off per chat.                              |
 | **Context you can see**          | what the model sees, block by block with sizes; nothing is injected behind your back.                                               |
 
-**Same chat, two clients:** a question typed in the terminal streams to the phone, and the reply sent from the phone
-shows in the terminal.
+**Same chat, two clients:** a workflow started in the terminal asks a question, the phone answers it, and both show the
+result. ([MP4](docs/media/approval-sync.mp4))
 
-![The TUI and the phone web app following one session](docs/media/sync-demo.gif)
+![The TUI starts an expense approval, the phone approves it, and both show the run complete](docs/media/approval-sync.gif)
 
 ## How it works
 

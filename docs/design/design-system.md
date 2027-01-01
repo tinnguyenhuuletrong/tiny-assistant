@@ -28,6 +28,11 @@ gets more room, not more features.
 - **Back.** What opens over the chat closes with Android's back gesture (`onBack`).
 - **No hover.** Nothing may need a mouse over it to be seen.
 
+## The terminal
+
+The TUI has the same two signals: blue for what belongs to tiny, and a yellow fill for what waits for you (`c.accent` and
+`c.needsYou` in `apps/tui/src/theme.ts`).
+
 ## Buddies (`components/ui/Buddy.ts`)
 
 | Mood    | Looks                  | For                                      |
