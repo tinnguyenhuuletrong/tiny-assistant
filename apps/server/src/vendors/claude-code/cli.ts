@@ -94,6 +94,8 @@ class CliQuery implements ClaudeQuery {
 			stdin: "pipe",
 			stdout: "pipe",
 			stderr: "pipe",
+			// Ctrl+C in tiny's terminal would reach it too, and count as you stopping its turn. tiny ends it instead.
+			detached: true,
 		});
 		started?.(this.#child.pid, this.#child.exited);
 		void this.#readErrors();

@@ -11,9 +11,10 @@
  *
  * What survives a crash: every finished message and tool result (each one is committed before the next is read), and
  * the engine's own session handle, so the next turn resumes the engine's context. A turn the daemon died during is
- * not run again, because its tools may already have changed files: it ends `interrupted`, and the next message
- * continues the engine session where it stopped. Stop aborts the task, which stops the engine's turn and keeps what
- * was being written, marked aborted.
+ * not run again, because its tools may already have changed files. If its engine can (`Engine.continues`), the same
+ * task goes on once: the engine session is told what was cut off (`continue.ts`). Else, or when that is cut off too, it
+ * ends `interrupted`, and the next message continues the engine session where it stopped. Stop aborts the task, which
+ * stops the engine's turn and keeps what was being written, marked aborted.
  *
  * An engine whose CLI stays open may begin a turn by itself, when its background work has news: that is a turn here
  * too, without a user message (`selfStarted`).
@@ -65,6 +66,25 @@ export type MidTurn = {
 	turns: Map<number, Inbox<SteerInput>>;
 	requeue: (sessionId: number, messages: SteerInput[]) => Promise<void>;
 };
+
+/** When turns may run, and how one that was cut off goes on. */
+export type Restarts = {
+	/** Settles when a turn may begin: not while tiny may still go back to an older version, or is about to restart. */
+	mayRun(sessionId: number, selfStarted: boolean): Promise<void>;
+	/** The engine works on this chat's turn from now on. Call what it returns when that is over. */
+	running(sessionId: number): () => void;
+	/** How the turn that began at `since` goes on; a string says why it may not. */
+	resume(sessionId: number, since: number, input: { prompt: string; selfStarted: boolean }): Promise<Resumed | string>;
+};
+/** `repeat`: the message goes out again, with its files. Otherwise `prompt` is tiny's own. */
+export type Resumed = { prompt: string; repeat: boolean };
+
+const ALWAYS: Restarts = {
+	mayRun: async () => {},
+	running: () => () => {},
+	resume: async () => INTERRUPTED,
+};
+const INTERRUPTED = "tiny stopped during this turn. Send a message to continue where the engine left off.";
 
 export const AgentDoc = defineDoc<AgentLiveData>({
 	kind: AGENT_DOC,
@@ -149,6 +169,16 @@ function messageOf(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
+/** Settles as `work` does, or rejects once `signal` is aborted. */
+function abortable(work: Promise<void>, signal: AbortSignal): Promise<void> {
+	signal.throwIfAborted();
+	return new Promise((resolve, reject) => {
+		const stop = () => reject(signal.reason);
+		signal.addEventListener("abort", stop, { once: true });
+		work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+	});
+}
+
 export function createAgentTask(
 	engines: EngineRegistry,
 	sessionOf: (sessionId: number) => AgentSession | undefined,
@@ -157,10 +187,53 @@ export function createAgentTask(
 	switches: (sessionId: number) => Promise<{ mcp: readonly McpConnection[]; projectFiles: boolean }>,
 	/** tiny's own tools for a chat (the custom UI's), given to the engine as MCP tools. */
 	chatTools: (sessionId: number) => readonly ChatTool[] = () => [],
-	/** What tiny recorded of a chat, as text for an engine that lost its own session. */
-	history: (sessionId: number) => Promise<string> = async () => "",
+	/** What tiny recorded of a chat, as text for an engine that lost its own session; `all`: also the turn that runs. */
+	history: (sessionId: number, all: boolean) => Promise<string> = async () => "",
 	midTurn: MidTurn = { turns: new Map(), requeue: async () => {} },
+	restarts: Restarts = ALWAYS,
 ) {
+	/** Go on with a turn the daemon stopped in the middle of, once. Undefined: it ended instead. */
+	const resumeTurn = async (task: Task, runtime: Runtime, context: Context): Promise<Resumed | undefined> => {
+		const { conversationId } = runtime;
+		const sessionId = Number(conversationId);
+		const interrupted = async (detail: string) => {
+			await finish(task, runtime, context, { status: "failed", reason: "interrupted", detail });
+			return undefined;
+		};
+		const engine = engines.get(sessionOf(sessionId)?.engine ?? "");
+		if (!engine?.continues || (await runtime.memo<boolean>("continued", context)) !== undefined)
+			return interrupted(INTERRUPTED);
+		const since = (await runtime.snapshot(AgentDoc, conversationId, context))?.run?.startedAt ?? 0;
+		// What it was writing becomes an entry first: it may hold the tool calls that were cut off.
+		await runtime.commit(async (tx) => {
+			const doc = await tx.doc(AgentDoc, conversationId);
+			const partial = doc.message as unknown as AssistantMessageData | null;
+			if (partial && partial.content.length > 0)
+				await tx.appendEntry(conversationId, {
+					kind: AgentAssistant.kind,
+					model: asModel({ ...partial, stopReason: "aborted" }),
+				});
+			doc.message = null;
+			doc.retry = null;
+			return undefined;
+		}, context);
+		const { prompt, selfStarted = false } = task.input;
+		const resumed = await restarts.resume(sessionId, since, { prompt, selfStarted });
+		if (typeof resumed === "string") return interrupted(resumed);
+		await runtime.memo("continued", true, context);
+		await runtime.commit(async (tx) => {
+			// Calls from before this moment do not run any more.
+			const doc = await tx.doc(AgentDoc, conversationId);
+			if (doc.run) doc.run.startedAt = runtime.now();
+			await tx.appendEntry(conversationId, {
+				kind: AgentNotice.kind,
+				data: { level: "info", text: `tiny restarted during this answer: ${engine.name} goes on by itself` },
+			});
+			return undefined;
+		}, context);
+		return resumed;
+	};
+
 	/** End the turn. A failed or stopped turn keeps the message it was writing, marked as such. */
 	const finish = async (task: Task, runtime: Runtime, context: Context, outcome: Outcome) => {
 		const taskId = Number(task.id);
@@ -201,16 +274,24 @@ export function createAgentTask(
 	const run = async (task: Task, runtime: Runtime, context: Context) => {
 		const conversationId = runtime.conversationId;
 		const sessionId = Number(conversationId);
-		if ((await runtime.memo<boolean>("launched", context)) !== undefined) {
-			// The daemon stopped mid-turn. The engine may already have changed files, so don't run the prompt again.
-			await finish(task, runtime, context, {
-				status: "failed",
-				reason: "interrupted",
-				detail: "tiny stopped during this turn. Send a message to continue where the engine left off.",
-			});
-			return;
+		await abortable(restarts.mayRun(sessionId, task.input.selfStarted === true), runtime.signal);
+		const ended = restarts.running(sessionId);
+		try {
+			let resumed: Resumed | undefined;
+			if ((await runtime.memo<boolean>("launched", context)) !== undefined) {
+				// The daemon stopped mid-turn. The engine may already have changed files, so don't run the prompt again.
+				resumed = await resumeTurn(task, runtime, context);
+				if (!resumed) return;
+			} else await runtime.memo("launched", true, context);
+			await runEngine(task, runtime, context, resumed);
+		} finally {
+			ended();
 		}
-		await runtime.memo("launched", true, context);
+	};
+
+	const runEngine = async (task: Task, runtime: Runtime, context: Context, resumed: Resumed | undefined) => {
+		const conversationId = runtime.conversationId;
+		const sessionId = Number(conversationId);
 
 		const session = sessionOf(sessionId);
 		const engine = session ? engines.get(session.engine) : undefined;
@@ -303,11 +384,14 @@ export function createAgentTask(
 		};
 
 		try {
-			const attachments = await prepare(sessionId, task.input.attachments ?? []);
+			// tiny's own message to go on is not the user's: their files and their apps' context went out before.
+			const own = resumed !== undefined && !resumed.repeat;
+			const files = await prepare(sessionId, task.input.attachments ?? []);
 			const on = await switches(sessionId);
 			for await (const event of engine.run({
-				prompt: withAppContext(task.input.prompt, task.input.apps ?? []),
-				attachments,
+				prompt: withAppContext(resumed?.prompt ?? task.input.prompt, own ? [] : (task.input.apps ?? [])),
+				attachments: own ? [] : files,
+				...(own ? { earlierAttachments: files } : {}),
 				sessionId,
 				cwd: session.cwd ?? undefined,
 				model,
@@ -318,8 +402,8 @@ export function createAgentTask(
 				...(state?.chrome !== undefined ? { chrome: state.chrome } : {}),
 				tools: chatTools(sessionId),
 				signal: runtime.signal,
-				...(task.input.selfStarted ? { selfStarted: true } : {}),
-				history: () => history(sessionId),
+				...(task.input.selfStarted && !resumed ? { selfStarted: true } : {}),
+				history: () => history(sessionId, own),
 				steering,
 			})) {
 				switch (event.type) {

@@ -126,8 +126,9 @@ for (const driver of ["sdk", "cli"] as const) {
 	describe(`Claude Code kept open (${driver})`, () => {
 		test("one process for the chat's turns; its background work ends, and Claude goes on by itself", async () => {
 			await open(driver);
-			const { id } = await service!.createSession({ engine: "claude-code", text: "serve" });
+			const { id } = await service!.createSession({ engine: "claude-code", text: "serve until told" });
 			await until("the background work", async () => (await doc(id))?.background?.[0]?.text === "bun run dev");
+			writeFileSync(`${log}.end`, "");
 			await says(id, "It is done");
 			expect((await idle(id)).background).toEqual([]);
 			await service!.send(id, "hello", "followUp", "r2");
@@ -304,6 +305,21 @@ for (const driver of ["sdk", "cli"] as const) {
 			const answer = (await transcript(id)).at(-1)!;
 			expect(answer).toContain("User: remember me\nYou: You said: remember me");
 			expect(answer).toEndWith("who am I?");
+		});
+
+		test("an answer cut off by a restart goes on by itself, in the same session", async () => {
+			await open(driver);
+			const { id } = await service!.createSession({ engine: "claude-code", text: "stuck" });
+			await until("the command", async () => JSON.stringify(await doc(id)).includes("make everything"));
+			const session = (await doc(id))!.resume!;
+			await service!.close();
+			// Claude would take an interrupt for the user's wish to stop.
+			expect(logged().some(({ request }) => request?.subtype === "interrupt")).toBe(false);
+			await open(driver);
+			await says(id, "You said: [This is from tiny");
+			expect((await idle(id)).failure).toBeNull();
+			expect((await transcript(id)).join()).toContain('- Bash {"command":"make everything"}');
+			expect(started()[1]!.args!.join(" ")).toContain(session);
 		});
 
 		test("tiny's tools, a new model and thinking level reach the open process", async () => {

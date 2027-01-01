@@ -28,6 +28,7 @@ import { watchClient } from "../../lib/store.ts";
 import { attempt } from "../../lib/toast.ts";
 import { ui } from "../../lib/ui.ts";
 import { openMoveDialog } from "../dialogs/MoveDialog.ts";
+import { pageIsOld } from "../dialogs/UpdateDialog.ts";
 import { buddy } from "../ui/Buddy.ts";
 import { iconButton } from "../ui/Button.ts";
 import { openMenu } from "../ui/Menu.ts";
@@ -368,11 +369,24 @@ export function sidebar(options: { mobile: boolean; onNavigate: () => void; onHi
 
 	const drawFooter = () => {
 		const connection = client.status;
+		const update = client.state?.update;
+		const old = pageIsOld();
 		fill(
 			footer,
 			h("span", { class: ["sidebar-dot", connection] }),
 			h("span", null, connection === "open" ? "Connected" : connection === "connecting" ? "Connecting…" : "Offline"),
 			client.state?.version && h("span", { class: "sidebar-version" }, `v${client.state.version}`),
+			update?.commit &&
+				h(
+					"button",
+					{
+						type: "button",
+						class: ["sidebar-update", old && "ready"],
+						title: old ? "tiny was updated: reload to get the new app" : `Version ${update.commit.slice(0, 7)}`,
+						onclick: () => (old ? location.reload() : ui.openUpdate()),
+					},
+					old ? "Reload" : update.running ? "Updating…" : "Update",
+				),
 		);
 	};
 

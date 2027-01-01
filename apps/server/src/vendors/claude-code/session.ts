@@ -79,6 +79,7 @@ export class ClaudeSession implements LiveCli {
 	readonly #query: ClaudeQuery;
 	readonly #launched: string;
 	readonly #events: ClaudeSessionEvents;
+	readonly #cutOff: () => boolean;
 	readonly #chrome: boolean | undefined;
 	readonly #guarded: boolean;
 	readonly #stderr: string[] = [];
@@ -121,8 +122,14 @@ export class ClaudeSession implements LiveCli {
 		/** What does not depend on the turn: the executable, environment, settings, and permissions. */
 		base: Options,
 		input: TurnInput,
-		options: { chrome: boolean | undefined; events: ClaudeSessionEvents },
+		options: {
+			chrome: boolean | undefined;
+			/** tiny stops, which ends the turn: nobody asked Claude Code to stop it. */
+			cutOff: () => boolean;
+			events: ClaudeSessionEvents;
+		},
 	) {
+		this.#cutOff = options.cutOff;
 		this.#events = options.events;
 		this.#work = new ClaudeWork(options.events);
 		this.#chrome = options.chrome;
@@ -131,7 +138,8 @@ export class ClaudeSession implements LiveCli {
 		this.#thinking = input.thinking;
 		this.#mcpKey = mcpKey(input);
 		this.#guarded = base.permissionMode !== "bypassPermissions";
-		for (const attachment of input.attachments) this.#directories.add(dirname(attachment.path));
+		for (const { path } of [...input.attachments, ...(input.earlierAttachments ?? [])])
+			this.#directories.add(dirname(path));
 		const chrome = input.chrome ?? options.chrome;
 		this.#query = run({
 			prompt: this.#messages(),
@@ -247,7 +255,10 @@ export class ClaudeSession implements LiveCli {
 		} finally {
 			input.signal.removeEventListener("abort", onAbort);
 			input.steering.close();
-			if (!finished && this.#open) this.#stop();
+			if (!finished && this.#open) {
+				if (this.#cutOff()) this.close();
+				else this.#stop();
+			}
 			this.#turnRunning = false;
 			if (finished) this.#work.endTurn();
 			// What came after the turn's end was not part of it.

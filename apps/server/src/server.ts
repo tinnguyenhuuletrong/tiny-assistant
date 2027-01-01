@@ -127,6 +127,11 @@ export function startServer(service: AssistantService): Server<SocketData> {
 		return { ...page, key: service.sandbox.publish(html, page.csp), site };
 	}
 
+	function updater() {
+		if (!service.updater) throw new HttpError(404, "This tiny does not update itself");
+		return service.updater;
+	}
+
 	function storedView(id: string | undefined) {
 		const view = service.db.mcpView(id ?? "");
 		if (!view) throw new HttpError(404, "No such app");
@@ -414,6 +419,24 @@ export function startServer(service: AssistantService): Server<SocketData> {
 				return json({ ...app, result: view.result } satisfies McpViewData);
 			},
 		},
+		"/api/update": {
+			GET: async () => json({ ...(await updater().look()), work: await service.updateWork() }),
+			POST: async (request) => {
+				const { to } = await body<{ to: string }>(request);
+				if (updater().state().running) throw new HttpError(409, "An update is already running");
+				// It takes minutes: how it goes, and its end, are in the state.
+				void updater()
+					.start({ to: String(to) })
+					.catch((error) => console.warn(`[update] ${error instanceof Error ? error.message : error}`));
+				return json({ ok: true }, 202);
+			},
+		},
+		"/api/update/now": {
+			POST: async () => {
+				if (!updater().hurry()) throw new HttpError(409, "The update does not wait for an answer");
+				return json({ ok: true });
+			},
+		},
 		"/api/search": {
 			GET: async (_request, url) => json(service.db.search((url.searchParams.get("q") ?? "").slice(0, 200))),
 		},
@@ -444,6 +467,8 @@ export function startServer(service: AssistantService): Server<SocketData> {
 			const handler = route.methods[request.method];
 			if (!handler) return json({ error: "Method not allowed" }, 405);
 			try {
+				// A new version on trial may go back to the data from before it: what you do meanwhile waits for the outcome.
+				if (request.method !== "GET" && url.pathname !== "/api/login") await service.updater?.settled;
 				return await handler(request, url, match.slice(1).map(decodeURIComponent));
 			} catch (error) {
 				return errorResponse(error);
@@ -624,6 +649,7 @@ export function startServer(service: AssistantService): Server<SocketData> {
 				ws.data.follows.delete(message.sessionId);
 				return;
 			case "send":
+				await service.updater?.settled;
 				await service.send(
 					message.sessionId,
 					message.text,
@@ -728,6 +754,12 @@ export function startServer(service: AssistantService): Server<SocketData> {
 		const message: ServerMessage = { t: "sessions", sessions: service.sessions(), projects: service.db.projects() };
 		server.publish(ALL, JSON.stringify(message));
 	});
+	service.onClose(
+		service.updater?.onChange(() => {
+			const message: ServerMessage = { t: "update", update: service.updater?.state() ?? null };
+			server.publish(ALL, JSON.stringify(message));
+		}) ?? (() => {}),
+	);
 	service.onRegistryChanged(() => {
 		const message: ServerMessage = {
 			t: "registry",

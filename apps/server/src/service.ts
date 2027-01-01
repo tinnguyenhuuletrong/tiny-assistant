@@ -49,6 +49,7 @@ import {
 	type SessionInfo,
 	type ThinkingLevel,
 	type ToolSummary,
+	type UpdateWork,
 	USER_ENTRY_KIND,
 	type ViewEntry,
 } from "@tiny/core/protocol";
@@ -62,6 +63,7 @@ import {
 	createAgentTask,
 	type MidTurn,
 	newAgentData,
+	type Resumed,
 	type SteerInput,
 } from "./agent.ts";
 import {
@@ -74,6 +76,7 @@ import {
 	userEntryData,
 } from "./attachments.ts";
 import type { Config } from "./config.ts";
+import { continuePrompt, cutOffAt, repeatPrompt } from "./continue.ts";
 import { AppDb, type IndexedMessage, outsideDurableCommit, type ToolCallRecord } from "./db.ts";
 import { historyText } from "./history.ts";
 import { UserCodeLoader } from "./loader.ts";
@@ -88,6 +91,9 @@ import { createProjectFilesExtension, createPromptExtension, PROJECT_FILES_EXTEN
 import { Questions } from "./questions.ts";
 import { nextRun, parseCron } from "./schedule.ts";
 import { ActionError, CustomUI } from "./ui.ts";
+import { DATABASE } from "./update/switch.ts";
+import { createUpdateExtension } from "./update/tools.ts";
+import type { Updater } from "./update/updater.ts";
 import { createEngines, type Engine, EngineRegistry, PI_ENGINE } from "./vendors/index.ts";
 import type { ChatTool } from "./vendors/types.ts";
 import {
@@ -172,6 +178,8 @@ export class AssistantService {
 	readonly uploads: UploadStore;
 	readonly images: ImageProcessor | undefined;
 	readonly ui: CustomUI;
+	/** Updates tiny itself; absent in tests and when a new version is only checked. */
+	readonly updater: Updater | undefined;
 	readonly #workflowTask: WorkflowTaskDef;
 	readonly #agentTask: AgentTaskDef;
 	/** The running turn of each vendor chat whose engine takes messages mid-turn. */
@@ -196,6 +204,14 @@ export class AssistantService {
 	readonly #works = new Map<number, { background?: AgentBackground[]; subagents: Map<string, AgentSubagent> }>();
 	/** The writes of it that run. */
 	readonly #workWrites = new Map<number, Promise<void>>();
+	/** The turns that vendor engines work on, with their chat. */
+	readonly #turnsRunning = new Map<symbol, number>();
+	/** Lets the message of a chat go that waits for the restart of an update. */
+	readonly #letGo = new Map<number, () => void>();
+	/** What the restart ended in the background of each chat, for the turn that goes on there. */
+	readonly #endedWork = new Map<number, AgentBackground[]>();
+	/** Settles once the chats no longer show what the CLIs of the last tiny did. */
+	readonly #clisForgotten = Promise.withResolvers<void>();
 	readonly #sessionsListeners = new Set<() => void>();
 	readonly #registryListeners = new Set<() => void>();
 	#sessionsTimer: ReturnType<typeof setTimeout> | undefined;
@@ -219,8 +235,10 @@ export class AssistantService {
 			uploads: UploadStore;
 			images: ImageProcessor | undefined;
 			ui: CustomUI;
+			updater: Updater | undefined;
 		},
 	) {
+		this.updater = parts.updater;
 		this.ui = parts.ui;
 		this.uploads = parts.uploads;
 		this.images = parts.images;
@@ -241,6 +259,7 @@ export class AssistantService {
 	 * `options.models` replaces the configured providers (tests pass pi-ai's faux provider); `options.engines` replaces
 	 * the configured engines (tests pass scripted ones); `options.images` replaces the Photon image processor (`null`:
 	 * none, images within the limits pass as they are); `options.mcpTiming` shortens the waits of the MCP layer.
+	 * With `options.idle`, nothing works until `begin`.
 	 */
 	static async open(
 		config: Config,
@@ -249,10 +268,12 @@ export class AssistantService {
 			engines?: Engine[];
 			images?: ImageProcessor | null;
 			mcpTiming?: Partial<McpTiming>;
+			updater?: Updater;
+			idle?: boolean;
 		} = {},
 	): Promise<AssistantService> {
 		mkdirSync(config.dataDir, { recursive: true });
-		const dbPath = join(config.dataDir, "assistant.sqlite");
+		const dbPath = join(config.dataDir, DATABASE);
 		const db = new AppDb(dbPath);
 		const models = options.models ?? createModelRegistry(config.providers);
 		const registry = createRegistry();
@@ -291,8 +312,13 @@ export class AssistantService {
 				};
 			},
 			(sessionId) => service?.chatTools(sessionId) ?? [],
-			(sessionId) => service!.engineHistory(sessionId),
+			(sessionId, all) => service!.engineHistory(sessionId, all),
 			{ turns: midTurns, requeue: (sessionId, messages) => service!.requeue(sessionId, messages) },
+			{
+				mayRun: (sessionId, selfStarted) => service!.mayRun(sessionId, selfStarted),
+				running: (sessionId) => service!.turnRunning(sessionId),
+				resume: (sessionId, since, input) => service!.resumeTurn(sessionId, since, input),
+			},
 		);
 
 		registry.install(CodingTools);
@@ -302,6 +328,8 @@ export class AssistantService {
 		registry.install(createProjectFilesExtension());
 		registry.install(createWorkflowExtension(workflowTask));
 		registry.install(createAgentExtension(agentTask));
+		const { updater } = options;
+		if (updater) registry.install(createUpdateExtension(updater, () => service!.updateWork()));
 
 		const ui = new CustomUI(
 			config.ui ? join(config.assistantDir, config.ui) : undefined,
@@ -372,20 +400,36 @@ export class AssistantService {
 			uploads,
 			images,
 			ui,
+			updater,
 		});
+		if (updater) {
+			updater.failedCode = () => service.failedCode();
+			updater.answering = () => service.#answering();
+			service.onClose(() => updater.close());
+		}
 		await service.refreshModels();
-		loader.watch();
-		mcp.start();
-		service.#connectEngines();
-		await engines.endLeftovers();
-		harness.resume();
-		await service.#reattachBusySessions();
+		if (!options.idle) await service.begin();
+		return service;
+	}
+
+	/** What of the user's own code this version cannot load. */
+	failedCode(): string[] {
+		return [...this.loader.failed(), ...(this.config.ui && this.ui.info()?.problem ? [this.config.ui] : [])];
+	}
+
+	/** Start working: continue what the last tiny left unfinished, connect MCP servers, run schedules. */
+	async begin(): Promise<void> {
+		this.loader.watch();
+		this.mcp.start();
+		this.#connectEngines();
+		await this.engines.endLeftovers();
+		this.harness.resume();
+		await this.#reattachBusySessions().finally(() => this.#clisForgotten.resolve());
 		// Scheduled workflows: what is due now (missed while tiny was down), then every 30 seconds. A computer that
 		// slept wakes to a late tick, which runs a missed workflow once.
-		void service.runDueWorkflows();
-		const schedules = setInterval(() => void service?.runDueWorkflows(), 30_000);
-		service.onClose(() => clearInterval(schedules));
-		return service;
+		void this.runDueWorkflows();
+		const schedules = setInterval(() => void this.runDueWorkflows(), 30_000);
+		this.onClose(() => clearInterval(schedules));
 	}
 
 	/** Run `callback` when the service closes. */
@@ -403,6 +447,7 @@ export class AssistantService {
 			await feed?.agentWatch?.stop();
 			await feed?.watch.stop();
 		}
+		this.engines.stopping();
 		await this.harness.close(context);
 		this.engines.close();
 		await this.mcp.close();
@@ -505,6 +550,7 @@ export class AssistantService {
 				engineModels: this.db.engineModels(),
 			},
 			version: VERSION,
+			update: this.updater?.state() ?? null,
 		};
 	}
 
@@ -549,6 +595,26 @@ export class AssistantService {
 			source: "builtin",
 		}));
 		return [...builtin, ...this.loader.tools(), ...this.ui.tools(), ...this.mcp.tools()];
+	}
+
+	/** What works now, and what a restart does to it. */
+	async updateWork(): Promise<UpdateWork[]> {
+		const found: UpdateWork[] = [];
+		for (const session of this.sessions()) {
+			const { id: sessionId, title, engine, waitingForInput } = session;
+			const own = engine === PI_ENGINE;
+			const resumes = own || this.engines.get(engine)?.continues === true;
+			const add = (text: string, more?: Partial<UpdateWork>) =>
+				found.push({ sessionId, title, engine, text, resumes, waits: false, ...more });
+			if (session.workflowRunning) add(waitingForInput ? "a workflow that waits for an answer" : "a workflow");
+			else if (session.busy)
+				add(waitingForInput ? "waiting for an answer" : "answering", { waits: !own && !waitingForInput });
+			if (own) continue;
+			const agent = await this.harness.snapshot(AgentDoc, sessionId as never, context).catch(() => undefined);
+			const background = agent?.background?.filter((work) => !work.foreground) ?? [];
+			if (background.length > 0) add(`in the background: ${workText(background)}`, { resumes: false });
+		}
+		return found;
 	}
 
 	// ---- projects ----
@@ -862,9 +928,11 @@ export class AssistantService {
 		// A slash command is for the engine, and would take the note for its arguments.
 		const apps = engine !== PI_ENGINE && content.startsWith("/") ? [] : this.db.appContexts(id);
 		if (engine !== PI_ENGINE) {
-			// Steer: into the running turn, if its engine takes messages mid-turn; otherwise it runs next.
+			// Steer: into the running turn, if its engine takes messages mid-turn; otherwise it runs next. So it does when an
+			// update may cut that turn off: what the engine has not taken by then would be lost.
 			const steered =
 				mode === "steer" &&
+				!this.updater?.holding &&
 				this.#midTurns.get(id)?.push({ id: crypto.randomUUID(), prompt: content, attachments, apps }) === true;
 			if (!steered) await this.#sendToEngine(conversation, content, requestId, attachments, apps);
 		} else {
@@ -1082,9 +1150,60 @@ export class AssistantService {
 		});
 	}
 
+	/**
+	 * A turn may begin once it is sure that this version stays (going back would lose it, not what it did to your files),
+	 * and not when an update is about to restart tiny: then it begins after that. A turn the CLI began itself already runs,
+	 * so it takes the message that waits in front of it along.
+	 */
+	async mayRun(id: number, selfStarted: boolean): Promise<void> {
+		await this.#clisForgotten.promise;
+		await this.updater?.settled;
+		if (!selfStarted && this.updater?.holding) {
+			const letGo = Promise.withResolvers<void>();
+			this.#letGo.set(id, letGo.resolve);
+			await Promise.race([this.updater.holding, letGo.promise]);
+			this.#letGo.delete(id);
+		}
+		// tiny stops: the turn waits for the next one.
+		if (this.#closing) await new Promise(() => {});
+	}
+
+	turnRunning(id: number): () => void {
+		const turn = Symbol();
+		this.#turnsRunning.set(turn, id);
+		return () => void this.#turnsRunning.delete(turn);
+	}
+
+	/** How many vendor chats an update waits for. One that waits for you could take hours, and asks again. */
+	#answering(): number {
+		return new Set([...this.#turnsRunning.values()].filter((id) => !this.session(id)?.waitingForInput)).size;
+	}
+
+	async resumeTurn(
+		id: number,
+		since: number,
+		input: { prompt: string; selfStarted: boolean },
+	): Promise<Resumed | string> {
+		try {
+			this.#checkSpending();
+		} catch (error) {
+			return `tiny stopped during this turn. ${error instanceof Error ? error.message : error}`;
+		}
+		const work = this.#endedWork.get(id) ?? [];
+		this.#endedWork.delete(id);
+		const background = work.flatMap(({ id, callId }) => [id, callId ?? id]);
+		const { began, calls } = await cutOffAt(this.#engineEntries(id), since, background);
+		const ended = work.map(({ text }) => text);
+		if (began || input.selfStarted) return { prompt: continuePrompt(calls, ended), repeat: false };
+		// A command of the CLI's own cannot carry a note, and may not run twice.
+		if (input.prompt.startsWith("/")) return "tiny stopped as this command began. Send it again if it did not run.";
+		return { prompt: repeatPrompt(input.prompt), repeat: true };
+	}
+
 	/** A chat's CLI went on by itself: record it as a turn. Over the day's limit it may not, as you may not send. */
 	async #selfStarted(id: number): Promise<void> {
 		if (this.#closing) return;
+		this.#letGo.get(id)?.();
 		const conversation = await this.#conversation(id);
 		try {
 			this.#checkSpending();
@@ -1227,6 +1346,7 @@ export class AssistantService {
 		if (!agent.background?.length) return;
 		await this.#setBackground(id, []);
 		const lost = agent.background.filter((work) => !work.foreground);
+		this.#endedWork.set(id, lost);
 		if (lost.length > 0)
 			await this.#notice(id, "warn", `tiny restarted, which ended in the background: ${workText(lost)}`);
 	}
@@ -1329,9 +1449,10 @@ export class AssistantService {
 		}
 	}
 
-	/** What was said before the message being answered, for an engine that lost its session. */
-	engineHistory(id: number): Promise<string> {
+	/** What was said before the message being answered (`all`: and since), for an engine that lost its session. */
+	engineHistory(id: number, all = false): Promise<string> {
 		const entries = this.#engineEntries(id);
+		if (all) return historyText(entries);
 		const earlier = async function* () {
 			let past = false;
 			for await (const entry of entries) {
@@ -1806,7 +1927,9 @@ export class AssistantService {
 	 * them as busy (with a Stop button) and their end is indexed.
 	 */
 	async #reattachBusySessions(): Promise<void> {
-		for (const session of this.db.sessions(() => false, { limit: 200 })) {
+		// Archived chats too: one that was busy goes on.
+		const archived = this.db.sessions(() => false, { archived: true, limit: 200 });
+		for (const session of [...this.db.sessions(() => false, { limit: 200 }), ...archived]) {
 			if (session.engine !== PI_ENGINE) {
 				const agent = await this.harness.snapshot(AgentDoc, session.id as never, context).catch(() => undefined);
 				if (agent) await this.#forgetClis(session.id, agent).catch(() => undefined);

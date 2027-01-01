@@ -43,6 +43,7 @@ export class UserCodeLoader {
 	readonly #installed = new Map<string, Extension>();
 	readonly #tools = new Map<string, ToolInfo[]>();
 	readonly #timers = new Map<string, ReturnType<typeof setTimeout>>();
+	readonly #failed = new Set<string>();
 	#watcher: ReturnType<typeof watch> | undefined;
 
 	constructor(
@@ -56,6 +57,11 @@ export class UserCodeLoader {
 
 	tools(): ToolInfo[] {
 		return [...this.#tools.values()].flat().sort((a, b) => a.name.localeCompare(b.name));
+	}
+
+	/** The files that did not load, as they are now. */
+	failed(): string[] {
+		return [...this.#failed].sort();
 	}
 
 	async loadAll(): Promise<void> {
@@ -113,6 +119,7 @@ export class UserCodeLoader {
 		if (!kind || basename(path).startsWith("_")) return;
 		const extensionName = `user:${source.replace(SOURCE, "")}`;
 
+		this.#failed.delete(source);
 		if (!existsSync(path)) {
 			this.#unload(source, extensionName);
 			console.log(`[assistant] removed ${source}`);
@@ -124,6 +131,7 @@ export class UserCodeLoader {
 			// A query string makes Bun evaluate the file again instead of returning the cached module.
 			module = (await import(`${path}?v=${reload ? Date.now() : 0}`)) as Record<string, unknown>;
 		} catch (error) {
+			this.#failed.add(source);
 			console.error(`[assistant] failed to load ${source}: ${error instanceof Error ? error.message : error}`);
 			return;
 		}

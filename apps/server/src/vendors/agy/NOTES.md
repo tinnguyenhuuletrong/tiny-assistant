@@ -34,6 +34,19 @@ What tiny relies on, and what we saw. Tested with **agy 1.6.7** (`agy --version`
 - Working folder: the chat's project, or `<dataDir>/agy/<chat id>` for a plain chat. Never the assistant folder:
   with every step allowed, agy must not be able to rewrite `state.ts` or a view.
 
+## Cut off in the middle of a turn
+
+`bun apps/server/src/vendors/agy/cut-off.ts` finds out what agy still knows of it, with the real agy, apart from tiny and
+its data. With 1.6.7 on macOS, ended by SIGTERM and by SIGKILL: after `session/load` it has its request and the cut-off
+command, and looks at `steps.txt` and the running processes before it does anything again.
+
+- SIGTERM ends the command too. agy ran it once more.
+- SIGKILL leaves the command running. agy saw that, and waited for it instead of running it twice.
+- On SIGTERM agy still answers `session/prompt`, with `end_turn`, as if the turn had come to its end.
+
+So tiny lets agy go on by itself after a restart (`Engine.continues`). Should a later agy forget the command, or run it
+again without looking, take `continues` out of `index.ts`.
+
 ## What we saw
 
 - Each model round trip takes about 3.5 to 4 s; the first use of a tool in a session adds a schema-file read.

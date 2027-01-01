@@ -281,6 +281,71 @@ export type ServerState = {
 	 */
 	defaults: { model: string | null; thinking: ThinkingLevel; engine: string; engineModels: Record<string, string> };
 	version: string;
+	/** tiny's own version and updates; null: this daemon does not update itself. */
+	update: UpdateState | null;
+};
+
+/** What an update does, in order. Until `switch`, tiny goes on working. */
+export const UPDATE_STEPS = {
+	download: "Downloading the new version",
+	install: "Installing its packages",
+	build: "Building the web app",
+	test: "Testing it with a copy of your data",
+	wait: "Letting running answers finish",
+	switch: "Backing up your data and restarting",
+	watch: "Watching the new version",
+} as const;
+
+export type UpdateStep = keyof typeof UPDATE_STEPS;
+
+export type UpdateState = {
+	/** The commit that runs; null: tiny does not run from a git clone. */
+	commit: string | null;
+	running: { id: string; from: string; to: string; step: UpdateStep; testOnly?: boolean } | null;
+	/** How the last update ended, also one that only tested. */
+	last: UpdateResult | null;
+};
+
+export type UpdateResult = {
+	id: string;
+	/** Commits. */
+	from: string;
+	to: string;
+	/** How far it came: only the test (tiny was never stopped), or the switch. */
+	stage: "test" | "switch";
+	/** False after `switch`: the old version and its data are back. */
+	ok: boolean;
+	reason?: string;
+	at: number;
+	/** The database's version before and after, if the test came that far. */
+	database?: { from: number; to: number };
+};
+
+export type UpdateCommit = { hash: string; title: string; date: string };
+
+/** What a new version would bring: `GET /api/update`. */
+export type UpdateInfo = {
+	branch: string | null;
+	current: UpdateCommit | null;
+	/** The newest version; null: tiny is up to date. */
+	next: UpdateCommit | null;
+	/** What is new, newest first, and how many more there are. */
+	commits: UpdateCommit[];
+	more: number;
+	/** Why tiny cannot update by itself now. */
+	blocked?: string;
+};
+
+/** A chat that works, and what a restart does to it. */
+export type UpdateWork = {
+	sessionId: number;
+	title: string;
+	engine: string;
+	text: string;
+	/** It goes on by itself after the restart. */
+	resumes: boolean;
+	/** The restart waits for it to end, for up to 10 minutes. */
+	waits: boolean;
 };
 
 export type SearchHit = {
@@ -353,6 +418,7 @@ export type ServerMessage =
 			engines: EngineInfo[];
 			ui: UIInfo | null;
 	  }
+	| { t: "update"; update: UpdateState | null }
 	| { t: "pong" };
 
 /** A Tiny (pi) session's user message with attachments; its data is `UserEntryData`. */

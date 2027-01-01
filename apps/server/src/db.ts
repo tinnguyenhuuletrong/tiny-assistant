@@ -135,6 +135,19 @@ type SessionRow = {
 	engine: string;
 };
 
+/** The version of the app tables in a database file. */
+export function schemaVersion(path: string): number {
+	const db = new Database(path, { readonly: true });
+	try {
+		const row = db.query<{ value: string }, []>("SELECT value FROM app_meta WHERE key = 'schema'").get();
+		return Number(row?.value ?? 0);
+	} catch {
+		return 0; // no tables yet
+	} finally {
+		db.close();
+	}
+}
+
 /**
  * Wait until no pi-durable SQL transaction can be open. pi-durable (through Chord) holds `BEGIN IMMEDIATE` across the
  * awaits of a commit, on this same thread, and the app tables are written with synchronous `bun:sqlite`: a write that

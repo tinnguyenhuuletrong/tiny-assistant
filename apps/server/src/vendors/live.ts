@@ -18,6 +18,9 @@ export class LiveClis<C extends LiveCli> {
 	readonly #ending = new Map<number, Promise<unknown>>();
 	readonly #timers = new Map<number, ReturnType<typeof setTimeout>>();
 
+	/** tiny is about to stop (`Engine.stopping`). */
+	stopping = false;
+
 	constructor(readonly idleMs: number) {}
 
 	get(sessionId: number): C | undefined {

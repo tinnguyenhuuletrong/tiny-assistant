@@ -91,6 +91,8 @@ export type TurnInput = {
 	 * lists every file's path, so tools can open the rest) and add the `inline` ones as content blocks.
 	 */
 	attachments: PreparedAttachment[];
+	/** Files the engine already has the message of, from before a restart: its tools must still reach them. */
+	earlierAttachments?: PreparedAttachment[];
 	/** tiny's session id, for engines that tag what they report (telemetry) with it. */
 	sessionId: number;
 	/** The session's project folder; absent for a plain chat. */
@@ -246,6 +248,11 @@ export interface Engine {
 	readonly modelProviders?: string[];
 	/** Takes messages mid-turn, through `TurnInput.steering`. Without it they wait for the next turn. */
 	readonly steer?: boolean;
+	/**
+	 * Resumed after its process was ended in the middle of a turn, it knows what it did until then, so tiny lets it go on
+	 * by itself after a restart. Say so only after seeing it with the real CLI.
+	 */
+	readonly continues?: boolean;
 	/** The account its CLI is signed in to. */
 	account?(): Promise<AccountInfo>;
 	/** Has Claude in Chrome, on by default when true; each chat may switch it (`TurnInput.chrome`). */
@@ -271,6 +278,11 @@ export interface Engine {
 	release?(sessionId: number): void;
 	/** End the CLIs that outlived an earlier daemon; returns how many. */
 	endLeftovers?(): Promise<number>;
+	/**
+	 * The daemon is about to stop: a turn aborted from now on is cut off, not stopped by the user. The CLI must not be told
+	 * to stop it, or it would take that for the user's wish when it goes on.
+	 */
+	stopping?(): void;
 	/** End every CLI: the daemon is stopping. */
 	close?(): void;
 }

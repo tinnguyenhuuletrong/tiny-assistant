@@ -48,6 +48,8 @@ export class AcpClient {
 			cwd: options.cwd,
 			env: options.env as NodeJS.ProcessEnv,
 			stdio: ["pipe", "pipe", "pipe"],
+			// Out of reach of the terminal's Ctrl+C: tiny ends it.
+			detached: true,
 		});
 		this.#child.stderr.on("data", (chunk: Buffer) => {
 			this.#stderr.push(String(chunk));
@@ -68,6 +70,10 @@ export class AcpClient {
 				done(new Error(`${options.command} exited (${signal ?? `code ${code}`})${tail ? `: ${tail}` : ""}`));
 			});
 		});
+	}
+
+	get pid(): number | undefined {
+		return this.#child.pid;
 	}
 
 	/** The last of what the agent wrote to stderr. */

@@ -15,10 +15,12 @@ import { parseConfig } from "../src/config.ts";
 import { startServer } from "../src/server.ts";
 import type { AssistantService } from "../src/service.ts";
 import { enableDaemonTelemetry, telemetryEnv } from "../src/telemetry.ts";
+import type { Updater } from "../src/update/updater.ts";
 import { ClaudeTranslator } from "../src/vendors/claude-code/translate.ts";
 import {
 	type AssistantMessageData,
 	type Engine,
+	type EngineEvents,
 	emptyUsage,
 	type TurnEvent,
 	type TurnInput,
@@ -291,6 +293,208 @@ describe("engine sessions", () => {
 		await service.send(session.id, "continue", "followUp", "r2");
 		await until("the next turn", () => second.calls.length === 1);
 		expect(second.calls[0]!.resume).toBe("fake-session");
+	});
+
+	describe("an engine that can go on after its process ended", () => {
+		const ended = (id: number) =>
+			until("the turn to end", async () => {
+				const current = await agentDoc(id);
+				return current?.run === null && current.queue.length === 0 && current;
+			});
+		const texts = async (id: number) =>
+			(await service!.entries(id, undefined, 50)).items.map((entry) =>
+				JSON.stringify(entry.model?.[0] ?? (entry as { data?: unknown }).data),
+			);
+		/** Runs a command that never ends. */
+		async function* stuckTurn(input: TurnInput): AsyncGenerator<TurnEvent> {
+			yield { type: "session", id: "fake-session" };
+			const calls = ["done", "stuck"].map((id) => ({
+				type: "toolCall" as const,
+				id: `${id}-${input.resume}`,
+				name: "Bash",
+				arguments: { command: `run ${id}` },
+			}));
+			yield { type: "assistant", message: assistant(calls) };
+			const content = [{ type: "text" as const, text: "ok" }];
+			const result = { role: "toolResult" as const, toolCallId: calls[0]!.id, toolName: "Bash", content };
+			yield { type: "toolResult", message: { ...result, isError: false, timestamp: Date.now() } };
+			await new Promise((_, reject) => input.signal.addEventListener("abort", () => reject(input.signal.reason)));
+		}
+		/** Open tiny with an engine that plays `script`. */
+		const open = async (script: Parameters<typeof scripted>[0], updater?: Partial<Updater>, more?: Partial<Engine>) => {
+			const { engine, calls } = scripted(script);
+			service = await fx.open({
+				engines: [{ ...engine, continues: true, steer: true, ...more }],
+				...(updater ? { updater: { settled: Promise.resolve(), close() {}, ...updater } as Updater } : {}),
+			});
+			return calls;
+		};
+		const stuck = async (text = "work") => {
+			fx = fixture();
+			await open(stuckTurn);
+			const { id } = await service!.createSession({ engine: "fake", text });
+			await until("the command", async () => (await texts(id)).some((entry) => entry.includes("toolResult")));
+			return id;
+		};
+
+		test("is told what was cut off, and goes on before the next message", async () => {
+			const id = await stuck();
+			await service!.send(id, "and then this", "followUp", "r2");
+			await service!.close();
+			const calls = await open(toolTurn);
+			const doc = await ended(id);
+			expect(doc.failure).toBeNull();
+			expect(calls.map(({ resume }) => resume)).toEqual(["fake-session", "fake-session"]);
+			expect(calls[0]!.prompt).toContain('cut off before their result came:\n- Bash {"command":"run stuck"}\nEach');
+			expect(calls[1]!.prompt).toBe("and then this");
+			const entries = await texts(id);
+			expect(entries.filter((entry) => entry.includes('"role":"user"'))).toHaveLength(2);
+			expect(entries.join()).toContain("tiny restarted during this answer: Fake goes on by itself");
+			const { items } = await service!.entries(id, undefined, 50);
+			const shown = JSON.stringify(buildDisplay(items, { [AGENT_DOC]: doc } as never));
+			expect(shown).toContain('"args":{"command":"run stuck"},"status":"stopped"');
+		});
+
+		test("goes on once: cut off again, it waits for you", async () => {
+			const id = await stuck();
+			await service!.close();
+			const calls = await open(hangingTurn);
+			await until("the second try", () => calls.length === 1);
+			await service!.close();
+			const third = await open(toolTurn);
+			expect((await ended(id)).failure?.reason).toBe("interrupted");
+			expect(third).toHaveLength(0);
+		});
+
+		test("does not go on once today's money is spent", async () => {
+			const id = await stuck();
+			await service!.close();
+			fx.config.limits.dailyUsd = 0;
+			const calls = await open(toolTurn);
+			expect((await ended(id)).failure?.detail).toContain("spending limit");
+			expect(calls).toHaveLength(0);
+		});
+
+		for (const [text, sent] of [
+			["work", 1],
+			["/compact", 0],
+		] as const)
+			test(`gets "${text}" ${sent ? "once more" : "only from you"} if nothing of it was seen`, async () => {
+				fx = fixture();
+				const silent = await open(async function* (input: TurnInput): AsyncGenerator<TurnEvent> {
+					await new Promise((_, reject) => input.signal.addEventListener("abort", () => reject(input.signal.reason)));
+				});
+				const { id } = await service!.createSession({ engine: "fake", text });
+				await until("the turn", () => silent.length === 1);
+				await service!.close();
+				const calls = await open(toolTurn);
+				await ended(id);
+				expect(calls).toHaveLength(sent);
+				if (sent) expect(calls[0]!.prompt).toEndWith(`\n\n${text}`);
+			});
+
+		test("waits until the new version stays", async () => {
+			const id = await stuck();
+			await service!.close();
+			const settled = Promise.withResolvers<void>();
+			const calls = await open(toolTurn, { settled: settled.promise });
+			await Bun.sleep(200);
+			expect(calls).toHaveLength(0);
+			expect((await agentDoc(id))?.run).not.toBeNull();
+			settled.resolve();
+			await ended(id);
+			expect(calls).toHaveLength(1);
+		});
+
+		test("an update waits for the answer that runs, and the next message for the restart", async () => {
+			fx = fixture();
+			const answer = Promise.withResolvers<void>();
+			const hold = Promise.withResolvers<void>();
+			const updater: Partial<Updater> = { holding: undefined };
+			const calls = await open(async function* (input, turn) {
+				await answer.promise;
+				yield* toolTurn(input, turn);
+			}, updater);
+			// The service was given a copy.
+			const live = service!.updater as { -readonly [K in keyof Updater]: Updater[K] };
+			const { id } = await service!.createSession({ engine: "fake", text: "first" });
+			await until("the turn", () => calls.length === 1);
+			expect(live.answering()).toBe(1);
+			expect(await service!.updateWork()).toMatchObject([{ sessionId: id, resumes: true, waits: true }]);
+			live.holding = hold.promise;
+			await service!.send(id, "second", "followUp", "r2");
+			answer.resolve();
+			await until("the answer to end", () => live.answering() === 0);
+			await Bun.sleep(150);
+			expect(calls).toHaveLength(1);
+			await service!.close();
+
+			const after = await open(toolTurn);
+			await ended(id);
+			expect(after.map(({ prompt }) => prompt)).toEqual(["second"]);
+		});
+
+		test("a message steered into an answer that an update then cuts off is not lost", async () => {
+			fx = fixture();
+			await open(stuckTurn, { holding: undefined });
+			const { id } = await service!.createSession({ engine: "fake", text: "work" });
+			await until("the command", async () => (await texts(id)).some((entry) => entry.includes("toolResult")));
+			(service!.updater as { holding: Promise<void> }).holding = new Promise(() => {});
+			await service!.send(id, "and this", "steer", "r2");
+			await service!.close();
+			const calls = await open(toolTurn);
+			await ended(id);
+			expect(calls.map(({ prompt }) => prompt).filter((prompt) => prompt === "and this")).toHaveLength(1);
+		});
+
+		test("an update also waits for a turn the CLI begins itself behind a message that waits", async () => {
+			fx = fixture();
+			let events: EngineEvents | undefined;
+			const answer = Promise.withResolvers<void>();
+			const script = async function* (input: TurnInput, turn: number) {
+				await answer.promise;
+				yield* toolTurn(input, turn);
+			};
+			const connect = (connected: EngineEvents) => {
+				events = connected;
+			};
+			const calls = await open(script, { holding: new Promise(() => {}) }, { connect });
+			const { id } = await service!.createSession({ engine: "fake", text: "wait" });
+			await Bun.sleep(150);
+			expect(calls).toHaveLength(0);
+			events!.turnStarted(id);
+			await until("the turn", () => calls.length === 1);
+			expect(service!.updater!.answering()).toBe(1);
+			answer.resolve();
+			await ended(id);
+			expect(calls.map(({ prompt, selfStarted }) => selfStarted ?? prompt)).toEqual(["wait", true]);
+			expect(service!.updater!.answering()).toBe(0);
+		});
+
+		test("a chat answers until its last turn is over", async () => {
+			fx = fixture();
+			await open(toolTurn, {});
+			const [first, second] = [service!.turnRunning(1), service!.turnRunning(1)];
+			first();
+			expect(service!.updater!.answering()).toBe(1);
+			second();
+			expect(service!.updater!.answering()).toBe(0);
+		});
+
+		test("in an archived chat it is measured, and still reaches the files of its message", async () => {
+			fx = fixture();
+			await open(stuckTurn);
+			const [file] = await service!.upload([new File(["a,b"], "data.csv")]);
+			const { id } = await service!.createSession({ engine: "fake", text: "work", attachments: [file!.id] });
+			await until("the command", async () => (await texts(id)).some((entry) => entry.includes("toolResult")));
+			await service!.updateSession(id, { archived: true });
+			await service!.close();
+			const calls = await open(toolTurn);
+			await ended(id);
+			expect(calls[0]!.attachments).toEqual([]);
+			expect(calls[0]!.earlierAttachments?.map(({ name }) => name)).toEqual(["data.csv"]);
+			await until("the run", () => service!.db.runs(id).length === 1);
+		});
 	});
 
 	test("reset forgets the engine session; workflows stay in pi sessions; unknown engines are refused", async () => {
