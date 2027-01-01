@@ -29,6 +29,7 @@ export class ClaudeWork {
 	readonly #events: WorkEvents;
 	readonly #tasks = new Map<string, Task>();
 	readonly #subagents = new Map<string, AgentSubagent>();
+	#ended = false;
 
 	constructor(events: WorkEvents) {
 		this.#events = events;
@@ -38,10 +39,12 @@ export class ClaudeWork {
 	get list(): AgentBackground[] {
 		return [...this.#tasks.values()]
 			.filter(({ work, background }) => background || work.type === "agent")
-			.map(({ work, background }) => (background ? work : { ...work, foreground: true }));
+			.map((task) => (this.#outlivesTurn(task) ? task.work : { ...task.work, foreground: true }));
 	}
 
 	receive(frame: Frame): void {
+		// What a process still wrote while it was ended: nothing would finish it.
+		if (this.#ended) return;
 		if (frame.type === "system") this.#system(frame);
 		else if (typeof frame.parent_tool_use_id === "string") this.#step(frame.parent_tool_use_id, frame);
 	}
@@ -49,9 +52,9 @@ export class ClaudeWork {
 	/** The turn is over, and with it what it waited for. */
 	endTurn(): void {
 		let changed = false;
-		for (const [id, { work, background }] of this.#tasks) {
-			if (background) continue;
-			this.#tasks.delete(id);
+		const over = [...this.#tasks.values()].filter((task) => !this.#outlivesTurn(task));
+		for (const { work } of over) {
+			this.#tasks.delete(work.id);
 			if (work.type !== "agent") continue;
 			changed = true;
 			this.#finish(work.callId, "stopped");
@@ -59,8 +62,27 @@ export class ClaudeWork {
 		if (changed) this.#events.changed();
 	}
 
+	/** It runs in the background, or works for a subagent that does. */
+	#outlivesTurn({ work, background }: Task): boolean {
+		if (background) return true;
+		for (let callId = work.callId; callId; ) {
+			const parent = this.#starterOf(callId);
+			if (parent?.background) return true;
+			callId = parent?.callId;
+		}
+		return false;
+	}
+
+	/** The subagent that made this tool call; undefined: the turn itself did. */
+	#starterOf(callId: string): AgentSubagent | undefined {
+		for (const subagent of this.#subagents.values())
+			if (subagent.steps.some((step) => step.id === callId)) return subagent;
+		return undefined;
+	}
+
 	/** The process is gone. */
 	end(): void {
+		this.#ended = true;
 		this.#tasks.clear();
 		for (const callId of [...this.#subagents.keys()]) this.#finish(callId, "stopped");
 	}
@@ -100,10 +122,11 @@ export class ClaudeWork {
 				this.#tasks.delete(String(frame.task_id));
 				const callId = task?.work.callId ?? (frame.tool_use_id ? String(frame.tool_use_id) : undefined);
 				const status = frame.status === "failed" ? "error" : frame.status === "stopped" ? "stopped" : "done";
-				// The turn that waited for it has the report as its tool call's result.
-				const background = task?.background !== false;
-				if (background && status === "done") this.#finish(callId, status, String(frame.summary ?? ""));
-				else this.#finish(callId, status);
+				const report = status === "done" ? String(frame.summary ?? "") : "";
+				// The turn that waited for it has the report in its tool call's result, too: whole, but between notes that
+				// Claude Code wrote for the model.
+				const whole = task?.background === false && report.length > MAX_REPORT;
+				this.#finish(callId, status, whole ? "" : report);
 				break;
 			}
 			default:

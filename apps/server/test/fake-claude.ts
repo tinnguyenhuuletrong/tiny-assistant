@@ -6,6 +6,8 @@
 //   wait    runs until it is interrupted
 //   tool    calls `ui_ping` of tiny's MCP server, and says what came back
 //   explore a subagent the turn waits for: it takes two steps, and its report is the call's result
+//   late    a subagent in the background, which takes a step and ends right after the turn's result
+//   move    a subagent the turn waits for, which goes to the background after its first step
 //   team    a subagent in the background, in the middle of its second step, and a command; `stop_task` ends either
 //
 // Anything else is answered with `You said: ...`. $FAKE_CLAUDE_LOG gets what it is started with and every message, one
@@ -89,7 +91,7 @@ async function explore(uuids: string[]): Promise<void> {
 	await Bun.sleep(300);
 	inner("user", "toolu_x", got("toolu_x2", "for (const item of cart) await load(item);"));
 	task("task_notification", "x1", "toolu_x", { status: "completed", summary: "One query per item.", usage });
-	inner("user", null, got("toolu_x", "One query per item."));
+	inner("user", null, got("toolu_x", "[Subagent hand-back] Notes for the model.\n  One query per item.\nagentId: x1"));
 	say([{ type: "text", text: "Each item has its own query" }]);
 	result(uuids);
 }
@@ -118,6 +120,30 @@ function startTeam(uuids: string[]): void {
 	result(uuids);
 }
 
+/** What comes in one piece with the result is there before the turn is over. */
+function late(uuids: string[]): void {
+	say([use("toolu_l", "Agent", { description: "Look later", subagent_type: "Explore", prompt: "Look." })]);
+	inner("user", null, got("toolu_l", "Async agent launched successfully."));
+	const about = { description: "Look later", subagent_type: "Explore", task_type: "local_agent" };
+	result(uuids);
+	task("task_started", "l1", "toolu_l", { ...about, is_backgrounded: true });
+	inner("assistant", "toolu_l", use("toolu_l1", "Read", { file_path: "late.ts" }));
+	inner("user", "toolu_l", got("toolu_l1", "late"));
+	task("task_notification", "l1", "toolu_l", { status: "completed", summary: "Looked." });
+}
+
+async function move(uuids: string[]): Promise<void> {
+	say([use("toolu_m", "Agent", { description: "Look long", subagent_type: "Explore", prompt: "Look." })]);
+	const about = { description: "Look long", subagent_type: "Explore", task_type: "local_agent" };
+	task("task_started", "m1", "toolu_m", { ...about, is_backgrounded: false });
+	inner("assistant", "toolu_m", use("toolu_m1", "Read", { file_path: "long.ts" }));
+	await Bun.sleep(200);
+	tasks([{ task_id: "m1", ...about }]);
+	inner("user", null, got("toolu_m", "Async agent launched successfully."));
+	say([{ type: "text", text: "It goes on" }]);
+	result(uuids);
+}
+
 function stopTask(id: string): void {
 	const stopped = team.get(id);
 	if (!stopped) return;
@@ -143,6 +169,8 @@ async function turn(text: string, uuid: string): Promise<void> {
 		return;
 	}
 	if (text.startsWith("explore")) return explore(uuids);
+	if (text.startsWith("late")) return late(uuids);
+	if (text.startsWith("move")) return move(uuids);
 	if (text.startsWith("team")) return startTeam(uuids);
 	if (text.startsWith("ask")) {
 		const questions = [{ question: "Which color?", options: [{ label: "Red" }, { label: "Blue" }] }];

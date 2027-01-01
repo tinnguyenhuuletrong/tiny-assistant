@@ -243,7 +243,7 @@ export class ClaudeSession implements LiveCli {
 			this.#turnRunning = false;
 			if (finished) this.#work.endTurn();
 			// What came after the turn's end was not part of it.
-			for (const frame of this.#frames.splice(0)) this.#receive(frame);
+			for (const frame of this.#frames.splice(0)) this.#route(frame);
 			this.#events.changed();
 		}
 	}
@@ -428,9 +428,14 @@ export class ClaudeSession implements LiveCli {
 	}
 
 	#receive(message: SDKMessage): void {
+		this.#work.receive(message as unknown as Frame);
+		this.#route(message);
+	}
+
+	/** Hand a frame to the turn it belongs to. One that no turn took comes here again when the turn is over. */
+	#route(message: SDKMessage): void {
 		const frame = message as unknown as Frame;
 		if (taggedWith(frame).length > 0) this.#tagsMessages = true;
-		this.#work.receive(frame);
 		if (frame.type === "system" && frame.subtype === "init") this.#working = this.#started = true;
 		if (frame.type === "result") this.#working = false;
 		if (this.#stopping) {

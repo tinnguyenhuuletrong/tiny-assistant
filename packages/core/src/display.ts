@@ -518,7 +518,7 @@ function addSubagents(tools: Map<string, ToolState>, entries: readonly ViewEntry
 		subagents.delete(tool.callId);
 		tool.steps = subagent.steps.map(({ id, ...step }) => ({ callId: id, ...step }));
 		if (subagent.dropped) tool.dropped = subagent.dropped;
-		if (subagent.background) tool.report = subagent.report ?? "";
+		if (subagent.background || subagent.report) tool.report = subagent.report ?? "";
 		if (tool.status !== "running" && subagent.status !== "done") tool.status = subagent.status;
 		for (const step of tool.steps) fill(step);
 	};

@@ -30,13 +30,16 @@ const TARGET_GAP = 16;
 /** Steps that are worth folding away once their turn is answered. */
 const FOLD_FROM = 3;
 
+type Turn = { keys: string[]; calls: ToolState[]; first: string };
+
+/** Whether one of these calls is this one, or a subagent's that made it. */
+const includesCall = (calls: readonly ToolState[], callId: string): boolean =>
+	calls.some((call) => call.callId === callId || includesCall(call.steps ?? [], callId));
+
 /** The tool calls of each turn that has ended, by the keys of its messages. */
-function endedTurns(
-	items: readonly DisplayItem[],
-	busy: boolean,
-): { keys: string[]; calls: string[]; first: string }[] {
-	const turns: { keys: string[]; calls: string[]; first: string }[] = [];
-	let turn: (typeof turns)[number] | undefined;
+function endedTurns(items: readonly DisplayItem[], busy: boolean): Turn[] {
+	const turns: Turn[] = [];
+	let turn: Turn | undefined;
 	for (const item of items) {
 		if (item.type !== "assistant") {
 			turn = undefined;
@@ -50,7 +53,7 @@ function endedTurns(
 		for (const part of item.parts) {
 			if (part.type !== "tool") continue;
 			if (turn.calls.length === 0) turn.first = item.key;
-			turn.calls.push(part.tool.callId);
+			turn.calls.push(part.tool);
 		}
 	}
 	if (busy && turn) turns.pop();
@@ -151,7 +154,8 @@ export function messageList(options: { sessionId: number; onLoadEarlier: () => P
 
 	/** Keep the place: at the call of the address, or at the end. */
 	const follow = () => {
-		if (target?.isConnected) {
+		// A call that is folded away has no place to keep.
+		if (target?.isConnected && target.getClientRects().length > 0) {
 			scroller.scrollTop += target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - TARGET_GAP;
 		} else if (atBottom) scroller.scrollTop = scroller.scrollHeight;
 	};
@@ -246,6 +250,11 @@ export function messageList(options: { sessionId: number; onLoadEarlier: () => P
 
 	/** The turns whose steps the reader opened, by the key of the message with the first one. */
 	const opened = new Set<string>();
+	/** The turns that were drawn as ended. */
+	const ended = new Set<string>();
+	/** Whether the reader has a card of this turn open. */
+	const isRead = (turn: Turn) =>
+		turn.keys.some((key) => views.get(key)?.el.querySelector(".tool-head[aria-expanded=true]"));
 	let drawnInput: MessageListInput | undefined;
 	const toggleSteps = (first: string) => {
 		if (!opened.delete(first)) opened.add(first);
@@ -275,10 +284,14 @@ export function messageList(options: { sessionId: number; onLoadEarlier: () => P
 			},
 		);
 		const lastAssistant = items.findLastIndex((item) => item.type === "assistant");
-		const turnOf = new Map<string, ReturnType<typeof endedTurns>[number]>();
+		const turnOf = new Map<string, Turn>();
 		const wantedCall = callId();
 		for (const turn of endedTurns(items, input.busy)) {
-			if (wantedCall !== found && wantedCall && turn.calls.includes(wantedCall)) opened.add(turn.first);
+			// Steps do not fold away under the reader: not at the call they went to, nor a card they opened.
+			const going = wantedCall !== found || target !== null;
+			if (going && wantedCall && includesCall(turn.calls, wantedCall)) opened.add(turn.first);
+			if (!ended.has(turn.first) && isRead(turn)) opened.add(turn.first);
+			ended.add(turn.first);
 			for (const key of turn.keys) turnOf.set(key, turn);
 		}
 		const keys = new Set<string>();
