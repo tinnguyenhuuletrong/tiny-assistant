@@ -1,5 +1,4 @@
 /** Claude Code's stream as tiny's turn events. Recorded streams in `fixtures/` replay through this in tests. */
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
 	type AssistantMessageData,
 	emptyUsage,
@@ -10,6 +9,7 @@ import {
 	type TurnEvent,
 	type UsageData,
 } from "../types.ts";
+import type { ClaudeInit, ClaudeMessage } from "./wire.ts";
 
 /** Longest tool result text kept in the transcript; Claude Code already bounds what the model sees. */
 const MAX_RESULT_TEXT = 100_000;
@@ -32,7 +32,7 @@ export class ClaudeTranslator {
 
 	constructor(readonly firstTurn: boolean) {}
 
-	push(message: SDKMessage): TurnEvent[] {
+	push(message: ClaudeMessage): TurnEvent[] {
 		const events: TurnEvent[] = [];
 		const raw = message as unknown as Record<string, unknown>;
 		if (raw.parent_tool_use_id) return events;
@@ -56,7 +56,7 @@ export class ClaudeTranslator {
 				return events;
 			}
 			case "stream_event": {
-				const event = message.event as unknown as Record<string, unknown>;
+				const event = message.event;
 				if (event.type === "message_start") {
 					const started = event.message as { id: string; model?: string };
 					if (this.#pending && this.#pending.id !== started.id) events.push(...this.flush());
@@ -84,7 +84,7 @@ export class ClaudeTranslator {
 				const id = message.message.id;
 				if (this.#pending && this.#pending.id !== id) events.push(...this.flush());
 				const pending = this.#ensure(id, message.message.model);
-				for (const raw of message.message.content as unknown as RawBlock[]) {
+				for (const raw of message.message.content as RawBlock[]) {
 					const block = convertBlock(raw);
 					if (!block) continue;
 					if (block.type === "toolCall") this.#toolNames.set(block.id, block.name);
@@ -99,7 +99,7 @@ export class ClaudeTranslator {
 			case "user": {
 				const content = message.message.content;
 				if (!Array.isArray(content)) return events;
-				const results = (content as unknown as RawBlock[]).filter((block) => block.type === "tool_result");
+				const results = (content as RawBlock[]).filter((block) => block.type === "tool_result");
 				if (results.length === 0) return events;
 				events.push(...this.flush());
 				for (const block of results) {
@@ -119,13 +119,9 @@ export class ClaudeTranslator {
 				return events;
 			}
 			case "result": {
-				const usage = convertUsage(message.usage as unknown as Record<string, number | undefined>);
+				const usage = convertUsage(message.usage as Record<string, number | undefined>);
 				const error = message.is_error
-					? ("errors" in message && message.errors.length > 0
-							? message.errors.join("; ")
-							: "result" in message
-								? message.result
-								: message.subtype) || "Claude Code reported an error"
+					? message.errors?.join("; ") || (message.result ?? message.subtype) || "Claude Code reported an error"
 					: undefined;
 				if (this.#pending && error) this.#pending.message.errorMessage ??= error;
 				events.push(...this.flush());
@@ -260,7 +256,7 @@ function parsePartialJson(text: string): Record<string, unknown> | undefined {
  * Connected servers are named; the rest are counted by status (connectors still connecting or needing a login are
  * normal and not a warning).
  */
-function initNotice(message: Extract<SDKMessage, { type: "system"; subtype: "init" }>, firstTurn: boolean) {
+function initNotice(message: ClaudeInit, firstTurn: boolean) {
 	const failed = (message.mcp_servers ?? []).filter((server) => server.status === "failed");
 	if (!firstTurn && failed.length === 0) return undefined;
 	const connected = (message.mcp_servers ?? [])

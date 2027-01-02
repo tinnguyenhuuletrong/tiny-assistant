@@ -81,6 +81,7 @@ export async function chooseClient(
 			if (registration === "cimd" || !canRegister)
 				throw new Error(
 					`the server wants a metadata document, but tiny ${error instanceof Error ? error.message : error}. ${byHand(redirectUrl)}`,
+					{ cause: error },
 				);
 			useDocument = false;
 		}

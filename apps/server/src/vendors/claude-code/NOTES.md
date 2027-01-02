@@ -1,11 +1,12 @@
 # Claude Code: notes
 
-What tiny relies on, and what we saw. Recorded with **Claude Code 2.1.353**, checked with **2.1.358**, and the Agent SDK **0.3.348** (pinned).
+What tiny relies on, and what we saw. Recorded with **Claude Code 2.1.353**, checked with **2.1.358**. `wire.ts` has the
+types, `cli.ts` the process; both follow the Claude Agent SDK, which tiny used until 0.3.358.
 
 ## How tiny runs it
 
-- One `claude` process per chat, kept open between turns (`session.ts`, `../live.ts`), started by the Agent SDK's
-  `query()` (`sdk.ts`) or by tiny without the SDK (`cli.ts`). A new one resumes by session id (`resume`). Before that
+- One `claude` process per chat, kept open between turns (`session.ts`, `../live.ts`), started by
+  `cli.ts`. A new one resumes by session id (`resume`). Before that
   tiny waits until the old one is gone: it writes the session and its cost as it ends.
 - Resuming on every message, as tiny did before, lost what the CLI left running (background commands, wakeups,
   schedules, the folder of its last `cd`), and the first `result` after a resume was sometimes one of its own.
@@ -50,7 +51,7 @@ What tiny relies on, and what we saw. Recorded with **Claude Code 2.1.353**, che
 ## Fixtures
 
 `record.ts` runs two real turns on Haiku in an empty folder and writes `fixtures/*.jsonl`: each line is `{ "in": ... }`
-(a user message tiny sent) or `{ "out": ... }` (an SDK message). Paths, the account, its connectors, and skill lists are
+(a user message tiny sent) or `{ "out": ... }` (a message of Claude Code). Paths, the account, its connectors, and skill lists are
 removed. The tests replay them through the whole engine (`test/steering.test.ts`), mapping the recorded uuids to the
 ones the engine sends.
 

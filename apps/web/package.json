@@ -6,21 +6,15 @@
 	"scripts": {
 		"dev": "bun build.ts --watch",
 		"build": "bun build.ts",
-		"typecheck": "tsc --noEmit"
+		"typecheck": "bun check"
 	},
 	"dependencies": {
-		"@fontsource-variable/baloo-2": "^6.0.2",
+		"@fontsource-variable/baloo-2": "^6.0.3",
 		"@fontsource-variable/nunito": "^6.0.2",
 		"@tiny/core": "workspace:*",
-		"katex": "^0.19.1",
-		"lucide": "^1.94.0",
-		"rehype-highlight": "^7.0.2",
-		"rehype-katex": "^7.0.1",
-		"rehype-stringify": "^10.0.1",
-		"remark-gfm": "^4.0.1",
-		"remark-math": "^6.0.0",
-		"remark-parse": "^11.0.0",
-		"remark-rehype": "^11.1.2",
-		"unified": "^11.0.5"
+		"highlight.js": "^11.11.2",
+		"katex": "^0.19.8",
+		"lucide": "^1.98.0",
+		"marked": "18.0.11"
 	}
 }

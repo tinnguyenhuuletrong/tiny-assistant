@@ -11,8 +11,8 @@ import {
 	isMcpInputSchemaDeclarable,
 	limitMcpContent,
 	normalizeMcpInputSchema,
-	type Tool,
 	toMcpModelContent,
+	type Tool,
 } from "@earendil-works/pi-mcp";
 import type { McpToolDetails } from "@tiny/core/protocol";
 import { type McpConnection, McpSignInNeeded } from "./connection.ts";

@@ -1,0 +1,18 @@
+[install]
+# pi-claude-code names the whole pi coding agent as a peer, for a part of it that tiny does not use.
+peer = false
+
+[fmt]
+useTabs = true
+printWidth = 120
+sortImports = { newlinesBetween = false }
+# Written by hand, with line breaks of their own.
+ignorePatterns = ["*.md", "*.yaml", "*.yml", "*.html"]
+
+[lint.rules]
+"@typescript-eslint/consistent-type-imports" = ["error", { fixStyle = "inline-type-imports" }]
+"unicorn/prefer-node-protocol" = "error"
+# These two ask for changes that make the code no better.
+"prefer-const" = "off"
+"require-yield" = "off"
+"no-empty" = ["error", { allowEmptyCatch = true }]

@@ -11,14 +11,7 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import { type Schema, type Static, str } from "@earendil-works/pi-schema";
 
 export type { JsonValue } from "@earendil-works/chord/json";
-export {
-	defineExtension,
-	defineTool,
-	hook,
-	section,
-	ToolTask,
-	wrapTool,
-} from "@earendil-works/pi-durable";
+export { defineExtension, defineTool, hook, section, ToolTask, wrapTool } from "@earendil-works/pi-durable";
 export { arr, bool, int, lit, num, obj, oneOf, opt, str, union, unknown } from "@earendil-works/pi-schema";
 
 export type ExecResult = { exitCode: number; output: string };
@@ -197,14 +190,14 @@ export function action<S extends Schema<unknown>, V>(definition: {
 export type UIDefinition<D extends Record<string, UIDoc> = Record<string, UIDoc>> = {
 	readonly kind: "tiny.ui";
 	readonly docs: D;
-	// biome-ignore lint/suspicious/noExplicitAny: each action has its own argument type
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each action has its own argument type
 	readonly actions: Record<string, UIAction<UIDocValues<D>, any>>;
 };
 
-// biome-ignore lint/suspicious/noExplicitAny: the documents' types come from `docs`
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the documents' types come from `docs`
 export function defineUI<D extends Record<string, UIDoc<any>>>(definition: {
 	docs: D;
-	// biome-ignore lint/suspicious/noExplicitAny: each action has its own argument type
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each action has its own argument type
 	actions: Record<string, UIAction<UIDocValues<D>, any>>;
 }): UIDefinition<D> {
 	const name = /^[a-zA-Z][a-zA-Z0-9_]*$/;

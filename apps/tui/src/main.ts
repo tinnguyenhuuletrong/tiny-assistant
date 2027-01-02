@@ -20,8 +20,8 @@ import {
 	SelectList,
 	type SlashCommand,
 	Text,
-	TuiAltScreen,
 	truncateToWidth,
+	TuiAltScreen,
 	VStack,
 } from "@earendil-works/pi-tui";
 import {
@@ -42,11 +42,11 @@ import {
 	type McpServerInfo,
 	type McpToolDetails,
 	modelsForEngine,
-	type ProjectInfo,
 	pickEngineDefaults,
+	type ProjectInfo,
 	providerName,
-	type SessionInfo,
 	scheduleText,
+	type SessionInfo,
 	sessionUsage,
 	summarizeLive,
 	type ThinkingLevel,

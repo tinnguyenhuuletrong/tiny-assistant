@@ -15,13 +15,11 @@
 		"web:build": "bun run --filter '@tiny/web' build",
 		"tui:bundle": "bun build apps/tui/src/main.ts --target bun --minify --outfile dist/tiny-tui.js",
 		"typecheck": "bun run --filter '*' typecheck",
-		"lint": "biome check .",
+		"lint": "bun lint --no-script --max-warnings 0",
 		"test": "bun test"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.6.11",
-		"@types/bun": "^1.4.5",
-		"typescript": "^7.0.2"
+		"@types/bun": "^1.5.0"
 	},
 	"dependencies": {
 		"@tiny/core": "workspace:*"
@@ -29,6 +27,6 @@
 	"description": "A tiny, self-hosted personal AI assistant on pi-durable: one daemon, a web app, and a terminal client, all in sync.",
 	"license": "MIT",
 	"engines": {
-		"bun": ">=1.3"
+		"bun": ">=1.5"
 	}
 }

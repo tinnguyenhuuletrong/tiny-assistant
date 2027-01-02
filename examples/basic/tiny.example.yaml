@@ -41,7 +41,6 @@ agy:
 # Claude Code chats.
 claude:
   command: claude # a name on the PATH or a path
-  driver: sdk # what runs it: the Claude Agent SDK, or cli: the plain command, without the SDK
   permissionMode: bypassPermissions # or default, acceptEdits, auto, plan, dontAsk
   setup: minimal # its own prompt and tools + the project's CLAUDE.md and settings; full: also your skills, plugins, hooks, MCP servers
   chrome: off # Claude in Chrome: on, off, or settings (follow your Claude Code settings)

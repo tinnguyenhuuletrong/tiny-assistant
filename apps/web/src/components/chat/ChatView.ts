@@ -36,7 +36,7 @@ import { button, iconButton } from "../ui/Button.ts";
 import { openMenu } from "../ui/Menu.ts";
 import { spinner } from "../ui/Spinner.ts";
 import { composer, type SlashCommand } from "./Composer.ts";
-import { type MessageListView, messageList } from "./MessageList.ts";
+import { messageList, type MessageListView } from "./MessageList.ts";
 import { connectorsPicker, modelPicker, thinkingPicker } from "./Pickers.ts";
 import { questionCard } from "./QuestionCard.ts";
 import { openRunning, runningLine } from "./RunningPanel.ts";

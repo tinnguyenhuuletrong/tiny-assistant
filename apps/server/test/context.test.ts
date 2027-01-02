@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import type { AssistantService } from "../src/service.ts";
-import { type Engine, emptyUsage } from "../src/vendors/types.ts";
+import { emptyUsage, type Engine } from "../src/vendors/types.ts";
 import { type Fixture, fixture, until } from "./helpers.ts";
 
 let fx: Fixture;

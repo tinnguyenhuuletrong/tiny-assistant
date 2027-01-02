@@ -65,7 +65,7 @@ export class ClaudeWork {
 	/** It runs in the background, or works for a subagent that does. */
 	#outlivesTurn({ work, background }: Task): boolean {
 		if (background) return true;
-		for (let callId = work.callId; callId; ) {
+		for (let callId = work.callId; callId;) {
 			const parent = this.#starterOf(callId);
 			if (parent?.background) return true;
 			callId = parent?.callId;

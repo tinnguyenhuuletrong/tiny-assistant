@@ -1,7 +1,8 @@
 # tiny-assistant: notes for coding agents
 
-- **Bun only** (`bun install`, `bun test`, `bun run`). Never npm/pnpm/yarn.
-- `make check` must pass before committing: it formats (Biome), then lints, runs `tsc` in every package, and
+- **Bun only** (`bun install`, `bun test`, `bun run`). Never npm/pnpm/yarn. Few dependencies: the pi packages and Bun
+  first, then a few lines of our own; a new package needs a reason.
+- `make check` must pass before committing: it formats (`bun fmt`), then lints (`bun lint`), runs `bun check` in every package, and
   `bun test`. `make ci` runs the same checks without changing files.
 - Layout:
   - `packages/core`: browser-safe protocol types (`protocol.ts`), the display model (`display.ts`), the one API client
@@ -12,7 +13,7 @@
     tools (`update/tools.ts`) alike. `service.ts` owns the pi-durable Harness, sessions, live feeds, indexing;
     `server.ts` is REST + WebSocket; `workflows.ts` is the workflow engine (one durable task per run, steps memoized
     with `runtime.memo`); `loader.ts` hot-reloads `assistant/`. `vendors/` holds the engines other than pi, one module per vendor CLI
-    (`claude-code/` over the Agent SDK or the plain CLI, `agy/` over ACP), so a vendor's changes stay in its module.
+    (`claude-code/` over the JSON lines of `claude -p`, typed in `wire.ts`; `agy/` over ACP), so a vendor's changes stay in its module.
     Each chat keeps its CLI open between turns (`live.ts`; `leftovers.ts` ends those that outlive a crash); `agent.ts` runs their turns as durable tasks (one cut off by a restart goes on once, with the words of `continue.ts`) and records them as entries plus the `tiny.agent`
     live document, which the feed merges into the view. `mcp/` connects the MCP servers of `tiny.yaml` for both engines:
     connections, sign-in (OAuth, logins encrypted with `TINY_MASTER_KEY`; `client-id.ts` picks who tiny is to the login

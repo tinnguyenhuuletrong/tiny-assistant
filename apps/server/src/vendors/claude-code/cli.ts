@@ -1,42 +1,38 @@
 /**
- * Claude Code without the Agent SDK: the plain `claude -p` with JSON lines on stdin and stdout (`claude.driver: cli`).
- * It speaks the same messages as the SDK, which starts the same command, so `ClaudeSession` runs on either. Beside the
+ * Runs Claude Code: the plain `claude -p` with JSON lines on stdin and stdout, as the Claude Agent SDK does. Beside the
  * messages there are control requests both ways: tiny's (interrupt, change the model) and Claude Code's (may I use this
- * tool, a hook, a call of an MCP server that lives in tiny).
+ * tool, the Stop hook, a call of an MCP server that lives in tiny).
  */
 import { randomUUID } from "node:crypto";
+import type { JsonRpcMessage, LocalMcpServer } from "../../mcp/local-server.ts";
 import type {
-	McpSdkServerConfigWithInstance,
-	Options,
-	Query,
-	SDKMessage,
-	SDKUserMessage,
-} from "@anthropic-ai/claude-agent-sdk";
-import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+	ClaudeContextUsage,
+	ClaudeFlagSettings,
+	ClaudeMcpStatus,
+	ClaudeMessage,
+	ClaudeOptions,
+	ClaudeUserMessage,
+	StopHookInput,
+} from "./wire.ts";
 
-/** What tiny uses of the SDK's `Query`. */
-export type ClaudeQuery = AsyncIterable<SDKMessage> &
-	Pick<
-		Query,
-		| "interrupt"
-		| "setModel"
-		| "setMaxThinkingTokens"
-		| "applyFlagSettings"
-		| "setMcpServers"
-		| "mcpServerStatus"
-		| "getContextUsage"
-		| "stopTask"
-		| "close"
-	> & {
-		/** Settles once the process is gone. */
-		exited?: Promise<unknown>;
-	};
+/** A running Claude Code: its messages, and what tiny can ask of it. */
+export type ClaudeQuery = AsyncIterable<ClaudeMessage> & {
+	interrupt(): Promise<{ still_queued: string[] } | undefined>;
+	setModel(model?: string): Promise<void>;
+	setMaxThinkingTokens(tokens: number | null): Promise<void>;
+	applyFlagSettings(settings: ClaudeFlagSettings): Promise<void>;
+	setMcpServers(servers: LocalMcpServer[]): Promise<void>;
+	mcpServerStatus(): Promise<ClaudeMcpStatus[]>;
+	getContextUsage(options?: { detail?: "summary" | "full" }): Promise<ClaudeContextUsage>;
+	stopTask(taskId: string): Promise<void>;
+	close(): void;
+	/** Settles once the process is gone. */
+	exited?: Promise<unknown>;
+};
 
 export type RunClaude = (params: {
-	prompt: AsyncIterable<SDKUserMessage>;
-	options: Options;
+	prompt: AsyncIterable<ClaudeUserMessage>;
+	options: ClaudeOptions;
 	/** Told the process id, and when it is gone. */
 	started?: ((pid: number, exited: Promise<unknown>) => void) | undefined;
 }) => ClaudeQuery;
@@ -46,13 +42,12 @@ type ControlRequest = { request_id: string; request: Record<string, unknown> & {
 type ControlResponse = { response: { request_id: string; subtype: string; response?: unknown; error?: string } };
 
 /** How long `claude` may take to end itself before it is killed. */
-export const EXIT_MS = 5000;
+const EXIT_MS = 5000;
+const STOP_HOOK = "stop";
 
 export const runCli: RunClaude = ({ prompt, options, started }) => new CliQuery(prompt, options, started);
 
-/** The flags for tiny's options; those not listed here are not used by tiny. */
-export function cliFlags(options: Options): string[] {
-	const thinkingOff = options.thinking?.type === "disabled";
+export function cliFlags(options: ClaudeOptions): string[] {
 	return [
 		"-p",
 		"--input-format=stream-json",
@@ -60,35 +55,35 @@ export function cliFlags(options: Options): string[] {
 		"--verbose",
 		"--include-partial-messages",
 		"--permission-prompt-tool=stdio",
-		`--permission-mode=${options.permissionMode ?? "default"}`,
-		...(options.allowDangerouslySkipPermissions ? ["--allow-dangerously-skip-permissions"] : []),
-		...(options.settingSources ? [`--setting-sources=${options.settingSources.join(",")}`] : []),
+		`--permission-mode=${options.permissionMode}`,
+		...(options.permissionMode === "bypassPermissions" ? ["--allow-dangerously-skip-permissions"] : []),
+		`--setting-sources=${options.settingSources.join(",")}`,
 		...(options.strictMcpConfig ? ["--strict-mcp-config"] : []),
+		...(options.chrome === undefined ? [] : [options.chrome ? "--chrome" : "--no-chrome"]),
 		...(options.model ? [`--model=${options.model}`] : []),
 		...(options.effort ? [`--effort=${options.effort}`] : []),
-		...(thinkingOff ? ["--thinking=disabled"] : []),
+		...(options.thinkingOff ? ["--thinking=disabled"] : []),
 		...(options.resume ? [`--resume=${options.resume}`] : []),
 		...(options.additionalDirectories ?? []).map((directory) => `--add-dir=${directory}`),
-		...Object.entries(options.extraArgs ?? {}).map(([name, value]) => `--${name}${value === null ? "" : `=${value}`}`),
 	];
 }
 
 class CliQuery implements ClaudeQuery {
-	readonly #options: Options;
+	readonly #options: ClaudeOptions;
 	readonly #child: Bun.Subprocess<"pipe", "pipe", "pipe">;
 	readonly #replies = new Map<string, Reply>();
 	readonly #asked = new Map<string, AbortController>();
-	readonly #hooks = new Map<string, (input: unknown) => Promise<unknown>>();
-	#servers = new Map<string, InProcessServer>();
+	#servers: Map<string, LocalMcpServer>;
 	#closed = false;
 
 	constructor(
-		prompt: AsyncIterable<SDKUserMessage>,
-		options: Options,
+		prompt: AsyncIterable<ClaudeUserMessage>,
+		options: ClaudeOptions,
 		started?: (pid: number, exited: Promise<unknown>) => void,
 	) {
 		this.#options = options;
-		this.#child = Bun.spawn([options.pathToClaudeCodeExecutable ?? "claude", ...cliFlags(options)], {
+		this.#servers = named(options.mcpServers ?? []);
+		this.#child = Bun.spawn([options.command, ...cliFlags(options)], {
 			cwd: options.cwd,
 			env: options.env,
 			stdin: "pipe",
@@ -108,24 +103,13 @@ class CliQuery implements ClaudeQuery {
 		return this.#child.exited;
 	}
 
-	async #start(prompt: AsyncIterable<SDKUserMessage>): Promise<void> {
-		const servers = this.#options.mcpServers as Record<string, McpSdkServerConfigWithInstance> | undefined;
-		await this.#connect(servers ?? {});
-		const hooks: Record<string, { hookCallbackIds: string[] }[]> = {};
-		for (const [event, matchers] of Object.entries(this.#options.hooks ?? {})) {
-			hooks[event] = matchers.map((matcher) => ({
-				hookCallbackIds: matcher.hooks.map((hook) => {
-					const id = `hook_${this.#hooks.size}`;
-					this.#hooks.set(id, (input) => hook(input as never, undefined, { signal: new AbortController().signal }));
-					return id;
-				}),
-			}));
-		}
+	async #start(prompt: AsyncIterable<ClaudeUserMessage>): Promise<void> {
+		const hooks = { Stop: [{ hookCallbackIds: [STOP_HOOK] }] };
 		await this.#request("initialize", { hooks, sdkMcpServers: [...this.#servers.keys()] });
 		for await (const message of prompt) this.#write(message);
 	}
 
-	async *[Symbol.asyncIterator](): AsyncGenerator<SDKMessage> {
+	async *[Symbol.asyncIterator](): AsyncGenerator<ClaudeMessage> {
 		try {
 			for await (const line of lines(this.#child.stdout)) {
 				const message = parse(line);
@@ -133,7 +117,7 @@ class CliQuery implements ClaudeQuery {
 				if (message.type === "control_response") this.#settle(message as unknown as ControlResponse);
 				else if (message.type === "control_request") void this.#answer(message as unknown as ControlRequest);
 				else if (message.type === "control_cancel_request") this.#asked.get(String(message.request_id))?.abort();
-				else if (message.type !== "keep_alive") yield message as unknown as SDKMessage;
+				else if (message.type !== "keep_alive") yield message as unknown as ClaudeMessage;
 			}
 			const code = await this.#child.exited;
 			if (code !== 0 && !this.#closed) throw new Error(`Claude Code exited with code ${code}`);
@@ -144,7 +128,7 @@ class CliQuery implements ClaudeQuery {
 
 	// ---- tiny's requests ----
 
-	interrupt(): ReturnType<Query["interrupt"]> {
+	interrupt(): Promise<{ still_queued: string[] } | undefined> {
 		return this.#request("interrupt");
 	}
 
@@ -156,22 +140,21 @@ class CliQuery implements ClaudeQuery {
 		await this.#request("set_max_thinking_tokens", { max_thinking_tokens: tokens });
 	}
 
-	async applyFlagSettings(settings: Parameters<Query["applyFlagSettings"]>[0]): Promise<void> {
+	async applyFlagSettings(settings: ClaudeFlagSettings): Promise<void> {
 		await this.#request("apply_flag_settings", { settings });
 	}
 
-	async setMcpServers(servers: Parameters<Query["setMcpServers"]>[0]): ReturnType<Query["setMcpServers"]> {
-		await this.#connect(servers as Record<string, McpSdkServerConfigWithInstance>);
-		const named = Object.fromEntries([...this.#servers.keys()].map((name) => [name, { type: "sdk", name }]));
-		return this.#request("mcp_set_servers", { servers: named });
+	async setMcpServers(servers: LocalMcpServer[]): Promise<void> {
+		this.#servers = named(servers);
+		const byName = Object.fromEntries(servers.map(({ name }) => [name, { type: "sdk", name }]));
+		await this.#request("mcp_set_servers", { servers: byName });
 	}
 
-	async mcpServerStatus(): ReturnType<Query["mcpServerStatus"]> {
-		const answer = await this.#request<{ mcpServers: Awaited<ReturnType<Query["mcpServerStatus"]>> }>("mcp_status");
-		return answer.mcpServers;
+	async mcpServerStatus(): Promise<ClaudeMcpStatus[]> {
+		return (await this.#request<{ mcpServers: ClaudeMcpStatus[] }>("mcp_status")).mcpServers;
 	}
 
-	getContextUsage(options?: { detail?: "summary" | "full" }): ReturnType<Query["getContextUsage"]> {
+	getContextUsage(options?: { detail?: "summary" | "full" }): Promise<ClaudeContextUsage> {
 		return this.#request("get_context_usage", { ...options });
 	}
 
@@ -235,36 +218,28 @@ class CliQuery implements ClaudeQuery {
 				const toolUseID = String(request.tool_use_id);
 				const result = await this.#options.canUseTool(
 					String(request.tool_name),
-					request.input as never,
+					request.input as Record<string, unknown>,
 					{
 						signal,
-						toolUseID,
 						...(request.title ? { title: String(request.title) } : {}),
 						...(request.description ? { description: String(request.description) } : {}),
-					} as never,
+					},
 				);
 				return { ...result, toolUseID };
 			}
 			case "hook_callback":
-				return (await this.#hooks.get(String(request.callback_id))?.(request.input)) ?? {};
+				if (request.callback_id === STOP_HOOK) this.#options.onStop?.((request.input ?? {}) as StopHookInput);
+				return {};
 			case "mcp_message": {
 				const server = this.#servers.get(String(request.server_name));
 				if (!server) throw new Error(`No MCP server "${request.server_name}"`);
-				return { mcp_response: await server.ask(request.message as JSONRPCMessage) };
+				const answer = await server.ask(request.message as JsonRpcMessage);
+				// A notification has no answer, but the control request wants one.
+				return { mcp_response: answer ?? { jsonrpc: "2.0", result: {}, id: 0 } };
 			}
 			default:
 				throw new Error(`tiny does not answer ${request.subtype}`);
 		}
-	}
-
-	async #connect(servers: Record<string, McpSdkServerConfigWithInstance>): Promise<void> {
-		const next = new Map<string, InProcessServer>();
-		for (const [name, { instance }] of Object.entries(servers)) {
-			const server = new InProcessServer();
-			await (instance as unknown as Server).connect(server);
-			next.set(name, server);
-		}
-		this.#servers = next;
 	}
 
 	// ---- the process ----
@@ -281,37 +256,7 @@ class CliQuery implements ClaudeQuery {
 	}
 }
 
-/** The connection of an MCP server that lives in tiny: a message of Claude Code goes in, its answer comes out. */
-class InProcessServer implements Transport {
-	onmessage?: (message: JSONRPCMessage) => void;
-	onclose?: () => void;
-	readonly #waiting = new Map<string | number, (answer: JSONRPCMessage) => void>();
-
-	async start(): Promise<void> {}
-
-	async close(): Promise<void> {
-		this.onclose?.();
-	}
-
-	/** What the server says: the answer to a request. tiny's servers say nothing of their own accord. */
-	async send(message: JSONRPCMessage): Promise<void> {
-		if (!("id" in message) || message.id === undefined) return;
-		this.#waiting.get(message.id)?.(message);
-		this.#waiting.delete(message.id);
-	}
-
-	ask(message: JSONRPCMessage): Promise<JSONRPCMessage> {
-		const wantsAnswer = "method" in message && "id" in message;
-		if (!wantsAnswer) {
-			this.onmessage?.(message);
-			return Promise.resolve({ jsonrpc: "2.0", result: {}, id: 0 });
-		}
-		return new Promise((resolve) => {
-			this.#waiting.set(message.id, resolve);
-			this.onmessage?.(message);
-		});
-	}
-}
+const named = (servers: readonly LocalMcpServer[]) => new Map(servers.map((server) => [server.name, server]));
 
 function parse(line: string): (Record<string, unknown> & { type?: string }) | undefined {
 	try {

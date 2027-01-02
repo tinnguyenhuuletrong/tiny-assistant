@@ -1,5 +1,5 @@
 /**
- * Claude Code as an engine, through the Claude Agent SDK or the plain CLI (`driver`). Each chat has its own `claude`
+ * Claude Code as an engine, through its CLI (`cli.ts`). Each chat has its own `claude`
  * (the one on the PATH), in the chat's project folder, which stays open between turns (`session.ts`). `setup: minimal` (the default) gives it its own
  * prompt and tools, the project's CLAUDE.md and settings, and only tiny's MCP servers; `full` adds your user settings
  * (skills, plugins, hooks, MCP servers), as `claude` starts there. Permissions are bypassed by default. Claude Code
@@ -13,7 +13,6 @@
  */
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { AccountInfo } from "@tiny/core/protocol";
 import { INLINE_IMAGE_TYPES } from "../../attachments.ts";
 import type { ClaudeTelemetry } from "../../config.ts";
@@ -23,16 +22,14 @@ import { Leftovers } from "../leftovers.ts";
 import { LiveClis } from "../live.ts";
 import { type Engine, type EngineEvents, NO_EVENTS, runStatus, type TurnEvent, type TurnInput } from "../types.ts";
 import { type RunClaude, runCli } from "./cli.ts";
-import { runSdk } from "./sdk.ts";
 import { ClaudeSession } from "./session.ts";
+import type { ClaudeOptions, PermissionMode } from "./wire.ts";
 
 export type ClaudeCodeEngineOptions = {
 	/** The `claude` executable: a name on the PATH or a path. */
 	command: string;
-	/** What runs it: the Agent SDK, or tiny itself over the CLI's JSON lines (`cli.ts`). */
-	driver: "sdk" | "cli";
 	/** Claude Code's permission mode; `bypassPermissions` is what `claude --dangerously-skip-permissions` does. */
-	permissionMode: NonNullable<Options["permissionMode"]>;
+	permissionMode: PermissionMode;
 	/** `minimal`: the project's settings only. `full`: your user settings too (skills, plugins, hooks, MCP servers). */
 	setup: "minimal" | "full";
 	/** Runs Claude Code; tests pass one that replays a recorded session (`fixtures/`). */
@@ -62,7 +59,7 @@ export function createClaudeCodeEngine(options: ClaudeCodeEngineOptions): Engine
 	/** Duplicate servers already reported, by session, so a chat says it once per daemon run. */
 	const warned = new Set<string>();
 	const leftovers = options.runningDir ? new Leftovers(options.runningDir) : undefined;
-	const start = options.query ?? (options.driver === "cli" ? runCli : runSdk);
+	const start = options.query ?? runCli;
 	const runClaude: RunClaude = (params) => start({ ...params, started: (pid, exited) => leftovers?.add(pid, exited) });
 	const clis = new LiveClis<ClaudeSession>(options.idleMs);
 	let events: EngineEvents = NO_EVENTS;
@@ -159,7 +156,7 @@ export function createClaudeCodeEngine(options: ClaudeCodeEngineOptions): Engine
 const sessionGone = (error: unknown) => /No conversation found/i.test(String(error ?? ""));
 
 /** What a chat's `claude` is started with, whatever its turns bring. */
-function launchOptions(options: ClaudeCodeEngineOptions, input: TurnInput): Options {
+function launchOptions(options: ClaudeCodeEngineOptions, input: TurnInput): ClaudeOptions {
 	const executable = resolveCommand(options.command);
 	if (!executable) throw new Error(`\`${options.command}\` is not on the PATH`);
 	const env: Record<string, string | undefined> = {
@@ -178,7 +175,7 @@ function launchOptions(options: ClaudeCodeEngineOptions, input: TurnInput): Opti
 		Object.assign(env, telemetryEnv(options.otel, env, tags));
 	}
 	return {
-		pathToClaudeCodeExecutable: executable,
+		command: executable,
 		env,
 		// Minimal: the project's settings, and only tiny's MCP servers (none of the account's or the plugins').
 		// The project's files (CLAUDE.md, .claude/) come with "project" and "local"; a chat can switch them off.
@@ -187,10 +184,7 @@ function launchOptions(options: ClaudeCodeEngineOptions, input: TurnInput): Opti
 			...(input.projectFiles === false ? [] : (["project", "local"] as const)),
 		],
 		...(options.setup === "minimal" ? { strictMcpConfig: true } : {}),
-		systemPrompt: { type: "preset", preset: "claude_code" },
-		tools: { type: "preset", preset: "claude_code" },
 		permissionMode: options.permissionMode,
-		allowDangerouslySkipPermissions: options.permissionMode === "bypassPermissions",
 	};
 }
 

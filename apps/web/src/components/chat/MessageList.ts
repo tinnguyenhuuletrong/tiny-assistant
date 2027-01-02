@@ -4,7 +4,7 @@ import { client } from "../../lib/client.ts";
 import { h, icon, Scope, syncList, type View } from "../../lib/dom.ts";
 import { onRoute, route } from "../../lib/router.ts";
 import { spinner } from "../ui/Spinner.ts";
-import { type ChatItemView, chatItem, type ItemContext } from "./ChatItem.ts";
+import { chatItem, type ChatItemView, type ItemContext } from "./ChatItem.ts";
 import { type McpView, mcpView } from "./McpView.ts";
 
 type MessageListInput = {

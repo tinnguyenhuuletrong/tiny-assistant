@@ -38,7 +38,7 @@ export function fileName(uri: string | undefined, otherwise: string): string {
 	} catch {
 		// Not encoded after all.
 	}
-	// biome-ignore lint/suspicious/noControlCharactersInRegex: they have no place in a file name
+	// eslint-disable-next-line no-control-regex -- they have no place in a file name
 	name = name.replace(/[/\\:\u0000-\u001f]/g, "_").replace(/^\.+/, "");
 	return name.slice(0, 150) || otherwise;
 }

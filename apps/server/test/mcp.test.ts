@@ -3,8 +3,6 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT as BACKGROUND } from "@earendil-works/chord/context";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { prepareTools } from "@earendil-works/pi-claude-code/src/transcript.ts";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { AssistantClient, chatConnectors } from "@tiny/core";
 import type { McpServer } from "../src/config.ts";
 import { createMcpBridge, duplicateServers, duplicateWarning } from "../src/mcp/bridge.ts";
@@ -14,7 +12,7 @@ import { toolDescription } from "../src/mcp/tools.ts";
 import { startServer } from "../src/server.ts";
 import type { AssistantService } from "../src/service.ts";
 import { type FakeMcp, startFakeMcp, TOOLS } from "./fake-mcp.ts";
-import { type Fixture, fixture, until } from "./helpers.ts";
+import { asker, type Fixture, fixture, until } from "./helpers.ts";
 
 const TIMING = { retryMs: 30, retryMaxMs: 60, healthMs: 40, connectMs: 2000 };
 
@@ -197,8 +195,7 @@ describe("MCP tools in Tiny chats", () => {
 		until("the tool result", async () => {
 			const { items } = await service!.entries(sessionId, undefined, 50);
 			return items.find((entry) => entry.kind === "pi.tool-result")?.model?.[0] as
-				| { isError: boolean; content: { text: string }[] }
-				| undefined;
+				{ isError: boolean; content: { text: string }[] } | undefined;
 		});
 
 	test("the model calls them; tools kept for views are not offered", async () => {
@@ -274,18 +271,13 @@ describe("the same server in Claude Code", () => {
 	test("the bridge offers the model's tools and passes results and failures on", async () => {
 		await open();
 		await reaches("ready");
-		const [near, far] = InMemoryTransport.createLinkedPair();
-		const bridge = createMcpBridge(service!.mcp.get("fake")!);
-		await (bridge.instance as unknown as { connect(transport: unknown): Promise<void> }).connect(far);
-		const client = new Client({ name: "claude", version: "1" });
-		await client.connect(near);
-		expect(client.getInstructions()).toBe("Use echo.");
-		expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["echo", "env"]);
-		const result = await client.callTool({ name: "echo", arguments: { text: "fig" } });
+		const ask = asker(createMcpBridge(service!.mcp.get("fake")!));
+		expect((await ask("initialize", { protocolVersion: "2025-11-25" })).instructions).toBe("Use echo.");
+		expect(((await ask("tools/list")).tools as { name: string }[]).map((tool) => tool.name)).toEqual(["echo", "env"]);
+		const result = await ask("tools/call", { name: "echo", arguments: { text: "fig" } });
 		expect(result).toMatchObject({ content: [{ type: "text", text: "echo: fig" }] });
 		await fake.stop();
-		expect((await client.callTool({ name: "echo", arguments: { text: "fig" } })).isError).toBe(true);
-		await client.close();
+		expect((await ask("tools/call", { name: "echo", arguments: { text: "fig" } })).isError).toBe(true);
 	});
 });
 
@@ -324,7 +316,7 @@ describe("secrets and names", () => {
 			description: toolDescription("my-server", tool as never),
 			parameters: tool.inputSchema,
 		}));
-		expect(prepareTools(tools as never).names.size).toBe(tools.length);
+		expect(prepareTools(tools as never).piNames.size).toBe(tools.length);
 	});
 });
 

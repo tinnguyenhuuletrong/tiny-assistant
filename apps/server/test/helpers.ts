@@ -2,9 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai/models";
-import { type FauxProviderHandle, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
+import { fauxProvider, type FauxProviderHandle } from "@earendil-works/pi-ai/providers/faux";
 import type { Config } from "../src/config.ts";
 import type { McpTiming } from "../src/mcp/connection.ts";
+import type { LocalMcpServer } from "../src/mcp/local-server.ts";
 import { AssistantService } from "../src/service.ts";
 import type { Updater } from "../src/update/updater.ts";
 import type { Engine } from "../src/vendors/types.ts";
@@ -45,7 +46,6 @@ export function fixture(): Fixture {
 		agy: { command: "agy" },
 		claude: {
 			command: "claude",
-			driver: "sdk",
 			permissionMode: "bypassPermissions",
 			chrome: undefined,
 			useApiKey: false,
@@ -91,4 +91,14 @@ export async function until<T>(
 		await Bun.sleep(25);
 	}
 	throw new Error(`Timed out waiting for ${what}`);
+}
+
+/** Ask an MCP server that lives in tiny, as Claude Code does. */
+export function asker(server: LocalMcpServer) {
+	let id = 0;
+	return async (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
+		const answer = await server.ask({ jsonrpc: "2.0", id: ++id, method, params });
+		if (!answer || answer.id !== id || answer.error) throw new Error(answer?.error?.message ?? "no answer");
+		return answer.result as Record<string, unknown>;
+	};
 }

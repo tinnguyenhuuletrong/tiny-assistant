@@ -96,7 +96,7 @@ textarea:focus-visible {
 }
 /* `hidden` wins over any class that sets display. */
 [hidden] {
-	/* biome-ignore lint/complexity/noImportantStyles: hidden must hide, whatever the element's class says */
+	/* Hidden must hide, whatever the element's class says */
 	display: none !important;
 }
 

@@ -3,15 +3,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { BACKGROUND_CONTEXT as BACKGROUND } from "@earendil-works/chord/context";
 import { AgentDoc } from "../src/agent.ts";
 import type { AssistantService } from "../src/service.ts";
+import type { RunClaude } from "../src/vendors/claude-code/cli.ts";
 import { createClaudeCodeEngine } from "../src/vendors/claude-code/index.ts";
+import type { ClaudeUserMessage } from "../src/vendors/claude-code/wire.ts";
 import {
 	type AssistantMessageData,
-	type Engine,
 	emptyUsage,
+	type Engine,
 	Inbox,
 	type SteerMessage,
 	type TurnEvent,
@@ -20,7 +21,7 @@ import {
 import { type Fixture, fixture, until } from "./helpers.ts";
 
 const FIXTURES = join(import.meta.dir, "../src/vendors/claude-code/fixtures");
-type Line = { in?: SDKUserMessage; out?: Record<string, unknown> };
+type Line = { in?: ClaudeUserMessage; out?: Record<string, unknown> };
 const recorded = (name: string): Line[] =>
 	readFileSync(join(FIXTURES, `${name}.jsonl`), "utf8")
 		.trim()
@@ -31,9 +32,9 @@ const recorded = (name: string): Line[] =>
  * Claude Code as recorded: each `in` line waits for the engine's next user message, and the uuids of the recording
  * become the ones the engine sent.
  */
-function replay(lines: Line[]): typeof query {
+function replay(lines: Line[]): RunClaude {
 	return (params) => {
-		const input = (params.prompt as AsyncIterable<SDKUserMessage>)[Symbol.asyncIterator]();
+		const input = params.prompt[Symbol.asyncIterator]();
 		const uuids = new Map<string, string>();
 		const out = (async function* () {
 			for (const line of lines) {
@@ -54,7 +55,6 @@ function replay(lines: Line[]): typeof query {
 
 function claude(lines: Line[]) {
 	return createClaudeCodeEngine({
-		driver: "sdk",
 		idleMs: 60_000,
 		command: process.execPath, // any executable: the replay never starts it
 		permissionMode: "bypassPermissions",

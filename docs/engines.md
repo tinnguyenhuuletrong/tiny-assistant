@@ -6,7 +6,7 @@ each choice shows a note on what it does. The engine and model a chat starts wit
 | Engine          | What runs a turn                                                                                                                                                                                                                                                                                                                                |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Tiny** (`pi`) | tiny's own loop on pi-durable. Every model turn and tool call is a durable task that picks up after a restart. Uses tiny's tools and workflows, and any model provider.                                                                                                                                                                         |
-| **Claude Code** | Claude Code itself, through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) or the plain CLI, in the project folder: its own prompt and tools, the project's CLAUDE.md and settings, and tiny's MCP servers (`claude.setup: full` loads your skills, plugins, hooks, and MCP servers too). Permissions are bypassed. |
+| **Claude Code** | Claude Code itself, started as `claude -p` in the project folder: its own prompt and tools, the project's CLAUDE.md and settings, and tiny's MCP servers (`claude.setup: full` loads your skills, plugins, hooks, and MCP servers too). Permissions are bypassed. |
 | **agy**         | Google's Antigravity CLI, over its [Agent Client Protocol](https://agentclientprotocol.com) server (`agy acp`), in the project folder, on your Google plan: its own tools (shell, files, browser, image generation) and its models (Gemini, and Claude through Google). Every step is allowed without asking.                                   |
 
 Claude Code and agy are **vendor CLIs**: an AI provider's own agent, which runs the turn itself. tiny gives them its
@@ -67,12 +67,11 @@ a turn of its own.
 
 Settings (`tiny.yaml`): `engines` (default `[claude-code]`; `[]` for Tiny only), `claude.setup` (`minimal`, the
 default, or `full`: as `claude` starts in the folder, with your user settings), `claude.permissionMode` (default
-`bypassPermissions`), `claude.driver` (`sdk`, the default, or `cli`), `claude.chrome` (`off` by default, `on`, or `settings`), `claude.command`. The CLI uses your
+`bypassPermissions`), `claude.chrome` (`off` by default, `on`, or `settings`), `claude.command`. The CLI uses your
 Claude login: `ANTHROPIC_API_KEY` is dropped unless `claude.useApiKey` is `true`.
 
-`claude.driver` picks what runs Claude Code, read when tiny starts: the Agent SDK, or `cli`, the plain `claude` command
-over its JSON lines. Both start the same program and do the same in a chat; `cli` is there in case the SDK stops
-working for you.
+tiny speaks the JSON lines of `claude -p` itself, as the Claude Agent SDK does. `claude.driver`, which chose between the
+two, is no longer used; a `tiny.yaml` that still has it works.
 
 Why minimal by default: your whole setup is about 28k tokens of context on every message, and its skills and
 servers are for your own Claude Code sessions. Minimal is about 20k (Claude Code always loads its 8 built-in plugins),
@@ -111,7 +110,7 @@ agy:
 
 Set `claude.telemetry` to an OTLP/HTTP endpoint and Claude Code exports its own
 [telemetry](https://code.claude.com/docs/en/monitoring-usage) there, from both ways tiny runs it: Claude Code chats
-(the Agent SDK) and Tiny chats on a `claude-code/...` model (the `claude -p` calls of pi-claude-code). Metrics (tokens,
+(`claude -p`, one open process per chat) and Tiny chats on a `claude-code/...` model (the `claude -p` calls of pi-claude-code). Metrics (tokens,
 cost, active time, lines of code), events (prompts, API requests and errors, tool decisions and results, hooks, MCP
 connections), and traces (model requests and tool calls, with their durations).
 
@@ -162,7 +161,7 @@ Both run on the login above.
 ## Adding an engine
 
 Each vendor CLI is one module in [`apps/server/src/vendors/`](../apps/server/src/vendors/), and only that module speaks
-its wire format: `claude-code/` (the Agent SDK), `agy/` (ACP). To add one (Codex, Gemini CLI, ...): implement `Engine`
+its wire format: `claude-code/` (the JSON lines of `claude -p`), `agy/` (ACP). To add one (Codex, Gemini CLI, ...): implement `Engine`
 from [`vendors/types.ts`](../apps/server/src/vendors/types.ts) and list it in `createEngines`
 ([`vendors/index.ts`](../apps/server/src/vendors/index.ts)). An engine has an id, a name, a note, the models it runs (a
 provider's, or its own), an availability check, optionally `account()` (what its CLI says about its login), and

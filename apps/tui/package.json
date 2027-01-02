@@ -9,10 +9,10 @@
 	"scripts": {
 		"start": "bun src/main.ts",
 		"bundle": "bun build src/main.ts --target bun --outfile ../../dist/tiny-tui.js",
-		"typecheck": "tsc --noEmit"
+		"typecheck": "bun check"
 	},
 	"dependencies": {
 		"@tiny/core": "workspace:*",
-		"@earendil-works/pi-tui": "1.10.0"
+		"@earendil-works/pi-tui": "1.12.0"
 	}
 }

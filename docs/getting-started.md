@@ -4,7 +4,7 @@ From nothing to your own assistant, running on your Mac and reachable from your 
 
 ## Install
 
-You need [Bun](https://bun.sh) 1.3 or newer and [Claude Code](https://code.claude.com) on your `PATH`, logged in to
+You need [Bun](https://bun.sh) 1.5 or newer and [Claude Code](https://code.claude.com) on your `PATH`, logged in to
 your subscription (`claude auth login`). Optional: [Tailscale](https://tailscale.com) to reach the daemon from your
 phone, and agy (Google's Antigravity CLI, logged in with `agy login`) for agy chats.
 

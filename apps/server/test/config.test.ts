@@ -82,10 +82,14 @@ describe("settings", () => {
 		expect(() => parseConfig("a: [1\nb: 2")).toThrow("tiny.yaml has a problem");
 	});
 
+	test("a settings file that still picks a Claude driver is fine", () => {
+		expect(() => parseConfig("claude: { driver: sdk }")).not.toThrow();
+	});
+
 	test("a missing secret and a broken MCP server are errors", () => {
-		// biome-ignore lint/suspicious/noTemplateCurlyInString: the settings file's own placeholder
+		// The settings file's own placeholder
 		const server = "mcp: { servers: { eye: { url: https://x.example/mcp, headers: { A: '${NOPE}' } } } }";
-		// biome-ignore lint/suspicious/noTemplateCurlyInString: the settings file's own placeholder
+		// The settings file's own placeholder
 		expect(() => parseConfig(server)).toThrow("mcp.servers.eye.headers.A: ${NOPE} is not set");
 		expect(() => parseConfig("mcp: { servers: { eye: { url: 'not a url' } } }")).toThrow("mcp.servers.eye");
 		expect(() => parseConfig("mcp:\n  servers:\n    eye:\n")).toThrow("mcp.servers.eye");
