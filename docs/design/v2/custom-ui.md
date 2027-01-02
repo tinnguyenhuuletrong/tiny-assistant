@@ -104,8 +104,9 @@ export default defineUI({
    one were made without knowing about it. No `rev` argument in any tool.
    _Changed 2027-01-01._ Before, one counter for all documents refused the first AI write after any change of yours,
    and let the rest of the same batch through, so they could overwrite you.
-2. **One line in the system prompt**, shown as a row in the context view: "The user also edits this UI; call
-   `ui_read` before you rely on its state." Plus a **refresh** button in the chat, which sends "refresh".
+2. **A few lines in the instructions** (`UI_INSTRUCTIONS`; the system prompt, or the MCP server's instructions for
+   vendor CLIs): do what the UI is for there, not in a file, and call `ui_read` before relying on its state. Claude Code
+   shows its model only tool names at first; not told, it drew the pixel app's picture as an SVG file. Plus a **refresh** button in the chat, which sends "refresh".
 
 ## 5. Your actions, from the view
 

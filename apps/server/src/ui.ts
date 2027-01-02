@@ -49,6 +49,13 @@ export function imageType(bytes: Uint8Array): "png" | "jpg" | "webp" | "gif" | u
 // biome-ignore lint/suspicious/noExplicitAny: a UI document's type is the user's
 type AnyDocToken = DocToken<any, any>;
 
+/**
+ * What the model of every engine is told. Claude Code sees only the names of its tools until it looks for one: without
+ * this, "draw our mascot" became an SVG file, and the drawing app beside the chat stayed empty.
+ */
+export const UI_INSTRUCTIONS =
+	"This assistant has a custom UI beside the chat: a screen the user looks at. When they ask you to make, draw, plan, or change something that it is for, do it there with the `ui_*` tools, not in a file or in your answer. The user also edits it: call `ui_read` before you rely on its state. Change it only with the `ui_*` tools; if one is refused because the user changed the same thing, call `ui_read` and redo your change.";
+
 /** Where a value is in the documents: the document's name, then keys. `[]` is everything. */
 export type Path = string[];
 /** Past this many parts, whole documents are named instead. */
@@ -271,13 +278,7 @@ export class CustomUI {
 		const extension = defineExtension({
 			name: EXTENSION,
 			tools: this.#modelTools().map((tool) => piTool(this, tool.name, tool.description, tool.parameters)) as never,
-			sections: [
-				section(
-					"custom_ui",
-					() =>
-						"This assistant has a custom UI beside the chat. The user also edits it: call `ui_read` before you rely on its state. Change it only with the `ui_*` tools; if one is refused because the user changed the same thing, call `ui_read` and redo your change.",
-				),
-			],
+			sections: [section("custom_ui", () => UI_INSTRUCTIONS)],
 		});
 		// Installing under the same name replaces it in place: calls in flight finish on the old code.
 		this.registry.install(extension);

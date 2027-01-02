@@ -9,6 +9,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { McpToolDetails } from "@tiny/core/protocol";
 import type { McpServer } from "../config.ts";
+import { UI_INSTRUCTIONS } from "../ui.ts";
 import type { ChatTool } from "../vendors/types.ts";
 import type { McpConnection } from "./connection.ts";
 import { mcpToolPart } from "./naming.ts";
@@ -64,7 +65,10 @@ export function createMcpBridge(
 /** tiny's own tools for a chat (the custom UI's) in a Claude Code chat: one in-process server, `tiny`. */
 export function createChatToolsBridge(tools: readonly ChatTool[]): McpSdkServerConfigWithInstance {
 	const byName = new Map(tools.map((tool) => [tool.name, tool]));
-	const server = new Server({ name: CHAT_TOOLS_SERVER, version: "1" }, { capabilities: { tools: {} } });
+	const server = new Server(
+		{ name: CHAT_TOOLS_SERVER, version: "1" },
+		{ capabilities: { tools: {} }, instructions: UI_INSTRUCTIONS },
+	);
 	server.setRequestHandler(ListToolsRequestSchema, async () => ({
 		tools: tools.map((tool) => ({
 			name: tool.name,

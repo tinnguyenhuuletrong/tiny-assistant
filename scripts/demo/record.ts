@@ -36,11 +36,17 @@ const WEATHER = {
 const HELPERS =
 	"Use two subagents at the same time. One checks every city in src/cities.ts against what it knows, the other looks for bugs in src/cli.ts and runs it with three cities. Then sum up both in three lines.";
 
+const WEEK = await Bun.file(new URL("../../examples/apps/shop/week.csv", import.meta.url)).text();
+
 type App = {
 	name: string;
 	title: string;
+	/** Its project: without one a chat works in your home folder, and the picture would show its path. */
+	project: [name: string, files: Record<string, string>];
 	/** What you ask, from the phone and then from the laptop. */
 	asks: [string, string];
+	/** Brings what the second answer made into the picture, if it is further down. */
+	show?(view: FrameLocator): Promise<void>;
 	/** What you change by hand on the phone; the laptop follows. */
 	change(view: FrameLocator): Promise<void>;
 };
@@ -49,6 +55,7 @@ const APPS: App[] = [
 	{
 		name: "trip",
 		title: "Da Lat",
+		project: ["our-trip", {}],
 		asks: [
 			"Plan three days in Da Lat for two: food, nature, no rush. Draw the map too.",
 			"It will rain on day 2. Swap it with day 3.",
@@ -62,6 +69,7 @@ const APPS: App[] = [
 	{
 		name: "pixel",
 		title: "Mascot",
+		project: ["our-mascot", {}],
 		asks: ["Draw our mascot: a white chicken on a sunny green hill.", "Make it hop, in three frames, and play it."],
 		async change(view) {
 			const picture = view.locator("#picture");
@@ -72,14 +80,29 @@ const APPS: App[] = [
 	{
 		name: "shop",
 		title: "Our week",
+		project: ["our-shop", { "week.csv": WEEK }],
 		asks: [
 			"Make a board of week.csv for the team, with a table to correct the numbers in.",
 			"What should we do next? Put three tasks on the board.",
 		],
+		async show(view) {
+			const scroll = (to: string, block: string) =>
+				view.locator(to).evaluate((element, block) => {
+					element.scrollIntoView({ behavior: "smooth", block: block as ScrollLogicalPosition });
+				}, block);
+			await scroll(".tile.tasks", "center");
+			await pause(2500);
+			await scroll("#title", "center");
+			await pause(900);
+		},
 		async change(view) {
-			const field = view.locator("td input").nth(6);
+			const field = view.locator("td input").nth(3);
+			await field.tap();
+			await pause(500);
 			await field.fill("140");
-			await field.press("Tab");
+			await pause(500);
+			await field.press("Enter");
+			await pause(700);
 		},
 	},
 ];
@@ -88,13 +111,8 @@ const partOf = (app: App) => `three-apps-${app.name}`;
 
 /** The same story for each app: ask on the phone, ask again on the laptop, then change something by hand. */
 async function recordApp(studio: Studio, app: App): Promise<void> {
-	const week = await Bun.file(new URL("../../examples/apps/shop/week.csv", import.meta.url)).text();
-	const project = await api(studio).createProject({ path: studio.folder("our-shop", { "week.csv": week }) });
-	await api(studio).createSession({
-		title: app.title,
-		engine: "claude-code",
-		...(app.name === "shop" ? { projectId: project.id } : {}),
-	});
+	const project = await api(studio).createProject({ path: studio.folder(...app.project) });
+	await api(studio).createSession({ title: app.title, engine: "claude-code", projectId: project.id });
 	const { id } = await chat(studio, "any");
 	const phone = await studio.phone(70, `/s/${id}`);
 	const laptop = await studio.laptop(450, `/s/${id}`, { "tiny.sidebarCollapsed": true, "tiny.chatWidth": 380 });
@@ -114,6 +132,7 @@ async function recordApp(studio: Studio, app: App): Promise<void> {
 	await pause(600);
 	await studio.wait(chat(studio, "idle"), 5);
 	await pause(1200);
+	await Promise.all([phone, laptop].map((page) => app.show?.(page.frameLocator("iframe"))));
 	await app.change(view);
 	await pause(1800);
 	await studio.save(partOf(app));

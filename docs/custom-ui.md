@@ -175,8 +175,8 @@ import { action, defineUI, doc, file } from "tiny-assistant/define";
 
 ### The AI's side
 
-- It gets `ui_read` (all documents, as JSON) and `ui_<action>` for each action with a `model` text, plus one line in
-  its instructions saying the UI exists.
+- It gets `ui_read` (all documents, as JSON) and `ui_<action>` for each action with a `model` text, plus a few
+  lines in its instructions: there is a screen beside the chat, and what it is for belongs there.
 - It is **not** shown the state on every message: it reads it when it needs to, the way you would refresh a page.
 - **You and the AI at the same time.** Changes go in one after the other, each whole or not at all, and tiny compares
   them part by part: one value in a document (`places/market/day`) is the smallest part. If you changed a part since

@@ -116,6 +116,7 @@ export class Studio {
 	/** A folder to use as a project, with these files. */
 	folder(name: string, files: Record<string, string>): string {
 		const path = join(this.root, name);
+		mkdirSync(path);
 		for (const [file, text] of Object.entries(files)) {
 			mkdirSync(dirname(join(path, file)), { recursive: true });
 			writeFileSync(join(path, file), text);

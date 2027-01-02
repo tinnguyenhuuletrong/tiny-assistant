@@ -49,8 +49,7 @@ h2 {
 }
 
 .key {
-	float: right;
-	margin: -17px 0 0;
+	margin: 4px 0 0;
 	color: var(--tiny-muted);
 	font-size: 12px;
 }
@@ -63,6 +62,7 @@ h2 {
 	background: var(--tiny-border-strong);
 }
 .key i.now {
+	margin-left: 0;
 	background: var(--tiny-accent);
 }
 svg {

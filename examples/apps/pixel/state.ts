@@ -34,7 +34,7 @@ export default defineUI({
 				rows: arr(str({ pattern: PIXELS }), { minItems: 1, maxItems: SIZE }),
 				frame: opt(FRAME),
 			}),
-			model: `Paint rows of pixels from (x, y), the top left, on a picture of ${SIZE} by ${SIZE}. One letter is one pixel: ${LETTERS}; a dot keeps what is there. Frames count from 0, the default. Paint what is behind first, then the figure, with a dark outline.`,
+			model: `Paint rows of pixels from (x, y), the top left, on a picture of ${SIZE} by ${SIZE}. One letter is one pixel: ${LETTERS}; a dot keeps what is there. Frames count from 0, the default. Fill the sky and the ground first, then paint the figure, with a dark outline.`,
 			run: ({ art }, a) => {
 				const frame = find(art, a.frame ?? 0);
 				for (const [index, row] of a.rows.entries()) {

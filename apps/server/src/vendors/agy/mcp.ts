@@ -12,6 +12,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { McpToolDetails } from "@tiny/core/protocol";
 import type { McpConnection } from "../../mcp/connection.ts";
 import { shownNote, signInResult, toolDescription } from "../../mcp/tools.ts";
+import { UI_INSTRUCTIONS } from "../../ui.ts";
 import type { ChatTool } from "../types.ts";
 
 type Tool = {
@@ -82,7 +83,7 @@ export function startAgyMcp(
 					},
 				]),
 			),
-			instructions: "The custom UI beside this chat: read it with ui_read, change it with the other ui_* tools.",
+			instructions: UI_INSTRUCTIONS,
 		});
 	}
 	for (const connection of connections) {

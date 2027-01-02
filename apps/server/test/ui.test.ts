@@ -307,6 +307,8 @@ export default defineUI({
 		await (bridge.instance as unknown as { connect(transport: unknown): Promise<void> }).connect(far);
 		const client = new Client({ name: "claude", version: "1" });
 		await client.connect(near);
+		// Claude Code shows its model only the names of these tools at first: this says what they are for.
+		expect(client.getInstructions()).toContain("do it there with the `ui_*` tools");
 		expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
 			"ui_read",
 			"ui_addNote",
