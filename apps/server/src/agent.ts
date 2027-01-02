@@ -28,6 +28,7 @@ import {
 	defineTask,
 	type Extension,
 	type RunningTask,
+	type Task as DurableTask,
 	type TaskRuntime,
 } from "@earendil-works/pi-durable";
 import {
@@ -37,6 +38,7 @@ import {
 	type AgentNoticeData,
 	type AgentSubagent,
 	type AppContext,
+	type SteerInput,
 	type ThinkingLevel,
 } from "@tiny/core/protocol";
 import { type Attachment, type PreparedAttachment, userContent, userEntryData } from "./attachments.ts";
@@ -54,18 +56,12 @@ import {
 	type UsageData,
 } from "./vendors/types.ts";
 
-/** A message sent to steer a running turn, as the user sent it. */
-export type SteerInput = { id: string; prompt: string; attachments: Attachment[]; apps: AppContext[] };
-
 /**
- * Messages sent mid-turn. `turns` holds the inbox of each session's running turn, if its engine steers; what the
- * engine never took is handed to `requeue`, to run as the next turn. In memory only: a daemon that dies mid-turn ends
- * the turn `interrupted`, and a message not yet in the transcript is lost with it.
+ * The inbox of each session's running turn, if its engine steers. A message is saved in the document (`steering`)
+ * before it goes in here, and leaves it in the commit that puts it in the transcript, or behind the turn that ended
+ * without it. So one that a restart kept from the engine runs after the answer that goes on.
  */
-export type MidTurn = {
-	turns: Map<number, Inbox<SteerInput>>;
-	requeue: (sessionId: number, messages: SteerInput[]) => Promise<void>;
-};
+export type MidTurn = Map<number, Inbox<SteerInput>>;
 
 /** When turns may run, and how one that was cut off goes on. */
 export type Restarts = {
@@ -135,7 +131,9 @@ export type PrepareAttachments = (
 	attachments: readonly Attachment[],
 ) => Promise<PreparedAttachment[]>;
 type TurnState = { phase: "wait" } | { phase: "start" } | { phase: "run" };
+export type AgentTaskDef = DurableTask<TurnInput, TurnState, JsonValue, object>;
 type Runtime = TaskRuntime<TurnInput, TurnState, JsonValue, object>;
+type Tx = Parameters<Parameters<Runtime["commit"]>[0]>[0];
 type Task = RunningTask<TurnInput, TurnState, JsonValue>;
 
 /** How often the message being written is committed while it streams. */
@@ -179,6 +177,28 @@ function abortable(work: Promise<void>, signal: AbortSignal): Promise<void> {
 	});
 }
 
+/** Put a message behind the turns that run and wait. One that is there already (the same `requestId`) is ignored. */
+export async function queueTurn(
+	tx: Pick<Tx, "createTask">,
+	doc: AgentLiveData,
+	definition: AgentTaskDef,
+	requestId: string,
+	{ prompt, attachments, apps, selfStarted }: Omit<SteerInput, "id"> & { selfStarted?: boolean },
+): Promise<void> {
+	if (doc.requests.includes(requestId)) return;
+	doc.requests = [...doc.requests.slice(-49), requestId];
+	const input: TurnInput = {
+		prompt,
+		after: doc.queue.at(-1) ?? doc.run?.taskId ?? null,
+		...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
+		...(apps.length > 0 ? { apps: [...apps] } : {}),
+		...(selfStarted ? { selfStarted: true as const } : {}),
+	};
+	const taskId = await tx.createTask(definition, input, { ownership: { kind: "conversation" } });
+	// Queued until its `start` phase takes it off, so a message sent right after this one waits for it.
+	doc.queue.push(Number(taskId));
+}
+
 export function createAgentTask(
 	engines: EngineRegistry,
 	sessionOf: (sessionId: number) => AgentSession | undefined,
@@ -189,7 +209,7 @@ export function createAgentTask(
 	chatTools: (sessionId: number) => readonly ChatTool[] = () => [],
 	/** What tiny recorded of a chat, as text for an engine that lost its own session; `all`: also the turn that runs. */
 	history: (sessionId: number, all: boolean) => Promise<string> = async () => "",
-	midTurn: MidTurn = { turns: new Map(), requeue: async () => {} },
+	midTurn: MidTurn = new Map(),
 	restarts: Restarts = ALWAYS,
 ) {
 	/** Go on with a turn the daemon stopped in the middle of, once. Undefined: it ended instead. */
@@ -252,6 +272,11 @@ export function createAgentTask(
 						}),
 					});
 				}
+				// Sent mid-turn but never part of it: they run next, unless the turn was stopped.
+				const unsent = doc.steering ?? [];
+				delete doc.steering;
+				if (outcome.status !== "aborted")
+					for (const { id, ...message } of unsent) await queueTurn(tx, doc, definition, id, message);
 				doc.run = null;
 				doc.message = null;
 				doc.retry = null;
@@ -345,7 +370,7 @@ export function createAgentTask(
 		};
 
 		/** Commit the held message (and more in the same commit). */
-		const commitHeld = async (more?: (tx: Parameters<Parameters<Runtime["commit"]>[0]>[0]) => Promise<void>) => {
+		const commitHeld = async (more?: (tx: Tx) => Promise<void>) => {
 			await settlePartials();
 			const message = held;
 			held = null;
@@ -364,22 +389,19 @@ export function createAgentTask(
 
 		// Messages sent mid-turn: the engine takes them from `steering`; `taken` keeps them for the transcript.
 		const inbox = new Inbox<SteerInput>();
-		if (engine.steer) midTurn.turns.set(sessionId, inbox);
+		if (engine.steer) midTurn.set(sessionId, inbox);
 		else inbox.close();
 		const taken = new Map<string, { input: SteerInput; prepared: Awaited<ReturnType<PrepareAttachments>> }>();
-		const leftovers: SteerInput[] = [];
 		const steering: Steering = {
 			async next(): Promise<SteerMessage | null> {
 				const input = await inbox.next();
 				if (!input) return null;
-				// Kept before the wait: a turn that ends meanwhile hands it to the next one.
-				taken.set(input.id, { input, prepared: [] });
 				const prepared = await prepare(sessionId, input.attachments);
 				taken.set(input.id, { input, prepared });
 				return { id: input.id, prompt: withAppContext(input.prompt, input.apps), attachments: prepared };
 			},
 			close() {
-				leftovers.push(...inbox.close());
+				inbox.close();
 			},
 		};
 
@@ -454,6 +476,8 @@ export function createAgentTask(
 						taken.delete(event.id);
 						const { input, prepared } = message;
 						await commitHeld(async (tx) => {
+							const doc = await tx.doc(AgentDoc, conversationId);
+							doc.steering = doc.steering?.filter(({ id }) => id !== input.id) ?? [];
 							await tx.appendEntry(conversationId, {
 								kind: AgentUser.kind,
 								model: asModel({
@@ -512,6 +536,7 @@ export function createAgentTask(
 							return undefined;
 						}, context);
 						held = null;
+						steering.close();
 						await finish(
 							task,
 							runtime,
@@ -524,22 +549,21 @@ export function createAgentTask(
 			}
 			// The engine ended without saying so: keep what it wrote.
 			if (held) await commitHeld();
+			steering.close();
 			await finish(task, runtime, context, { status: "completed" });
 		} catch (error) {
 			if (runtime.signal.aborted) throw error; // the abort handler records the turn
 			await settlePartials().catch(() => undefined);
 			if (held) await commitHeld().catch(() => undefined);
+			steering.close();
 			await finish(task, runtime, context, { status: "failed", reason: "model_error", detail: messageOf(error) });
 		} finally {
 			steering.close();
-			if (midTurn.turns.get(sessionId) === inbox) midTurn.turns.delete(sessionId);
-			// Sent mid-turn but never part of it: they run next, unless the turn was stopped.
-			const unsent = [...leftovers, ...[...taken.values()].map(({ input }) => input)];
-			if (unsent.length > 0 && !runtime.signal.aborted) await midTurn.requeue(sessionId, unsent).catch(() => undefined);
+			if (midTurn.get(sessionId) === inbox) midTurn.delete(sessionId);
 		}
 	};
 
-	return defineTask<TurnInput, TurnState, JsonValue>({
+	const definition = defineTask<TurnInput, TurnState, JsonValue>({
 		name: "tiny.agent.turn",
 		version: 1,
 		initial: (input) => (input.after === null ? { phase: "start" } : { phase: "wait" }),
@@ -588,9 +612,8 @@ export function createAgentTask(
 		},
 		abort: (task, runtime, context) => finish(task, runtime, context, { status: "aborted" }),
 	});
+	return definition;
 }
-
-export type AgentTaskDef = ReturnType<typeof createAgentTask>;
 
 export function createAgentExtension(task: AgentTaskDef): Extension {
 	return defineExtension({ name: "tiny-agents", tasks: [task] });

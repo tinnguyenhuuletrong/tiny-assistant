@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { cpSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as BACKGROUND } from "@earendil-works/chord/context";
 import {
@@ -370,6 +371,58 @@ describe("engine sessions", () => {
 			const calls = await open(toolTurn);
 			await ended(id);
 			expect(calls[0]!.prompt).toContain("the user sent one more message. That adds to");
+		});
+
+		test("a message sent into the answer and not taken in runs after it, once, also after a hard kill", async () => {
+			const id = await stuck();
+			const [file] = await service!.upload([new File(["a,b"], "data.csv")]);
+			await service!.send(id, "and this", "steer", "r2", [file!.id]);
+			await service!.send(id, "and this", "steer", "r2", [file!.id]); // sent again by a client that lost the connection
+			// What a kill at this moment leaves on the disk.
+			const killed = `${fx.config.dataDir}-killed`;
+			cpSync(fx.config.dataDir, killed, { recursive: true });
+			await service!.close();
+			for (const dataDir of [fx.config.dataDir, killed]) {
+				fx.config.dataDir = dataDir;
+				const calls = await open(toolTurn);
+				const doc = await ended(id);
+				expect(doc.steering ?? []).toEqual([]);
+				expect(calls).toHaveLength(2);
+				expect(calls[0]!.prompt).not.toContain("more message");
+				expect(calls[1]!.prompt).toBe("and this");
+				expect(calls[1]!.attachments.map(({ name }) => name)).toEqual(["data.csv"]);
+				const said = (await texts(id)).filter((entry) => entry.includes('"role":"user"') && entry.includes("and this"));
+				expect(said).toHaveLength(1);
+				await service!.close();
+			}
+		});
+
+		test("a message that was taken in is not sent again, the one after it is", async () => {
+			fx = fixture();
+			await open(async function* (input: TurnInput): AsyncGenerator<TurnEvent> {
+				yield { type: "steered", id: (await input.steering.next())!.id };
+				yield* stuckTurn(input);
+			});
+			const { id } = await service!.createSession({ engine: "fake", text: "work" });
+			await until("the turn", async () => (await agentDoc(id))?.run);
+			await service!.send(id, "taken in", "steer", "r2");
+			await until("the command", async () => (await texts(id)).some((entry) => entry.includes("toolResult")));
+			await service!.send(id, "too late", "steer", "r3");
+			await service!.close();
+			const calls = await open(toolTurn);
+			await ended(id);
+			expect(calls.slice(1).map(({ prompt }) => prompt)).toEqual(["too late"]);
+		});
+
+		test("Stop drops a message that the answer had not taken in", async () => {
+			const id = await stuck();
+			await service!.send(id, "and this", "steer", "r2");
+			await service!.abort(id);
+			expect((await ended(id)).steering ?? []).toEqual([]);
+			await service!.close();
+			const calls = await open(toolTurn);
+			await Bun.sleep(150);
+			expect(calls).toHaveLength(0);
 		});
 
 		test("goes on once: cut off again, it waits for you", async () => {

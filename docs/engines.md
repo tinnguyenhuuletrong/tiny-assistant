@@ -23,7 +23,7 @@ What differs from a Tiny chat (for Claude Code and agy alike):
 - **Mid-turn messages.** Send a message as **Steer** (the button beside the message box while a turn runs; `/steer`
   in the TUI) and it goes into the running turn: Claude Code reads it at its next step, agy ends the step it is on and
   goes on with both asks. It shows in the transcript where the CLI took it. A message the turn ends before taking runs
-  next. A follow-up always runs next.
+  next, also when tiny restarted meanwhile. A follow-up always runs next.
 - **Context.** `/compact` asks Claude Code to compact. `/reset` starts a new session of the CLI; the transcript stays.
 - **Workflows.** They run in Tiny chats only.
 

@@ -515,6 +515,14 @@ export type AgentQuestion = {
 /** The view document that carries an engine session's live state, beside pi-durable's `pi.live`. */
 export const AGENT_DOC = "tiny.agent";
 
+/** A message sent to steer a running turn, as the user sent it. */
+export type SteerInput = {
+	id: string;
+	prompt: string;
+	attachments: (AttachmentInfo & { path: string })[];
+	apps: AppContext[];
+};
+
 export type AgentLiveData = {
 	engine: string;
 	/** The engine's own session handle, used to resume its context on the next turn. */
@@ -523,6 +531,8 @@ export type AgentLiveData = {
 	run: { taskId: number; startedAt: number; turns: number } | null;
 	/** Turns waiting for the running one to finish, oldest first. */
 	queue: number[];
+	/** Sent into the running turn and not taken in by the engine yet. What is left when the turn ends runs next. */
+	steering?: SteerInput[];
 	/** The assistant message being written: completed blocks and the one streaming in. */
 	message: { [key: string]: JsonLike } | null;
 	retry: { at: number; error: string } | null;

@@ -113,7 +113,6 @@
 .markdown td {
 	border-bottom: 1px solid var(--tiny-border);
 	padding: 0.4em 0.75em;
-	text-align: left;
 	vertical-align: top;
 	/* Keep words whole: on a phone a wide table scrolls inside .table-wrap instead of splitting words. */
 	overflow-wrap: break-word;
@@ -121,6 +120,10 @@
 }
 .markdown th {
 	font-weight: 800;
+}
+/* Headers are centered by default; `align` is what the table itself asks for. */
+.markdown th:not([align]) {
+	text-align: left;
 }
 .markdown input[type="checkbox"] {
 	margin-right: 0.4em;
