@@ -47,6 +47,7 @@ import {
 	type ServerState,
 	type SessionChange,
 	type SessionInfo,
+	type SteerInput,
 	type ThinkingLevel,
 	type ToolSummary,
 	type UpdateWork,
@@ -63,8 +64,8 @@ import {
 	createAgentTask,
 	type MidTurn,
 	newAgentData,
+	queueTurn,
 	type Resumed,
-	type SteerInput,
 } from "./agent.ts";
 import {
 	type Attachment,
@@ -183,7 +184,7 @@ export class AssistantService {
 	readonly #workflowTask: WorkflowTaskDef;
 	readonly #agentTask: AgentTaskDef;
 	/** The running turn of each vendor chat whose engine takes messages mid-turn. */
-	readonly #midTurns: MidTurn["turns"];
+	readonly #midTurns: MidTurn;
 	modelList: ModelInfo[] = [];
 	defaultModel: string | null = null;
 	/** Where the apps of MCP servers run, once the server has started it. */
@@ -231,7 +232,7 @@ export class AssistantService {
 			engines: EngineRegistry;
 			mcp: McpLayer;
 			agentTask: AgentTaskDef;
-			midTurns: MidTurn["turns"];
+			midTurns: MidTurn;
 			uploads: UploadStore;
 			images: ImageProcessor | undefined;
 			ui: CustomUI;
@@ -280,7 +281,7 @@ export class AssistantService {
 		const workflows = new WorkflowCatalog();
 		const cwdOf = (sessionId: number) => db.session(sessionId)?.cwd ?? undefined;
 		let service: AssistantService | undefined;
-		const midTurns: MidTurn["turns"] = new Map();
+		const midTurns: MidTurn = new Map();
 		const workflowTask = createWorkflowTask(workflows, cwdOf, {
 			waiting: (sessionId, runId, key, open) => service?.setWaiting(sessionId, `${runId}:${key}`, open),
 			secretNames: config.secretNames,
@@ -313,7 +314,7 @@ export class AssistantService {
 			},
 			(sessionId) => service?.chatTools(sessionId) ?? [],
 			(sessionId, all) => service!.engineHistory(sessionId, all),
-			{ turns: midTurns, requeue: (sessionId, messages) => service!.requeue(sessionId, messages) },
+			midTurns,
 			{
 				mayRun: (sessionId, selfStarted) => service!.mayRun(sessionId, selfStarted),
 				running: (sessionId) => service!.turnRunning(sessionId),
@@ -929,11 +930,11 @@ export class AssistantService {
 		const apps = engine !== PI_ENGINE && content.startsWith("/") ? [] : this.db.appContexts(id);
 		if (engine !== PI_ENGINE) {
 			// Steer: into the running turn, if its engine takes messages mid-turn; otherwise it runs next. So it does when an
-			// update may cut that turn off: what the engine has not taken by then would be lost.
+			// update waits for that turn to end: it should not get more to do.
 			const steered =
 				mode === "steer" &&
 				!this.updater?.holding &&
-				this.#midTurns.get(id)?.push({ id: crypto.randomUUID(), prompt: content, attachments, apps }) === true;
+				(await this.#steer(id, conversation, requestId, { prompt: content, attachments, apps }));
 			if (!steered) await this.#sendToEngine(conversation, content, requestId, attachments, apps);
 		} else {
 			const prepared = await this.prepareFor(id, attachments);
@@ -1087,12 +1088,32 @@ export class AssistantService {
 		};
 	}
 
-	/** Messages sent to steer a turn that ended before its engine took them: they run next, in order. */
-	async requeue(id: number, messages: SteerInput[]): Promise<void> {
-		const conversation = await this.#conversation(id);
-		for (const message of messages) {
-			await this.#sendToEngine(conversation, message.prompt, message.id, message.attachments, message.apps);
-		}
+	/**
+	 * Send a message into the running turn. It is saved first: if the turn ends before its engine took it, or tiny
+	 * restarts, it runs next. False: no turn takes it now.
+	 */
+	async #steer(
+		id: number,
+		conversation: Conversation,
+		requestId: string,
+		message: Omit<SteerInput, "id">,
+	): Promise<boolean> {
+		const inbox = this.#midTurns.get(id);
+		if (!inbox || inbox.closed) return false;
+		const input = { id: crypto.randomUUID(), ...message };
+		const saved = await conversation.commit(async (tx) => {
+			const doc = await tx.doc(AgentDoc, conversation.id);
+			if (doc.requests.includes(requestId)) return "before";
+			if (!doc.run) return "no";
+			doc.requests = [...doc.requests.slice(-49), requestId];
+			doc.steering = [...(doc.steering ?? []), input];
+			return "now";
+		}, context);
+		if (saved === "no") return false;
+		// The turn may have ended while this was saved, and may have passed it on by itself.
+		if (saved === "now" && !inbox.push(input))
+			await this.#sendToEngine(conversation, message.prompt, input.id, message.attachments, message.apps);
+		return true;
 	}
 
 	/**
@@ -1109,22 +1130,13 @@ export class AssistantService {
 	): Promise<void> {
 		await conversation.commit(async (tx) => {
 			const doc = await tx.doc(AgentDoc, conversation.id);
-			if (doc.requests.includes(requestId)) return;
-			doc.requests = [...doc.requests.slice(-49), requestId];
-			const after = doc.queue.at(-1) ?? doc.run?.taskId ?? null;
-			const taskId = await tx.createTask(
-				this.#agentTask,
-				{
-					prompt,
-					after,
-					...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
-					...(apps.length > 0 ? { apps: [...apps] } : {}),
-					...(selfStarted ? { selfStarted: true as const } : {}),
-				},
-				{ ownership: { kind: "conversation" } },
-			);
-			// Queued until its `start` phase takes it off, so a message sent right after this one waits for it.
-			doc.queue.push(Number(taskId));
+			if (doc.steering) doc.steering = doc.steering.filter((message) => message.id !== requestId);
+			await queueTurn(tx, doc, this.#agentTask, requestId, {
+				prompt,
+				attachments: [...attachments],
+				apps: [...apps],
+				selfStarted,
+			});
 		}, context);
 	}
 
