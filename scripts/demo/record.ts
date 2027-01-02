@@ -36,7 +36,14 @@ const WEATHER = {
 const HELPERS =
 	"Use two subagents at the same time. One checks every city in src/cities.ts against what it knows, the other looks for bugs in src/cli.ts and runs it with three cities. Then sum up both in three lines.";
 
-const WEEK = await Bun.file(new URL("../../examples/apps/shop/week.csv", import.meta.url)).text();
+const example = (path: string) => Bun.file(new URL(`../../examples/apps/${path}`, import.meta.url)).text();
+const [COURSE, WEEK] = await Promise.all([example("race/course.csv"), example("shop/week.csv")]);
+
+/** Scrolls smoothly to a part of the app. */
+const scroll = (view: FrameLocator, to: string, block: string) =>
+	view.locator(to).evaluate((element, block) => {
+		element.scrollIntoView({ behavior: "smooth", block: block as ScrollLogicalPosition });
+	}, block);
 
 type App = {
 	name: string;
@@ -53,17 +60,25 @@ type App = {
 
 const APPS: App[] = [
 	{
-		name: "trip",
-		title: "Da Lat",
-		project: ["our-trip", {}],
+		name: "race",
+		title: "Pine Ridge 21K",
+		project: ["my-race", { "course.csv": COURSE }],
+		// The runner and the race are made up.
 		asks: [
-			"Plan three days in Da Lat for two: food, nature, no rush. Draw the map too.",
-			"It will rain on day 2. Swap it with day 3.",
+			"Plan my race from course.csv: Pine Ridge 21K, 14 March 2027, 06:30. Pace, food, and my last week. I run 30 km a week, marathon 4:30, 65 kg.",
+			"It will be 30 degrees. Go slower, and add water and salt.",
 		],
+		async show(view) {
+			await scroll(view, "#food", "center");
+			await pause(2500);
+			await scroll(view, "#title", "center");
+			await pause(900);
+		},
 		async change(view) {
-			await view.locator("#days button").nth(1).tap();
-			await pause(1200);
-			await view.locator(".card").last().locator(".move").nth(1).tap();
+			for (let times = 0; times < 3; times++) {
+				await view.locator("#slower").tap();
+				await pause(600);
+			}
 		},
 	},
 	{
@@ -86,13 +101,9 @@ const APPS: App[] = [
 			"What should we do next? Put three tasks on the board.",
 		],
 		async show(view) {
-			const scroll = (to: string, block: string) =>
-				view.locator(to).evaluate((element, block) => {
-					element.scrollIntoView({ behavior: "smooth", block: block as ScrollLogicalPosition });
-				}, block);
-			await scroll(".tile.tasks", "center");
+			await scroll(view, ".tile.tasks", "center");
 			await pause(2500);
-			await scroll("#title", "center");
+			await scroll(view, "#title", "center");
 			await pause(900);
 		},
 		async change(view) {

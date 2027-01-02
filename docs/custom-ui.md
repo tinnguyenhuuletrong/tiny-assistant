@@ -4,7 +4,7 @@ The chat is the default. Your assistant can also have its own screen beside it: 
 anything you can draw in a web page. You and the AI work on the same state: you click and drag, the AI calls tools,
 and both see each other's changes live.
 
-![A chat plans a trip on a map, draws a mascot, and makes a shop board; changes on the phone show on the laptop](media/three-apps.gif)
+![A chat plans a race with its pace and food, draws a mascot, and makes a shop board; changes on the phone show on the laptop](media/three-apps.gif)
 
 _Three apps, one engine: [`examples/apps`](../examples/apps)._ ([MP4](media/three-apps.mp4))
 
@@ -36,12 +36,13 @@ The whole idea fits in one line: **the state lives in the daemon, the view only 
 
 ```sh
 cp -R examples/apps assistant
-cp assistant/tiny.example.yaml assistant/tiny.yaml   # it says: ui: trip; or pixel, or shop
+cp assistant/tiny.example.yaml assistant/tiny.yaml   # it says: ui: race; or pixel, or shop
 make start
 ```
 
-Start a chat and ask: "Plan three days in Da Lat". The places land on the map as the AI adds them. Move one to another
-day yourself, then ask: "It will rain on day 2, swap it with day 3". What to ask the other two is in
+Start a chat and ask: "Plan my race from race/course.csv. I run 30 km a week". The course, your splits, and what to eat
+land on the screen as the AI adds them. Change the goal time yourself: every arrival and pace follows. Then ask: "It
+will be hot, plan for that". What to ask the other two is in
 [their README](../examples/apps/README.md).
 
 ## Try the canvas
@@ -179,7 +180,7 @@ import { action, defineUI, doc, file } from "tiny-assistant/define";
   lines in its instructions: there is a screen beside the chat, and what it is for belongs there.
 - It is **not** shown the state on every message: it reads it when it needs to, the way you would refresh a page.
 - **You and the AI at the same time.** Changes go in one after the other, each whole or not at all, and tiny compares
-  them part by part: one value in a document (`places/market/day`) is the smallest part. If you changed a part since
+  them part by part: one value in a document (`fuel/gel-1/at`) is the smallest part. If you changed a part since
   the AI last read the state, the AI's change to that part is refused, and it has to call `ui_read` before it tries
   again. Like `git push` refusing a branch you have not pulled, but only where you both changed the same thing: its
   changes to other parts go through. Your own actions are never refused: the view always shows the newest state.
@@ -224,9 +225,9 @@ made on your canvas, but not a `.env` file. The view can pass `/ui-files/...` ad
 
 - **The state is per chat.** Each chat has its own board. Documents shared by all chats, undo, and a view that reloads
   itself are not there yet: each is small to add when a real UI needs it.
-- **Small parts, small actions.** Keep things that change on their own apart: an object by id (`places[id].day`)
+- **Small parts, small actions.** Keep things that change on their own apart: an object by id (`fuel[id].at`)
   rather than one long text or a list that is replaced whole. Then you and the AI are seldom in each other's way. What
-  belongs together goes in one action (the trip's `swapDays`), so nobody sees half of it.
+  belongs together goes in one action (the race's `shiftFuel`), so nobody sees half of it.
 - **Store facts, work out the rest.** The shop board stores what was sold; the view adds it up. One corrected number
   changes every chart, and there is no total that can be wrong.
 - **Ids as keys.** If a document keys things by an id that the AI or the view sends (`notes[id]`), limit ids to a

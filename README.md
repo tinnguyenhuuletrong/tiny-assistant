@@ -52,10 +52,10 @@ result. ([MP4](docs/media/approval-sync.mp4))
 
 ![Two subagents at work, listed on the phone](docs/media/running-demo.gif)
 
-**Three apps, one engine:** a trip map, a pixel studio, and a shop board, each a folder of plain web files. You build
+**Three apps, one engine:** a race plan, a pixel studio, and a shop board, each a folder of plain web files. You build
 them up by chatting, and change them by hand at the same time. ([MP4](docs/media/three-apps.mp4))
 
-![A chat plans a trip on a map, draws a mascot, and makes a shop board; changes on the phone show on the laptop](docs/media/three-apps.gif)
+![A chat plans a race with its pace and food, draws a mascot, and makes a shop board; changes on the phone show on the laptop](docs/media/three-apps.gif)
 
 ## How it works
 
@@ -84,7 +84,7 @@ client gets the same changes from the same feed, so they cannot disagree.
 | [Design](docs/design/v2/README.md)                 | why it is built this way, with the experiments behind each decision            |
 
 Examples to copy: [`examples/basic`](examples/basic) (the chat, with tools and workflows),
-[`examples/apps`](examples/apps) (three custom UIs: a trip, pixel art, a shop board), and
+[`examples/apps`](examples/apps) (three custom UIs: a race, pixel art, a shop board), and
 [`examples/canvas`](examples/canvas) (one more: a board of notes).
 
 ## Status

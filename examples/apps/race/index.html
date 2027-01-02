@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Race</title>
+<link rel="stylesheet" href="/tiny.css">
+<link rel="stylesheet" href="view.css">
+</head>
+<body>
+<p id="hint">Ask for a plan in the chat: "Plan my race", with the race and how you train.</p>
+<main id="plan" hidden>
+	<header>
+		<div>
+			<h1 id="title">Race</h1>
+			<p id="when"></p>
+		</div>
+		<div id="goal">
+			<button type="button" id="faster" aria-label="5 minutes faster">−</button>
+			<strong id="time"></strong>
+			<button type="button" id="slower" aria-label="5 minutes slower">+</button>
+		</div>
+	</header>
+	<svg id="hill" role="img" aria-label="The course from the side"></svg>
+	<section id="legs" aria-label="The way, point by point"></section>
+	<section id="food">
+		<h2>Eat and drink</h2>
+		<div id="hours"></div>
+		<p id="total"></p>
+		<div id="fuel"></div>
+	</section>
+	<section id="tasks" aria-label="Before the race"></section>
+</main>
+<p id="error" role="alert" hidden></p>
+<script type="module" src="view.js"></script>
+</body>
+</html>

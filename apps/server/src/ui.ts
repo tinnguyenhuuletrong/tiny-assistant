@@ -8,7 +8,7 @@
  *
  * You and the model may change the documents at the same time. Commits run one after the other, and the model's follow
  * "push without pull" part by part: per chat, `tiny.ui.unseen` has the paths you changed since the model's last
- * `ui_read` (`places/market/day`). A write of the model that touches one of them is refused; the rest pass.
+ * `ui_read` (`fuel/gel-1/at`). A write of the model that touches one of them is refused; the rest pass.
  */
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";

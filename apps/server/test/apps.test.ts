@@ -63,47 +63,44 @@ async function docs(id: number): Promise<any> {
 	return Object.fromEntries(Object.entries(value.docs).map(([key, doc]) => [key.replace("ui.", ""), doc]));
 }
 
-test("trip: swapping days moves every place at once, and never undoes a move of yours", async () => {
-	const id = await open("trip");
-	const place = (name: string, day: number): Call => [
-		"addPlace",
-		{ id: name, name, icon: "🌷", lat: 11.9, lon: 108.4, day, time: "09:00" },
+test("race: a change of the whole fuel plan is one step, and never undoes a move of yours", async () => {
+	const id = await open("race");
+	const gel = (name: string, at: number): Call => ["addFuel", { id: name, name: "Gel", icon: "🍯", at, carbs: 25 }];
+	const course = [
+		[0, 800],
+		[5, 1000],
+		[10, 800],
 	];
+	const race = { title: "Hill 10K", date: "2027-03-14", start: "06:30", goal: 90 };
 	const errors = await ai(
 		id,
-		[["setTrip", { title: "Da Lat", days: ["Town", "Falls", "Gardens"] }]],
+		[["setRace", { ...race, course: [[1, 800], ...course] }]],
+		[["setRace", { ...race, course }]],
 		[
-			[
-				"drawArea",
-				{
-					id: "lake",
-					kind: "lake",
-					points: [
-						[11.9, 108.4],
-						[11.91, 108.41],
-						[11.9, 108.42],
-					],
-				},
-			],
-			place("market", 1),
-			place("datanla", 2),
-			place("valley", 3),
-			place("late", 4),
+			["addPoint", { id: "top", name: "Top", kind: "top", km: 5, up: 200, down: 0 }],
+			["addPoint", { id: "far", name: "Far", kind: "aid", km: 11, up: 0, down: 0 }],
+			gel("a", 30),
+			gel("b", 55),
+			gel("c", 80),
+			gel("d", 100),
 		],
 	);
-	expect(errors).toEqual(["the trip has 3 days"]);
+	expect(errors).toEqual(["the km of `course` start at 0 and go up", "the course is 10 km", "the goal is 90 minutes"]);
 
-	// You move a place the swap would move too: the AI must read first. Another place of yours is no reason to wait.
-	await service.act(id, "movePlace", { id: "valley", day: 2 });
-	expect(await ai(id, [["swapDays", { a: 2, b: 3 }]])).toEqual([expect.stringContaining('"places/valley/day":2')]);
-	expect((await docs(id)).trip.days).toEqual(["Town", "Falls", "Gardens"]);
-	expect(await ai(id, [["movePlace", { id: "market", time: "19:00" }]])).toEqual([]);
-	expect(await ai(id, [["read"]], [["swapDays", { a: 2, b: 3 }]])).toEqual([]);
+	// You move a gel the AI would move too: it must read first. Your new goal is no reason to wait.
+	await service.act(id, "moveFuel", { id: "b", at: 60 });
+	await service.act(id, "setGoal", { goal: 100 });
+	expect(await ai(id, [["shiftFuel", { from: 50, by: 10 }]])).toEqual([expect.stringContaining('"fuel/b/at":60')]);
+	expect((await docs(id)).fuel.c.at).toBe(80);
+	expect(await ai(id, [["moveFuel", { id: "a", at: 25 }]])).toEqual([]);
+	expect(
+		await ai(id, [["read"]], [["shiftFuel", { from: 50, by: 10 }]], [["shiftFuel", { from: 0, by: -30 }]]),
+	).toEqual(["that is before the start"]);
 
-	const { trip, places } = await docs(id);
-	expect(trip.days).toEqual(["Town", "Gardens", "Falls"]);
-	expect([places.market.day, places.datanla.day, places.valley.day]).toEqual([1, 3, 3]);
-	expect(places.market.time).toBe("19:00");
+	const now = await docs(id);
+	expect([now.fuel.a.at, now.fuel.b.at, now.fuel.c.at]).toEqual([25, 70, 90]);
+	expect(now.race.goal).toBe(100);
+	expect(now.points.top).toEqual({ name: "Top", kind: "top", km: 5, up: 200, down: 0, stop: 0, cutoff: "", note: "" });
 });
 
 test("pixel: you paint one row while the AI paints others; on the same row yours stays", async () => {
