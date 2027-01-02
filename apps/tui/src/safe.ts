@@ -5,7 +5,7 @@
  */
 
 /** C0 controls except tab and newline, DEL, and C1 controls (ESC starts every sequence; 0x9b is a one-byte CSI). */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: finding control characters is the point.
+// eslint-disable-next-line no-control-regex -- finding control characters is the point.
 const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
 export function terminalSafe(text: string): string {

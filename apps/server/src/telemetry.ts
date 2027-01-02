@@ -1,6 +1,6 @@
 /**
  * Claude Code's OpenTelemetry export (https://code.claude.com/docs/en/monitoring-usage), for both ways tiny runs
- * Claude Code: the Claude Code engine (the Agent SDK, one open `claude` process per chat, given `telemetryEnv` with
+ * Claude Code: the Claude Code engine (one open `claude` process per chat, given `telemetryEnv` with
  * the process's tags) and the `claude-code` model provider of Tiny chats (pi-claude-code, one `claude -p` process per model
  * call, which inherits the daemon's environment: `enableDaemonTelemetry`).
  */

@@ -36,6 +36,7 @@ class Daemon {
 	#errors = "";
 
 	constructor(args: string[] = []) {
+		// eslint-disable-next-line @typescript-eslint/no-this-alias -- the signals go to the one that runs
 		current = this;
 		this.#process = Bun.spawn([process.execPath, join(import.meta.dir, "daemon.ts"), ...args], {
 			env: process.env,

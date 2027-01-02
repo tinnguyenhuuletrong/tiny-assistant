@@ -1,6 +1,6 @@
 /**
  * The engines this daemon offers. `pi` is built in (the Harness runs it); the rest are vendor CLIs, one module each:
- * `claude-code.ts` (the Agent SDK) and `agy/` (ACP). A new one (Codex, Gemini CLI, ...) is added in `createEngines`.
+ * `claude-code/` (the JSON lines of `claude -p`) and `agy/` (ACP). A new one (Codex, Gemini CLI, ...) is added in `createEngines`.
  */
 import { join } from "node:path";
 import type { EngineInfo, MediaSupport } from "@tiny/core/protocol";

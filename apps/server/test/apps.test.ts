@@ -56,7 +56,7 @@ async function ai(id: number, ...steps: Call[][]): Promise<string[]> {
 		.map((result) => result.content[0]!.text);
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: each app has its own documents
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each app has its own documents
 async function docs(id: number): Promise<any> {
 	const { value, stop } = await service.follow(id, () => {});
 	stop();

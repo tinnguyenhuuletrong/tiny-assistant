@@ -1,4 +1,4 @@
-// A stand-in for `claude -p` with JSON lines on stdin and stdout, for both drivers, driven by the message's text:
+// A stand-in for `claude -p` with JSON lines on stdin and stdout, driven by the message's text:
 //
 //   serve   leaves a command running; 200 ms later the command ends and Claude Code begins a turn by itself
 //           ("serve until told": once the file $FAKE_CLAUDE_LOG.end is there)

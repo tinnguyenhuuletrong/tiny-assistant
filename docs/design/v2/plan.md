@@ -165,7 +165,7 @@ Today the vendor code is already in few places (`engines/claude-code.ts`, `mcp/b
      turn.ts             the durable turn task (today agent.ts): same for every vendor
      claude-code/
        index.ts          implements Vendor
-       sdk.ts            the ONLY file that imports @anthropic-ai/claude-agent-sdk
+       cli.ts, wire.ts   the process and its JSON lines (the Agent SDK is gone)
        translate.ts      SDK messages -> TurnEvent
        connectors.ts     our MCP -> in-process SDK servers (today mcp/bridge.ts)
        telemetry.ts      Claude Code's OTEL settings (today telemetry.ts)
@@ -245,7 +245,7 @@ is a new folder.
 - **A smoke script per vendor** for the live check; it also refreshes the fixtures.
 - **Tolerant translators.** An unknown event becomes a `notice`, never a crash, so a new CLI version degrades the view
   instead of breaking the chat.
-- **Pin what we can.** npm packages are pinned (Agent SDK `0.3.348` today). CLIs update themselves; `check()` catches it.
+- **Pin what we can.** npm packages are pinned. CLIs update themselves; `check()` catches it.
 
 ## 6. Context: what you see is what is sent (kind A)
 

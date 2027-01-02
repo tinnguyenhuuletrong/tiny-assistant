@@ -4,8 +4,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cpSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { AssistantClient } from "@tiny/core";
 import type { DeltaOp } from "@tiny/core/protocol";
 import { connect, type UIDocs } from "@tiny/core/view";
@@ -14,7 +12,7 @@ import { createChatToolsBridge } from "../src/mcp/bridge.ts";
 import { startServer } from "../src/server.ts";
 import type { AssistantService } from "../src/service.ts";
 import { changedPaths } from "../src/ui.ts";
-import { type Fixture, fixture, until } from "./helpers.ts";
+import { asker, type Fixture, fixture, until } from "./helpers.ts";
 
 type Board = { notes: Record<string, { text: string; x: number; y: number; color: string }> };
 type Result = { isError: boolean; content: { text: string }[] };
@@ -303,13 +301,12 @@ export default defineUI({
 		const session = await service.createSession({});
 		const bridge = createChatToolsBridge(service.chatTools(session.id));
 		expect(bridge.name).toBe("tiny");
-		const [near, far] = InMemoryTransport.createLinkedPair();
-		await (bridge.instance as unknown as { connect(transport: unknown): Promise<void> }).connect(far);
-		const client = new Client({ name: "claude", version: "1" });
-		await client.connect(near);
+		const ask = asker(bridge);
 		// Claude Code shows its model only the names of these tools at first: this says what they are for.
-		expect(client.getInstructions()).toContain("do it there with the `ui_*` tools");
-		expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
+		expect((await ask("initialize", { protocolVersion: "2025-11-25" })).instructions).toContain(
+			"do it there with the `ui_*` tools",
+		);
+		expect(((await ask("tools/list")).tools as { name: string }[]).map((tool) => tool.name)).toEqual([
 			"ui_read",
 			"ui_addNote",
 			"ui_addImage",
@@ -317,11 +314,10 @@ export default defineUI({
 			"ui_moveNote",
 			"ui_removeNote",
 		]);
-		await client.callTool({ name: "ui_addNote", arguments: { id: "c", text: "from Claude Code", x: 0, y: 0 } });
+		await ask("tools/call", { name: "ui_addNote", arguments: { id: "c", text: "from Claude Code", x: 0, y: 0 } });
 		expect((await board(session.id)).notes.c?.text).toBe("from Claude Code");
-		const refused = await client.callTool({ name: "ui_moveNote", arguments: { id: "nope", x: 0, y: 0 } });
+		const refused = await ask("tools/call", { name: "ui_moveNote", arguments: { id: "nope", x: 0, y: 0 } });
 		expect(refused).toMatchObject({ isError: true, content: [{ text: 'no note "nope"' }] });
-		await client.close();
 	});
 
 	test("over HTTP: POST /api/sessions/:id/act", async () => {

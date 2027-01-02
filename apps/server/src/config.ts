@@ -63,8 +63,6 @@ export type Config = {
 	claude: {
 		/** `claude` executable, a name on the PATH or a path. */
 		command: string;
-		/** What runs it: the Claude Agent SDK, or the plain CLI over its JSON lines. */
-		driver: "sdk" | "cli";
 		permissionMode: "default" | "acceptEdits" | "bypassPermissions" | "plan" | "dontAsk" | "auto";
 		/**
 		 * `minimal`: Claude Code's own prompt and tools, the project's CLAUDE.md and settings, tiny's MCP servers.
@@ -148,6 +146,7 @@ const ConfigFile = obj({
 	claude: opt(
 		obj({
 			command: opt(str({ minLength: 1 })),
+			// No longer used: what settings files of before still say.
 			driver: opt(oneOf(["sdk", "cli"])),
 			permissionMode: opt(oneOf(["default", "acceptEdits", "bypassPermissions", "plan", "dontAsk", "auto"])),
 			setup: opt(oneOf(["minimal", "full"])),
@@ -370,7 +369,6 @@ export function parseConfig(
 		agy: { command: file.agy?.command ?? "agy" },
 		claude: {
 			command: file.claude?.command ?? (env.PI_CLAUDE_CODE_COMMAND || "claude"),
-			driver: file.claude?.driver ?? "sdk",
 			permissionMode: file.claude?.permissionMode ?? "bypassPermissions",
 			setup: file.claude?.setup ?? "minimal",
 			chrome: chrome === "settings" ? undefined : chrome === "on" || chrome === true,

@@ -13,7 +13,7 @@ const api = (studio: Studio) => new AssistantClient({ baseUrl: studio.url, clien
 
 /** Resolves when the daemon has a chat like this. */
 async function chat(studio: Studio, like: "idle" | "waiting" | "any") {
-	for (const end = Date.now() + 5 * 60_000; Date.now() < end; ) {
+	for (const end = Date.now() + 5 * 60_000; Date.now() < end;) {
 		const client = api(studio);
 		await client.loadState();
 		const last = client.state?.sessions.toSorted((a, b) => b.updatedAt - a.updatedAt)[0];

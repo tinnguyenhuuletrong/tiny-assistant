@@ -161,7 +161,7 @@ export function createAgyEngine(options: AgyEngineOptions): Engine {
 			yield* cli.turn(input);
 		} catch (error) {
 			if (input.signal.aborted) throw error;
-			throw new Error(explain(error, cli.stderr()));
+			throw new Error(explain(error, cli.stderr()), { cause: error });
 		}
 	}
 

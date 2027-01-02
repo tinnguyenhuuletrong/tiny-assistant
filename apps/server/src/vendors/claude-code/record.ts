@@ -5,15 +5,15 @@
  *   echo-turn.jsonl    a Bash call and the answer
  *   steer-turn.jsonl   a message sent while a Bash call runs: it goes into the running turn
  *
- * Each line is `{ "in": <user message sent> }` or `{ "out": <SDK message> }`, in order. Paths, ids of the account,
+ * Each line is `{ "in": <user message sent> }` or `{ "out": <its message> }`, in order. Paths, ids of the account,
  * and the like are replaced, so the files can be committed.
  */
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
-import { query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Inbox, type SteerMessage, type TurnEvent } from "../types.ts";
+import { type RunClaude, runCli } from "./cli.ts";
 import { createClaudeCodeEngine } from "./index.ts";
 
 const MODEL = "claude-haiku-5-5";
@@ -21,15 +21,14 @@ const folder = realpathSync(mkdtempSync(join(tmpdir(), "tiny-record-")));
 
 async function record(name: string, prompt: string, steer?: { after: (event: TurnEvent) => boolean; text: string }) {
 	const lines: unknown[] = [];
-	const recording: typeof query = (params) => {
-		const input = params.prompt as AsyncIterable<SDKUserMessage>;
+	const recording: RunClaude = (params) => {
 		const logged = (async function* () {
-			for await (const message of input) {
+			for await (const message of params.prompt) {
 				lines.push({ in: message });
 				yield message;
 			}
 		})();
-		const turn = query({ ...params, prompt: logged });
+		const turn = runCli({ ...params, prompt: logged });
 		const out = (async function* () {
 			for await (const message of turn) {
 				lines.push({ out: message });
@@ -40,7 +39,6 @@ async function record(name: string, prompt: string, steer?: { after: (event: Tur
 	};
 	const engine = createClaudeCodeEngine({
 		command: "claude",
-		driver: "sdk",
 		idleMs: 0,
 		permissionMode: "bypassPermissions",
 		setup: "minimal",

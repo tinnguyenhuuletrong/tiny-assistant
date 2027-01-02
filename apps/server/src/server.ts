@@ -22,7 +22,7 @@ import { authorize, TokenGuard } from "./auth.ts";
 import { McpSignInNeeded, serverFingerprint } from "./mcp/connection.ts";
 import { Sandbox, siteOf } from "./mcp/sandbox.ts";
 import { callbackPage, MCP_CALLBACK_PATH } from "./mcp/sign-in.ts";
-import { type ViewPage, viewMayCall } from "./mcp/views.ts";
+import { viewMayCall, type ViewPage } from "./mcp/views.ts";
 import { type AssistantService, HttpError } from "./service.ts";
 import { FILE_REF } from "./ui.ts";
 

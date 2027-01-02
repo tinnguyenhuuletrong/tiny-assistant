@@ -9,6 +9,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { MutableModels } from "@earendil-works/pi-ai/models";
 import {
+	AgentDoc as PiAgentDoc,
 	type AgentState,
 	type Conversation,
 	type ConversationView,
@@ -17,7 +18,6 @@ import {
 	defineExtension,
 	Harness,
 	LiveDoc,
-	AgentDoc as PiAgentDoc,
 	type Registry,
 } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -55,10 +55,10 @@ import {
 } from "@tiny/core/protocol";
 import {
 	AgentDoc,
+	agentDocOps,
 	AgentNotice,
 	AgentSubagentEntry,
 	type AgentTaskDef,
-	agentDocOps,
 	createAgentExtension,
 	createAgentTask,
 	type MidTurn,
@@ -69,8 +69,8 @@ import {
 import {
 	type Attachment,
 	attachmentInfo,
-	type PreparedAttachment,
 	prepareAttachments,
+	type PreparedAttachment,
 	UploadStore,
 	userContent,
 	userEntryData,

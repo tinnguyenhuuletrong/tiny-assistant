@@ -25,19 +25,21 @@ bundle: ## single-file TUI in dist/tiny-tui.js
 check: format lint typecheck test ## format, then lint + typecheck + tests (run before every commit)
 
 ci: ## like check, but only verifies: fails on unformatted code instead of fixing it
-	bunx biome ci .
+	bun fmt --check
+	bun run lint
 	bun run typecheck
 	bun test
 
-lint: ## biome lint (also fails on unformatted code)
-	bunx biome check .
+lint: ## bun lint
+	bun run lint
 
-format: ## biome: format, sort imports, apply safe fixes
-	bunx biome check --write .
+format: ## bun fmt (also sorts imports), then the lint fixes that are safe
+	bun fmt
+	bun run lint --fix
 
 fix: format ## alias for format
 
-typecheck: ## tsc in every package
+typecheck: ## bun check in every package
 	bun run typecheck
 
 test: ## bun test

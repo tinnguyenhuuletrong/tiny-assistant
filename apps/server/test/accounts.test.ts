@@ -28,7 +28,6 @@ function cli(name: string, out: string, code = 0) {
 
 const claude = (command: string) =>
 	createClaudeCodeEngine({
-		driver: "sdk",
 		idleMs: 60_000,
 		command,
 		permissionMode: "default",

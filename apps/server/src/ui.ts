@@ -15,10 +15,10 @@ import { isAbsolute, join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
-	type DocToken,
 	defineDoc,
 	defineExtension,
 	defineTool,
+	type DocToken,
 	type Registry,
 	section,
 	type Tx,
@@ -46,7 +46,7 @@ export function imageType(bytes: Uint8Array): "png" | "jpg" | "webp" | "gif" | u
 	return undefined;
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: a UI document's type is the user's
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a UI document's type is the user's
 type AnyDocToken = DocToken<any, any>;
 
 /**

@@ -1,5 +1,5 @@
 import { h } from "../../lib/dom.ts";
-import { PALETTES, palette, pickPalette } from "../../lib/palette.ts";
+import { palette, PALETTES, pickPalette } from "../../lib/palette.ts";
 import { buddy } from "../ui/Buddy.ts";
 import { type DialogHandle, openDialog } from "../ui/Dialog.ts";
 

@@ -4,20 +4,11 @@
  *
  * Input is streamed. Each message has a uuid and a result lists the uuids it answered, so a turn of tiny goes on until
  * its message, and every one sent meanwhile (steering), is answered. Only this file and `translate.ts` know the wire
- * format. What runs the CLI is the Agent SDK's `query`, or `cli.ts` without the SDK.
+ * format. `cli.ts` runs the CLI.
  */
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
-import type {
-	CanUseTool,
-	McpSdkServerConfigWithInstance,
-	Options,
-	PermissionResult,
-	SDKMessage,
-	SDKUserMessage,
-	StopHookInput,
-} from "@anthropic-ai/claude-agent-sdk";
 import { isImage } from "@tiny/core/media";
 import type {
 	AgentBackground,
@@ -29,17 +20,25 @@ import type {
 } from "@tiny/core/protocol";
 import { promptWithAttachments } from "../../attachments.ts";
 import {
-	CHAT_TOOLS_SERVER,
 	createChatToolsBridge,
 	createMcpBridge,
 	type DuplicateServer,
 	duplicateServers,
 	duplicateWarning,
 } from "../../mcp/bridge.ts";
+import type { LocalMcpServer } from "../../mcp/local-server.ts";
 import type { LiveCli } from "../live.ts";
 import { emptyUsage, sumUsage, type TurnEvent, type TurnInput } from "../types.ts";
 import type { ClaudeQuery, RunClaude } from "./cli.ts";
 import { ClaudeTranslator } from "./translate.ts";
+import type {
+	CanUseTool,
+	ClaudeMessage,
+	ClaudeOptions,
+	ClaudeUserMessage,
+	PermissionResult,
+	StopHookInput,
+} from "./wire.ts";
 import { ClaudeWork } from "./work.ts";
 
 /** How long a stopped turn may take to end before its process is ended instead. */
@@ -47,7 +46,7 @@ const STOP_MS = 5000;
 
 const EFFORT = { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "xhigh" } as const;
 
-/** What tiny reads of a frame beyond the SDK's types. */
+/** What tiny reads of a frame beyond the types of `wire.ts`. */
 type Frame = Record<string, unknown> & { type: string; subtype?: string };
 
 /** A subagent's summary is its whole report, which its card shows. */
@@ -87,9 +86,9 @@ export class ClaudeSession implements LiveCli {
 	readonly #details = new Map<string, McpToolDetails>();
 	readonly #directories = new Set<string>();
 
-	#input: SDKUserMessage[] = [];
+	#input: ClaudeUserMessage[] = [];
 	#inputWaiting: (() => void) | undefined;
-	#frames: SDKMessage[] = [];
+	#frames: ClaudeMessage[] = [];
 	#frameWaiting: (() => void) | undefined;
 	#failure: unknown;
 	#open = true;
@@ -120,7 +119,7 @@ export class ClaudeSession implements LiveCli {
 	constructor(
 		run: RunClaude,
 		/** What does not depend on the turn: the executable, environment, settings, and permissions. */
-		base: Options,
+		base: ClaudeOptions,
 		input: TurnInput,
 		options: {
 			chrome: boolean | undefined;
@@ -146,31 +145,19 @@ export class ClaudeSession implements LiveCli {
 			options: {
 				...base,
 				cwd: input.cwd ?? homedir(),
-				extraArgs: chrome === undefined ? {} : { [chrome ? "chrome" : "no-chrome"]: null },
+				...(chrome === undefined ? {} : { chrome }),
 				// Attached files live in tiny's data folder: let Claude Code's tools reach them in any permission mode.
 				...(this.#directories.size > 0 ? { additionalDirectories: [...this.#directories] } : {}),
 				mcpServers: this.#servers(input),
-				includePartialMessages: true,
 				...(input.resume ? { resume: input.resume } : {}),
 				...(this.#model ? { model: this.#model } : {}),
 				...(input.thinking === "off"
-					? { thinking: { type: "disabled" } as const }
+					? { thinkingOff: true }
 					: input.thinking
 						? { effort: EFFORT[input.thinking] }
 						: {}),
 				canUseTool: this.#canUseTool,
-				hooks: {
-					Stop: [
-						{
-							hooks: [
-								async (stop) => {
-									this.#setSchedules((stop as StopHookInput).session_crons ?? []);
-									return {};
-								},
-							],
-						},
-					],
-				},
+				onStop: (stop) => this.#setSchedules(stop.session_crons ?? []),
 				stderr: (data) => {
 					this.#stderr.push(data);
 					if (this.#stderr.length > 50) this.#stderr.shift();
@@ -372,7 +359,7 @@ export class ClaudeSession implements LiveCli {
 
 	// ---- input ----
 
-	async *#messages(): AsyncGenerator<SDKUserMessage> {
+	async *#messages(): AsyncGenerator<ClaudeUserMessage> {
 		while (this.#open) {
 			while (this.#input.length > 0) yield this.#input.shift()!;
 			await new Promise<void>((resolve) => {
@@ -381,7 +368,7 @@ export class ClaudeSession implements LiveCli {
 		}
 	}
 
-	#send(message: SDKUserMessage): void {
+	#send(message: ClaudeUserMessage): void {
 		this.#input.push(message);
 		this.#inputWaiting?.();
 	}
@@ -403,7 +390,7 @@ export class ClaudeSession implements LiveCli {
 		const servers = mcpKey(input);
 		if (servers !== this.#mcpKey) {
 			// Claude Code keeps the tools of a server it already has: take them all away first.
-			await this.#query.setMcpServers({});
+			await this.#query.setMcpServers([]);
 			await this.#query.setMcpServers(this.#servers(input));
 			this.#mcpKey = servers;
 		}
@@ -413,12 +400,12 @@ export class ClaudeSession implements LiveCli {
 			await this.#query.applyFlagSettings({ permissions: { additionalDirectories: [...this.#directories] } });
 	}
 
-	#servers(input: TurnInput): Record<string, McpSdkServerConfigWithInstance> {
+	#servers(input: TurnInput): LocalMcpServer[] {
 		const onResult = (toolCallId: string, details: McpToolDetails) => void this.#details.set(toolCallId, details);
-		return {
-			...Object.fromEntries(input.mcp.map((server) => [server.name, createMcpBridge(server, onResult)])),
-			...(input.tools.length > 0 ? { [CHAT_TOOLS_SERVER]: createChatToolsBridge(input.tools) } : {}),
-		};
+		return [
+			...input.mcp.map((server) => createMcpBridge(server, onResult)),
+			...(input.tools.length > 0 ? [createChatToolsBridge(input.tools)] : []),
+		];
 	}
 
 	// ---- output ----
@@ -446,13 +433,13 @@ export class ClaudeSession implements LiveCli {
 		if (work.length > 0) this.#events.lost(work);
 	}
 
-	#receive(message: SDKMessage): void {
+	#receive(message: ClaudeMessage): void {
 		this.#work.receive(message as unknown as Frame);
 		this.#route(message);
 	}
 
 	/** Hand a frame to the turn it belongs to. One that no turn took comes here again when the turn is over. */
-	#route(message: SDKMessage): void {
+	#route(message: ClaudeMessage): void {
 		const frame = message as unknown as Frame;
 		if (taggedWith(frame).length > 0) this.#tagsMessages = true;
 		if (frame.type === "system" && frame.subtype === "init") this.#working = this.#started = true;
@@ -477,7 +464,7 @@ export class ClaudeSession implements LiveCli {
 	}
 
 	/** The next frame of the turn; undefined once the process is gone. */
-	async #next(signal: AbortSignal): Promise<SDKMessage | undefined> {
+	async #next(signal: AbortSignal): Promise<ClaudeMessage | undefined> {
 		for (;;) {
 			signal.throwIfAborted();
 			const message = this.#frames.shift();
@@ -598,7 +585,7 @@ function taggedWith(frame: Frame): string[] {
 }
 
 /** A message as content blocks: the text (with every file's path), then images and PDFs as Claude takes them. */
-function userMessage(prompt: string, attachments: TurnInput["attachments"], uuid: string): SDKUserMessage {
+function userMessage(prompt: string, attachments: TurnInput["attachments"], uuid: string): ClaudeUserMessage {
 	const content: unknown[] = [{ type: "text", text: promptWithAttachments(prompt, attachments) }];
 	for (const attachment of attachments) {
 		const inline = attachment.inline;
@@ -615,10 +602,10 @@ function userMessage(prompt: string, attachments: TurnInput["attachments"], uuid
 	}
 	return {
 		type: "user",
-		message: { role: "user", content: content as SDKUserMessage["message"]["content"] },
+		message: { role: "user", content },
 		parent_tool_use_id: null,
 		origin: { kind: "human" },
-		uuid: uuid as SDKUserMessage["uuid"] & string,
+		uuid,
 	};
 }
 

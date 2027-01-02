@@ -30,7 +30,7 @@ charts from Claude Code's subagents or claude.ai connectors.
 
 |                                 | Tiny chat                                | Claude Code chat                                 |
 | ------------------------------- | ---------------------------------------- | ------------------------------------------------ |
-| Who runs the turn and the tools | tiny (pi-durable)                        | Claude Code, through the Agent SDK               |
+| Who runs the turn and the tools | tiny (pi-durable)                        | Claude Code, through `claude -p`                 |
 | How it reaches Claude           | `claude -p`, only for the model's answer | the `claude` program runs everything             |
 | MCP today                       | none                                     | Claude Code's own, text only                     |
 | MCP after this                  | our MCP layer                            | our MCP layer, next to Claude Code's own servers |
@@ -70,7 +70,7 @@ charts from Claude Code's subagents or claude.ai connectors.
 
 **In Tiny chats** each server is a pi-durable extension in the registry that `assistant/tools` already uses.
 
-**In Claude Code chats** each server is passed to the Agent SDK as an in-process MCP server, with its instructions. Each
+**In Claude Code chats** each server is given to Claude Code as an MCP server inside tiny, with its instructions. Each
 call carries Claude's tool call id, so we know which tool card the result belongs to.
 
 ### The same server twice
