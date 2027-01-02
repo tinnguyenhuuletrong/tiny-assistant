@@ -59,6 +59,10 @@
         "unified": "^11.0.5",
       },
     },
+    "examples/apps": {
+      "name": "@tiny/example-apps",
+      "version": "0.1.0",
+    },
     "examples/basic": {
       "name": "@tiny/example-basic",
       "version": "0.1.0",
@@ -231,6 +235,8 @@
     "@smithy/types": ["@smithy/types@4.21.0", "", { "dependencies": { "tslib": "^2.6.2" } }, "sha512-4zXqqxCPZFUQ5ByaqaCrMCiaKo2aJ7df05sVEy+hdWMtDzNXIkPoy8S0ZpgYZSrBAii/3YtLAAkfq92lNeEd0g=="],
 
     "@tiny/core": ["@tiny/core@workspace:packages/core"],
+
+    "@tiny/example-apps": ["@tiny/example-apps@workspace:examples/apps"],
 
     "@tiny/example-basic": ["@tiny/example-basic@workspace:examples/basic"],
 

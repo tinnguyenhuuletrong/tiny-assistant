@@ -2,8 +2,9 @@
  * Records the demos in docs/media: `bun record.ts <demo>…`, or no name to see them. Needs Chrome and ffmpeg. The daemon
  * is started here with an empty data folder, so none of your own chats are in the picture.
  */
+import type { FrameLocator } from "playwright-core";
 import { AssistantClient } from "../../packages/core/src/index.ts";
-import { Studio } from "./studio.ts";
+import { joinVideos, Studio } from "./studio.ts";
 
 const ENTER = "\r";
 const pause = (ms: number) => Bun.sleep(ms);
@@ -34,6 +35,119 @@ const WEATHER = {
 /** Work long enough to see: each helper reads, then checks. */
 const HELPERS =
 	"Use two subagents at the same time. One checks every city in src/cities.ts against what it knows, the other looks for bugs in src/cli.ts and runs it with three cities. Then sum up both in three lines.";
+
+const example = (path: string) => Bun.file(new URL(`../../examples/apps/${path}`, import.meta.url)).text();
+const [COURSE, WEEK] = await Promise.all([example("race/course.csv"), example("shop/week.csv")]);
+
+/** Scrolls smoothly to a part of the app. */
+const scroll = (view: FrameLocator, to: string, block: string) =>
+	view.locator(to).evaluate((element, block) => {
+		element.scrollIntoView({ behavior: "smooth", block: block as ScrollLogicalPosition });
+	}, block);
+
+type App = {
+	name: string;
+	title: string;
+	/** Its project: without one a chat works in your home folder, and the picture would show its path. */
+	project: [name: string, files: Record<string, string>];
+	/** What you ask, from the phone and then from the laptop. */
+	asks: [string, string];
+	/** Brings what the second answer made into the picture, if it is further down. */
+	show?(view: FrameLocator): Promise<void>;
+	/** What you change by hand on the phone; the laptop follows. */
+	change(view: FrameLocator): Promise<void>;
+};
+
+const APPS: App[] = [
+	{
+		name: "race",
+		title: "Pine Ridge 21K",
+		project: ["my-race", { "course.csv": COURSE }],
+		// The runner and the race are made up.
+		asks: [
+			"Plan my race from course.csv: Pine Ridge 21K, 14 March 2027, 06:30. Pace, food, and my last week. I run 30 km a week, marathon 4:30, 65 kg.",
+			"It will be 30 degrees. Go slower, and add water and salt.",
+		],
+		async show(view) {
+			await scroll(view, "#food", "center");
+			await pause(2500);
+			await scroll(view, "#title", "center");
+			await pause(900);
+		},
+		async change(view) {
+			for (let times = 0; times < 3; times++) {
+				await view.locator("#slower").tap();
+				await pause(600);
+			}
+		},
+	},
+	{
+		name: "pixel",
+		title: "Mascot",
+		project: ["our-mascot", {}],
+		asks: ["Draw our mascot: a white chicken on a sunny green hill.", "Make it hop, in three frames, and play it."],
+		async change(view) {
+			const picture = view.locator("#picture");
+			const { width } = (await picture.boundingBox())!;
+			for (const step of [2, 3, 4, 5]) await picture.tap({ position: { x: (width * step) / 32, y: (width * 3) / 32 } });
+		},
+	},
+	{
+		name: "shop",
+		title: "Our week",
+		project: ["our-shop", { "week.csv": WEEK }],
+		asks: [
+			"Make a board of week.csv for the team, with a table to correct the numbers in.",
+			"What should we do next? Put three tasks on the board.",
+		],
+		async show(view) {
+			await scroll(view, ".tile.tasks", "center");
+			await pause(2500);
+			await scroll(view, "#title", "center");
+			await pause(900);
+		},
+		async change(view) {
+			const field = view.locator("td input").nth(3);
+			await field.tap();
+			await pause(500);
+			await field.fill("140");
+			await pause(500);
+			await field.press("Enter");
+			await pause(700);
+		},
+	},
+];
+
+const partOf = (app: App) => `three-apps-${app.name}`;
+
+/** The same story for each app: ask on the phone, ask again on the laptop, then change something by hand. */
+async function recordApp(studio: Studio, app: App): Promise<void> {
+	const project = await api(studio).createProject({ path: studio.folder(...app.project) });
+	await api(studio).createSession({ title: app.title, engine: "claude-code", projectId: project.id });
+	const { id } = await chat(studio, "any");
+	const phone = await studio.phone(70, `/s/${id}`);
+	const laptop = await studio.laptop(450, `/s/${id}`, { "tiny.sidebarCollapsed": true, "tiny.chatWidth": 380 });
+	const view = phone.frameLocator("iframe");
+	await studio.record();
+	await pause(500);
+	await phone.tap(".composer-input");
+	await phone.keyboard.type(app.asks[0], { delay: 25 });
+	await phone.tap(".composer-send");
+	await pause(600);
+	await phone.tap(".mobile-tab >> nth=1");
+	await studio.wait(chat(studio, "idle"), 9);
+	await pause(1200);
+	await laptop.click(".composer-input");
+	await laptop.keyboard.type(app.asks[1], { delay: 25 });
+	await laptop.click(".composer-send");
+	await pause(600);
+	await studio.wait(chat(studio, "idle"), 5);
+	await pause(1200);
+	await Promise.all([phone, laptop].map((page) => app.show?.(page.frameLocator("iframe"))));
+	await app.change(view);
+	await pause(1800);
+	await studio.save(partOf(app));
+}
 
 const demos: Record<string, { needs: string; record: () => Promise<void> }> = {
 	"workflow-demo": {
@@ -137,34 +251,18 @@ const demos: Record<string, { needs: string; record: () => Promise<void> }> = {
 				await studio.save("running-demo");
 			}),
 	},
-	"canvas-agy": {
-		needs: "agy, logged in",
-		record: () =>
-			Studio.use("canvas", "ui: canvas\nengines: [agy]", async (studio) => {
-				const first = await api(studio).createSession({ title: "Board", engine: "agy" });
-				await api(studio).act(first.id, "addNote", {
-					id: "ask",
-					text: "We need a mascot: a pixel-art chicken",
-					x: 40,
-					y: 60,
-					color: "blue",
-				});
-				const phone = await studio.phone(70, `/s/${first.id}`);
-				const laptop = await studio.laptop(450, `/s/${first.id}`);
-				await phone.tap(".composer-input");
-				await phone.keyboard.type("Read the board, make the picture the note asks for, and put it next to the note.");
-				await phone.tap(".composer-send");
-				await pause(3000);
-				await chat(studio, "idle");
-				await pause(1500);
-				await phone.tap('.mobile-tab:has-text("Canvas")');
-				await pause(800);
-				// The whole board, on both screens.
-				await phone.frameLocator("iframe").locator('[data-zoom="fit"]').tap();
-				await laptop.frameLocator("iframe").locator('[data-zoom="fit"]').click();
-				await pause(1200);
-				await studio.picture("canvas-agy");
-			}),
+	...Object.fromEntries(
+		APPS.map((app) => [
+			partOf(app),
+			{
+				needs: "Claude Code, logged in",
+				record: () => Studio.use("apps", `ui: ${app.name}`, (studio) => recordApp(studio, app)),
+			},
+		]),
+	),
+	"three-apps": {
+		needs: "the three above: joins them into one video, and removes them",
+		record: () => joinVideos("three-apps", APPS.map(partOf)),
 	},
 };
 
@@ -173,7 +271,7 @@ const unknown = names.filter((name) => !demos[name]);
 if (names.length === 0 || unknown.length > 0) {
 	if (unknown.length > 0) console.error(`No demo named ${unknown.join(", ")}.`);
 	console.log("bun record.ts <demo>…\n");
-	for (const [name, { needs }] of Object.entries(demos)) console.log(`  ${name.padEnd(14)} needs ${needs}`);
+	for (const [name, { needs }] of Object.entries(demos)) console.log(`  ${name.padEnd(17)} needs ${needs}`);
 	process.exit(unknown.length > 0 ? 1 : 0);
 }
 for (const name of names) {

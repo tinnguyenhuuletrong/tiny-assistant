@@ -21,6 +21,7 @@ const COLORS = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p";
 /** Waiting for a model is shown this much faster. */
 const WAIT_SPEED = 4;
 
+type Example = "basic" | "apps";
 type Box = { x: number; y: number; width: number; height: number; radius: number };
 type Frame = { at: number; file: string };
 type Screen = { page: Page; cdp: CDPSession; box: Box; frames: Frame[]; kind: "phone" | "laptop" | "terminal" };
@@ -51,11 +52,11 @@ export class Studio {
 	#terminal: Bun.Subprocess | undefined;
 	#browser: Browser | undefined;
 	#screens: Screen[] = [];
-	#waits: { from: number; to: number }[] = [];
+	#waits: { from: number; to: number; speed: number }[] = [];
 	#started = 0;
 
 	/** A studio for one demo. If the demo fails, pictures of its screens stay, to see why. */
-	static async use(example: "basic" | "canvas", settings: string, demo: (studio: Studio) => Promise<void>) {
+	static async use(example: Example, settings: string, demo: (studio: Studio) => Promise<void>) {
 		const studio = await Studio.#open(example, settings);
 		try {
 			await demo(studio);
@@ -74,7 +75,7 @@ export class Studio {
 	}
 
 	/** Builds the web app and starts the daemon on a copy of an example's folder. */
-	static async #open(example: "basic" | "canvas", settings: string): Promise<Studio> {
+	static async #open(example: Example, settings: string): Promise<Studio> {
 		const studio = new Studio();
 		const assistant = join(studio.root, "assistant");
 		await run(["bun", "run", "web:build"], "Building the web app");
@@ -115,6 +116,7 @@ export class Studio {
 	/** A folder to use as a project, with these files. */
 	folder(name: string, files: Record<string, string>): string {
 		const path = join(this.root, name);
+		mkdirSync(path);
 		for (const [file, text] of Object.entries(files)) {
 			mkdirSync(dirname(join(path, file)), { recursive: true });
 			writeFileSync(join(path, file), text);
@@ -239,17 +241,18 @@ export class Studio {
 		);
 	}
 
-	/** Waits for a model; the video shows it faster. */
-	async wait(until: Promise<unknown>): Promise<void> {
+	/** Waits for a model; the video shows it faster, and in `atMost` seconds. */
+	async wait(until: Promise<unknown>, atMost = Number.POSITIVE_INFINITY): Promise<void> {
 		const from = Date.now() - this.#started;
 		await until;
-		this.#waits.push({ from, to: Date.now() - this.#started });
+		const to = Date.now() - this.#started;
+		this.#waits.push({ from, to, speed: Math.max(WAIT_SPEED, (to - from) / 1000 / atMost) });
 	}
 
 	/** When a moment of the recording happens in the video, in seconds. */
 	#videoTime(at: number): number {
 		let time = at;
-		for (const { from, to } of this.#waits) time -= Math.max(0, Math.min(at, to) - from) * (1 - 1 / WAIT_SPEED);
+		for (const { from, to, speed } of this.#waits) time -= Math.max(0, Math.min(at, to) - from) * (1 - 1 / speed);
 		return time / 1000;
 	}
 
@@ -319,34 +322,7 @@ export class Studio {
 			],
 			"Making the video",
 		);
-		const gif = "fps=12,scale=1000:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];";
-		await run(
-			[
-				"ffmpeg",
-				"-v",
-				"error",
-				"-y",
-				"-i",
-				`${out}.mp4`,
-				"-filter_complex",
-				`${gif}[b][p]paletteuse=dither=none`,
-				`${out}.gif`,
-			],
-			"Making the GIF",
-		);
-	}
-
-	/** A still of the screens as they are now, in `docs/media/<name>.jpg`. */
-	async picture(name: string): Promise<void> {
-		await this.record();
-		await this.save(name);
-		const out = join(MEDIA, name);
-		await run(
-			["ffmpeg", "-v", "error", "-y", "-i", `${out}.mp4`, "-frames:v", "1", "-q:v", "3", `${out}.jpg`],
-			"Making the picture",
-		);
-		rmSync(`${out}.mp4`);
-		rmSync(`${out}.gif`);
+		await makeGif(out);
 	}
 
 	async close(): Promise<void> {
@@ -357,6 +333,31 @@ export class Studio {
 		if (process.env.DEMO_KEEP) return;
 		rmSync(this.root, { recursive: true, force: true });
 	}
+}
+
+async function makeGif(out: string): Promise<void> {
+	const gif = "fps=12,scale=1000:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];";
+	await run(
+		[
+			...["ffmpeg", "-v", "error", "-y", "-i", `${out}.mp4`],
+			...["-filter_complex", `${gif}[b][p]paletteuse=dither=none`, `${out}.gif`],
+		],
+		"Making the GIF",
+	);
+}
+
+/** Puts saved videos one after the other, as `docs/media/<name>.mp4` and `.gif`; the parts go. */
+export async function joinVideos(name: string, parts: string[]): Promise<void> {
+	const files = parts.map((part) => join(MEDIA, part));
+	const list = join(tmpdir(), `${name}.txt`);
+	writeFileSync(list, files.map((file) => `file '${file}.mp4'\n`).join(""));
+	const out = join(MEDIA, name);
+	await run(
+		["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", `${out}.mp4`],
+		"Joining the videos",
+	);
+	await makeGif(out);
+	for (const file of [list, ...files.flatMap((file) => [`${file}.mp4`, `${file}.gif`])]) rmSync(file);
 }
 
 const dots = () =>

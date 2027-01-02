@@ -1,0 +1,254 @@
+/* The race, in the colors of the chat beside it. The hill is a picture: the same in every palette. */
+body {
+	max-width: 900px;
+	margin: 0 auto;
+	padding: 16px;
+	background: var(--tiny-bg);
+	color: var(--tiny-fg);
+	font-family: var(--tiny-font);
+}
+[hidden] {
+	display: none !important;
+}
+#hint {
+	margin-top: 40vh;
+	color: var(--tiny-faint);
+	text-align: center;
+}
+p {
+	margin: 0;
+}
+header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 16px;
+}
+h1 {
+	margin: 0;
+	font: 800 26px / 1.1 var(--tiny-font-display);
+}
+#when {
+	margin-top: 3px;
+	color: var(--tiny-muted);
+	font-size: 13px;
+}
+#goal {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px;
+	border-radius: 99px;
+	background: var(--tiny-surface);
+}
+#goal strong {
+	min-width: 68px;
+	font: 800 26px / 1 var(--tiny-font-display);
+	text-align: center;
+}
+button {
+	height: 40px;
+	min-width: 40px;
+	border: 0;
+	border-radius: 99px;
+	background: none;
+	color: inherit;
+	font: 700 20px var(--tiny-font);
+	cursor: pointer;
+}
+#goal button {
+	background: var(--tiny-fg);
+	color: var(--tiny-bg);
+}
+:focus-visible {
+	outline: 2px solid var(--tiny-accent);
+	outline-offset: 1px;
+}
+
+#hill {
+	display: block;
+	width: 100%;
+	height: 250px;
+	margin: 12px 0;
+	border-radius: 20px;
+	background: #d7effb;
+}
+#hill text {
+	fill: #2c4a1e;
+	font: 700 11px var(--tiny-font);
+}
+.sun {
+	fill: #ffd34d;
+}
+.ground {
+	fill: #a5d384;
+}
+.tree {
+	fill: #6fab4e;
+}
+.way {
+	fill: none;
+	stroke: #fff;
+	stroke-width: 5;
+	stroke-linejoin: round;
+}
+.pole {
+	stroke: #16181f;
+	stroke-width: 2;
+}
+#hill .bite {
+	font-size: 15px;
+}
+#hill .sign {
+	font-size: 19px;
+}
+#hill .clock {
+	fill: #16181f;
+	font-size: 12px;
+}
+
+.leg {
+	display: grid;
+	grid-template-columns: 28px 1fr auto;
+	gap: 8px;
+	padding: 10px 14px;
+	border-radius: 18px;
+	background: var(--tiny-surface);
+}
+.leg + .leg {
+	margin-top: 8px;
+}
+.leg i {
+	font-size: 20px;
+	font-style: normal;
+}
+h2 {
+	margin: 0;
+	font: 700 15px / 1.3 var(--tiny-font-display);
+}
+.leg p,
+.arrive span,
+.item {
+	color: var(--tiny-muted);
+	font-size: 12.5px;
+	line-height: 1.4;
+}
+.leg .note {
+	color: var(--tiny-fg);
+}
+.arrive {
+	text-align: right;
+}
+.arrive strong {
+	display: block;
+	font: 800 20px / 1.1 var(--tiny-font-display);
+}
+.arrive span {
+	display: block;
+	white-space: nowrap;
+}
+.arrive .safe {
+	color: var(--tiny-success);
+}
+.arrive .late,
+.item.late time {
+	color: var(--tiny-danger);
+}
+
+#food,
+#tasks > div {
+	margin-top: 12px;
+	padding: 14px;
+	border-radius: 18px;
+	background: var(--tiny-surface);
+}
+.hour {
+	display: grid;
+	grid-template-columns: 76px 1fr 84px;
+	align-items: center;
+	gap: 8px;
+	margin-top: 7px;
+	font-size: 13px;
+}
+.hour span:last-child {
+	text-align: right;
+}
+.hour div {
+	position: relative;
+	height: 14px;
+	border-radius: 4px;
+	background: var(--tiny-bg);
+}
+.hour b {
+	display: block;
+	height: 100%;
+	border-radius: 4px;
+	background: var(--tiny-accent);
+	transition: width 0.3s;
+}
+/* What the hour needs. */
+.hour u {
+	position: absolute;
+	top: -3px;
+	width: 2px;
+	height: 20px;
+	background: var(--tiny-fg);
+}
+#total {
+	margin: 10px 0;
+	color: var(--tiny-muted);
+	font-size: 12.5px;
+}
+#fuel {
+	display: flex;
+	gap: 8px;
+	margin: 0 -14px;
+	padding: 2px 14px;
+	overflow-x: auto;
+}
+.item {
+	flex: 0 0 138px;
+	box-sizing: border-box;
+	padding: 10px 12px 4px;
+	border: 1px solid var(--tiny-border);
+	border-radius: 16px;
+}
+.item h2 {
+	margin: 2px 0;
+	color: var(--tiny-fg);
+}
+.item div {
+	display: flex;
+	justify-content: space-between;
+	margin: 2px -8px 0;
+}
+
+label {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 40px;
+	font-size: 14px;
+	line-height: 1.3;
+}
+label input {
+	flex: none;
+	width: 22px;
+	height: 22px;
+	accent-color: var(--tiny-fg);
+}
+label input:checked + span {
+	color: var(--tiny-faint);
+	text-decoration: line-through;
+}
+
+#error {
+	position: fixed;
+	right: 12px;
+	bottom: 12px;
+	padding: 8px 12px;
+	border-radius: 12px;
+	background: var(--tiny-danger);
+	color: var(--tiny-bg);
+}

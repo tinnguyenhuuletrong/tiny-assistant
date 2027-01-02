@@ -20,8 +20,10 @@ Your assistant is one folder, `assistant/`. Start from an example:
 ```sh
 cp -R examples/basic assistant     # the chat, with example tools and workflows
 # or
+cp -R examples/apps assistant      # a race plan, a pixel studio, or a shop board beside the chat
+# or
 cp -R examples/canvas assistant    # a canvas beside the chat, which you and the AI both edit
-cp assistant/tiny.example.yaml assistant/tiny.yaml   # optional with basic; with canvas it turns the canvas on
+cp assistant/tiny.example.yaml assistant/tiny.yaml   # optional with basic; with apps and canvas it turns the custom UI on
 make start                         # builds the web app, starts the daemon on http://127.0.0.1:7777
 ```
 
@@ -41,6 +43,7 @@ Open <http://127.0.0.1:7777>. A few things to try:
 | Example                        | What it is                                                                                       |
 | ------------------------------ | ------------------------------------------------------------------------------------------------ |
 | [`basic`](../examples/basic)   | the standard chat, with example tools and workflows; its `tiny.example.yaml` lists every setting |
+| [`apps`](../examples/apps)     | three custom UIs: a race plan, a pixel studio, and a shop board; `ui:` picks one                 |
 | [`canvas`](../examples/canvas) | a custom UI beside the chat: a board of notes that you and the AI both edit                      |
 
 ```text

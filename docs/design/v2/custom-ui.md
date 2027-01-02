@@ -96,12 +96,17 @@ export default defineUI({
 
 **Pulled, never injected.** The AI sees the state only by calling `ui_read`. Two more things keep it right:
 
-1. **Push without pull, kept on the server.** For each chat, tiny remembers the documents' revision as the AI last
-   saw them: after its `ui_read`, and after each of its own writes. An AI write is refused only when _someone else_
-   changed the documents since; the refusal carries the current documents, so the AI can redo its change at once.
-   The AI's own back-to-back writes always pass, also when it sends several at once. No `rev` argument in any tool.
-2. **One line in the system prompt**, shown as a row in the context view: "The user also edits this UI; call
-   `ui_read` before you rely on its state." Plus a **refresh** button in the chat, which sends "refresh".
+1. **Push without pull, part by part, kept on the server.** For each chat, tiny keeps the paths _you_ changed since the
+   AI's last `ui_read` (`board/notes/a/x`), found by comparing the documents before and after each action. An AI write
+   that touches one of them, holds one, or is inside one is refused, stores nothing, and says what is there now; the AI
+   calls `ui_read` and redoes it. Its writes to other parts pass, with a line that says what you changed. Only
+   `ui_read` counts as having seen your changes: an AI often sends several writes at once, and those after a refused
+   one were made without knowing about it. No `rev` argument in any tool.
+   _Changed 2027-01-01._ Before, one counter for all documents refused the first AI write after any change of yours,
+   and let the rest of the same batch through, so they could overwrite you.
+2. **A few lines in the instructions** (`UI_INSTRUCTIONS`; the system prompt, or the MCP server's instructions for
+   vendor CLIs): do what the UI is for there, not in a file, and call `ui_read` before relying on its state. Claude Code
+   shows its model only tool names at first; not told, it drew the pixel app's picture as an SVG file. Plus a **refresh** button in the chat, which sends "refresh".
 
 ## 5. Your actions, from the view
 
@@ -211,4 +216,4 @@ transcript entry for your own actions.
    example in `examples/canvas/`. Done with step 1 (`apps/server/src/ui.ts`, `packages/core/src/view.ts`).
 3. **agy over ACP** as an engine (always allow; Stop kills the process).
 4. **UI tools for vendor CLIs:** the agy MCP endpoint and the Claude Code in-process server; file arguments.
-5. **The demo:** a canvas with images made by agy.
+5. **The demo:** a canvas with images made by agy. Later replaced by three apps (`examples/apps`).
